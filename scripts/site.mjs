@@ -48,7 +48,7 @@ const reference = {
     ...(!b.items.length && { code: b.code.trim() }),
   })),
 }
-if (missing.length) throw new Error(`説明がありません: ${missing.join(', ')}`)
+if (missing.length) throw new Error(`Missing descriptions: ${missing.join(', ')}`)
 await writeFile('site/reference.js', `export const reference = ${JSON.stringify(reference)}\n`)
 if (process.argv.includes('--data')) process.exit()
 
