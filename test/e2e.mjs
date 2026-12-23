@@ -48,11 +48,16 @@ const at = async (r, c) => {
 }
 const dragTo = async (a, b) => { await page.mouse.move(...a); await page.mouse.down(); await page.mouse.move(...b, { steps: 6 }); await settle(); await page.mouse.up(); await settle() }
 
-const only = process.argv[2]
+// 引数は、名前の一部か「番号/分割数」
+const arg = process.argv[2] ?? ''
+const shard = /^\d+\/\d+$/.test(arg) ? arg.split('/').map(Number) : null
+const only = shard ? '' : arg
+let count = 0
 let passed = 0
 const failed = []
 const test = async (name, fn) => {
   if (only && !name.includes(only)) return
+  if (shard && count++ % shard[1] !== shard[0] - 1) return
   errors.length = 0
   await page.goto(base)
   await page.waitForFunction(() => window.grid)
@@ -235,6 +240,59 @@ await test('100万行でも末尾まで行け、DOM は増えない', async () =
     return out
   })
   console.log('     100万行', t)
+})
+const merges = () => page.evaluate(() => grid.getMerges().map((m) => [m.top, m.left, m.bottom, m.right]))
+const own = [[11, 8, 13, 8]] // デモに最初からある結合
+await test('結合: 結合、選択、移動、解除、元に戻す', async () => {
+  const top = await val(1, 'product')
+  await dragTo(await at(1, 2), await at(3, 3)); await press('Control+m')
+  assert.deepEqual(await merges(), [...own, [1, 2, 3, 3]])
+  assert.deepEqual([await val(1, 'product'), await val(2, 'product'), await val(3, 'qty')], [top, null, null])
+  const box = await page.locator('.msm-pane-main .msm-cell', { hasText: top }).first().boundingBox()
+  assert.deepEqual([box.width, box.height], [260, 84])
+  await page.mouse.click(...await at(3, 3)); await settle()
+  assert.deepEqual(await sel(), [1, 2, 3, 3])
+  await press('ArrowRight'); assert.deepEqual(await sel(), [1, 4, 1, 4])
+  await press('ArrowLeft', 'ArrowDown'); assert.deepEqual(await sel(), [4, 2, 4, 2])
+  await press('ArrowUp', 'Enter'); await page.keyboard.type('!'); await page.screenshot({ path: 'test/shots/merge.png' }); await press('Enter')
+  assert.equal(await val(1, 'product'), top + '!'); assert.deepEqual(await sel(), [4, 2, 4, 2])
+  await pick(0, 2); await press('Shift+ArrowDown'); assert.deepEqual(await sel(), [0, 2, 3, 3])
+  await press('Shift+ArrowDown'); assert.deepEqual(await sel(), [0, 2, 4, 3])
+  await press('Shift+ArrowUp', 'Shift+ArrowUp'); assert.deepEqual(await sel(), [0, 2, 0, 2])
+  await press('Control+z', 'Control+z'); assert.deepEqual(await merges(), own); assert.notEqual(await val(3, 'qty'), null)
+  await press('Control+y'); assert.equal((await merges()).length, 2)
+  await pick(1, 2); await press('Control+m'); assert.deepEqual(await merges(), own)
+})
+await test('結合: コピペで結合ごと移り、HTML の表からも貼れる', async () => {
+  await pick(1, 2, 2, 3); await press('Control+m', 'Control+c')
+  await pick(5, 2); await press('Control+v')
+  assert.deepEqual(await merges(), [...own, [1, 2, 2, 3], [5, 2, 6, 3]]); assert.equal(await val(5, 'product'), await val(1, 'product'))
+  await pick(5, 2, 8, 3); await press('Control+v')
+  assert.deepEqual((await merges()).slice(2), [[5, 2, 6, 3], [7, 2, 8, 3]])
+  await setClip('a\nb'); await pick(5, 2); await press('Control+v')
+  assert.deepEqual([await val(5, 'product'), await val(6, 'product')], ['a', 'b']); assert.equal((await merges()).length, 3)
+  await press('Control+z'); assert.equal((await merges()).length, 4)
+  await setClip('Z'); await pick(5, 2); await press('Control+v')
+  assert.equal(await val(5, 'product'), 'Z'); assert.equal((await merges()).length, 4)
+})
+await test('結合: 行の挿入と削除に追従し、フィルでも繰り返す', async () => {
+  await page.evaluate(() => { grid.merge({ top: 3, left: 2, bottom: 5, right: 2 }); grid.insertRows(4) })
+  assert.deepEqual((await merges()).at(-1), [3, 2, 6, 2])
+  const v = await val(3, 'product')
+  await page.evaluate(() => grid.removeRows(3)); assert.deepEqual((await merges()).at(-1), [3, 2, 5, 2]); assert.equal(await val(3, 'product'), v)
+  await page.evaluate(() => { grid.undo(); grid.undo(); grid.undo() }); assert.deepEqual(await merges(), own)
+  await pick(0, 2, 1, 2); await press('Control+m')
+  const h = await page.locator('.msm-pane-main .msm-handle').boundingBox()
+  await dragTo([h.x + 4, h.y + 4], await at(5, 2))
+  assert.deepEqual(await merges(), [...own, [0, 2, 1, 2], [2, 2, 3, 2], [4, 2, 5, 2]]); assert.equal(await val(4, 'product'), await val(0, 'product'))
+  await page.evaluate(() => grid.setSort({ key: 'qty', order: 'asc' })); assert.equal(await page.evaluate(() => grid.toggleMerge()), false)
+  await page.evaluate(() => grid.setSort(null)); assert.equal((await merges()).length, 4)
+})
+await test('結合: 左上が見えなくなっても残りが表示される', async () => {
+  await page.evaluate(() => grid.merge({ top: 0, left: 2, bottom: 400, right: 2 }))
+  await pick(200, 4); await page.evaluate(() => { document.querySelector('.msm-scroll').scrollTop = 28 * 150 }); await settle(); await settle()
+  const id = await page.evaluate(() => { const b = document.querySelector('.msm-view').getBoundingClientRect(); return document.elementFromPoint(b.x + 400, b.y + 200).offsetHeight })
+  assert.equal(id, 401 * 28)
 })
 await test('選択枠がどの列のセルよりも手前に描かれる', async () => {
   const z = await page.evaluate(() => [...new Set([...document.querySelectorAll('.msm-cell')].map((e) => getComputedStyle(e).zIndex))])

@@ -35,6 +35,7 @@ header p{margin:6px 0 12px;color:var(--sub);max-width:60ch}
   <div class="bar">
     <button id="undo" type="button">元に戻す</button>
     <button id="redo" type="button">やり直す</button>
+    <button id="merge" type="button">結合 / 解除</button>
     <select id="rows" aria-label="行数">
       <option value="1000">1,000行</option><option value="100000" selected>10万行</option><option value="1000000">100万行</option>
     </select>
@@ -47,6 +48,7 @@ header p{margin:6px 0 12px;color:var(--sub);max-width:60ch}
   <h2>試せる操作</h2>
   <dl>
     <div><dt>範囲コピーと貼り付け</dt><dd>コピー元より広い範囲を選んで貼ると、範囲いっぱいに繰り返します。末尾を越えると行が増えます。</dd></div>
+    <div><dt>セル結合</dt><dd>範囲を選んで Ctrl+M か右クリック。もう一度で解除します。コピペでも結合が保たれます。</dd></div>
     <div><dt>オートフィル</dt><dd>選択枠の右下の■をドラッグ。「1, 2」「商品01」「月曜日」、日付は続きが入ります。</dd></div>
     <div><dt>日本語入力</dt><dd>セルを選んでそのまま打てます。変換の確定ではセルは確定しません。</dd></div>
     <div><dt>並べ替えと絞り込み</dt><dd>列見出しの「∨」から。空白は常に最後に並びます。</dd></div>
@@ -71,7 +73,7 @@ const make = (n) => Array.from({ length: n }, (_, i) => {
     due: new Date(Date.UTC(2027, 0, 5 + r(17) % 180)).toISOString().slice(0, 10),
     status: states[r(19) % 5],
     paid: r(23) % 3 === 0,
-    note: '',
+    note: i === 11 ? '3件まとめて配送' : '',
   }
 })
 const $ = (id) => document.getElementById(id)
@@ -82,6 +84,7 @@ const text = (v) => v === null || v === '' ? '空白' : String(v)
 const grid = new Grid($('grid'), {
   data: make(100000),
   fixedCols: 1,
+  merges: [{ top: 11, left: 8, bottom: 13, right: 8 }],
   theme: theme(),
   columns: [
     { key: 'id', title: '受注番号', width: 110, readOnly: true },
@@ -95,7 +98,7 @@ const grid = new Grid($('grid'), {
     { key: 'note', title: '備考', width: 220 },
   ],
   onChange(changes, source) {
-    const names = { edit: '編集', paste: '貼り付け', cut: '切り取り', clear: '消去', fill: 'オートフィル', undo: '元に戻す', redo: 'やり直す', api: 'API' }
+    const names = { edit: '編集', paste: '貼り付け', cut: '切り取り', clear: '消去', fill: 'オートフィル', merge: '結合', undo: '元に戻す', redo: 'やり直す', api: 'API' }
     const c = changes[0]
     $('log').textContent = `${names[source]}: ${changes.length.toLocaleString()}セル。最初の変更は ${c.sourceRow + 1}行目 ${c.key}、${text(c.oldValue)} → ${text(c.newValue)}`
   },
@@ -115,6 +118,7 @@ window.grid = grid
 grid.select({ top: 2, left: 2, bottom: 6, right: 4 })
 $('undo').onclick = () => { grid.undo(); grid.focus() }
 $('redo').onclick = () => { grid.redo(); grid.focus() }
+$('merge').onclick = () => { grid.toggleMerge(); grid.focus() }
 $('rows').onchange = (e) => { grid.setData(make(+e.target.value)); grid.select({ top: 0, left: 1 }) }
 const themeWatch = new MutationObserver(() => grid.updateOptions({ theme: theme() }))
 themeWatch.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] })
