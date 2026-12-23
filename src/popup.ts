@@ -11,7 +11,7 @@ const h = <K extends keyof HTMLElementTagNameMap>(tag: K, className = '', text =
 
 /** メニューや選択肢を出す小窓。画面からはみ出さない位置に置く */
 export class Popup {
-  readonly el = h('div', 'msm-popup')
+  readonly el = h('div', 'rg-popup')
   private outside = (e: Event) => {
     if (!this.el.contains(e.target as Node)) this.close()
   }
@@ -55,9 +55,9 @@ function menuEntries(popup: Popup, items: (MenuItem | null)[]): HTMLElement[] {
   return items.map((item) => {
     if (!item) return h('hr')
     if (item.colors) {
-      const box = h('div', 'msm-colors')
+      const box = h('div', 'rg-colors')
       for (const c of item.colors) {
-        const b = h('button', c.value ? 'msm-color' : 'msm-color msm-nocolor')
+        const b = h('button', c.value ? 'rg-color' : 'rg-color rg-nocolor')
         b.type = 'button'
         b.title = c.label
         b.setAttribute('aria-label', `${item.label} ${c.label}`)
@@ -70,10 +70,10 @@ function menuEntries(popup: Popup, items: (MenuItem | null)[]): HTMLElement[] {
       }
       return box
     }
-    const b = h('button', 'msm-item', item.label)
+    const b = h('button', 'rg-item', item.label)
     b.type = 'button'
     b.disabled = !!item.disabled
-    if (item.checked) b.classList.add('msm-checked')
+    if (item.checked) b.classList.add('rg-checked')
     if (item.hint) b.append(h('kbd', '', item.hint))
     if (!item.items) {
       b.addEventListener('click', () => {
@@ -83,7 +83,7 @@ function menuEntries(popup: Popup, items: (MenuItem | null)[]): HTMLElement[] {
       return b
     }
     // 指でも使えるよう、横に重ねず下に開く
-    const sub = h('div', 'msm-sub')
+    const sub = h('div', 'rg-sub')
     sub.hidden = true
     sub.append(...menuEntries(popup, item.items))
     b.append(h('kbd', '', '▸'))
@@ -104,7 +104,7 @@ export function fillMenu(popup: Popup, items: (MenuItem | null)[]): void {
   popup.el.addEventListener('keydown', (e) => {
     if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return
     e.preventDefault()
-    const all = [...popup.el.querySelectorAll<HTMLButtonElement>('.msm-item:enabled, .msm-color')].filter((b) => !b.closest('[hidden]'))
+    const all = [...popup.el.querySelectorAll<HTMLButtonElement>('.rg-item:enabled, .rg-color')].filter((b) => !b.closest('[hidden]'))
     const at = all.indexOf(document.activeElement as HTMLButtonElement)
     all[(at + (e.key === 'ArrowDown' ? 1 : at < 0 ? 0 : -1) + all.length) % all.length]?.focus()
   })
@@ -112,7 +112,7 @@ export function fillMenu(popup: Popup, items: (MenuItem | null)[]): void {
 
 /** 1行だけの入力。空のままでは確定しない */
 export function fillPrompt(popup: Popup, label: string, value: string, done: (text: string) => void): void {
-  const input = h('input', 'msm-search')
+  const input = h('input', 'rg-search')
   input.type = 'text'
   input.value = value
   input.setAttribute('aria-label', label)
@@ -135,13 +135,13 @@ export function fillPrompt(popup: Popup, label: string, value: string, done: (te
 
 /** 複数行の入力。Ctrl+Enter でも保存する */
 export function fillNote(popup: Popup, label: string, save: string, value: string, done: (text: string) => void): void {
-  const area = h('textarea', 'msm-search')
+  const area = h('textarea', 'rg-search')
   area.rows = 4
   area.value = value
   area.setAttribute('aria-label', label)
-  const ok = h('button', 'msm-button msm-primary', save)
+  const ok = h('button', 'rg-button rg-primary', save)
   ok.type = 'button'
-  const foot = h('div', 'msm-foot')
+  const foot = h('div', 'rg-foot')
   foot.append(ok)
   const submit = () => {
     popup.close(true)
@@ -160,7 +160,7 @@ export function fillNote(popup: Popup, label: string, save: string, value: strin
 /** チェックを付けて複数選ぶ一覧 */
 export function fillChecks(host: HTMLElement, options: { value: unknown; label: string }[], value: unknown[], change: (value: unknown[]) => void): void {
   const picked = new Set(value)
-  const list = h('div', 'msm-list msm-checks')
+  const list = h('div', 'rg-list rg-checks')
   for (const o of options) {
     const l = h('label')
     const box = h('input')
@@ -199,12 +199,12 @@ export function fillFilter(
   current: Condition | undefined,
   apply: (values: string[] | null, condition: Condition | null) => void,
 ): void {
-  const op = h('select', 'msm-search')
+  const op = h('select', 'rg-search')
   op.setAttribute('aria-label', t.condition)
   op.append(new Option(`${t.condition}: ${t.none}`, ''), ...ops.map((o) => new Option(t.ops[o], o)))
   op.value = current && ops.includes(current.op) ? current.op : ''
   const field = (v: unknown) => {
-    const i = h('input', 'msm-search')
+    const i = h('input', 'rg-search')
     i.type = 'text'
     i.value = v === undefined || v === null ? '' : String(v)
     i.setAttribute('aria-label', t.condition)
@@ -231,14 +231,14 @@ export function fillFilter(
   sync()
   popup.el.append(op, first, second)
 
-  const search = h('input', 'msm-search')
+  const search = h('input', 'rg-search')
   search.type = 'search'
   search.placeholder = t.search
   search.setAttribute('aria-label', t.search)
-  const list = h('div', 'msm-list')
-  const foot = h('div', 'msm-foot')
-  const clear = h('button', 'msm-button', t.clearFilter)
-  const ok = h('button', 'msm-button msm-primary', t.apply)
+  const list = h('div', 'rg-list')
+  const foot = h('div', 'rg-foot')
+  const clear = h('button', 'rg-button', t.clearFilter)
+  const ok = h('button', 'rg-button rg-primary', t.apply)
   clear.type = ok.type = 'button'
   foot.append(clear, ok)
   popup.el.append(search, list, foot)

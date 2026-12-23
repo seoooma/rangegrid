@@ -1,5 +1,5 @@
 {
-  "name": "masume",
+  "name": "rangegrid",
   "version": "0.4.0",
   "description": "Excel-like editable data grid with range copy & paste, merged cells, formulas and xlsx I/O. Zero dependencies, TypeScript.",
   "type": "module",
@@ -21,7 +21,6 @@
     "typescript",
     "react"
   ],
-  "private": true,
   "files": [
     "dist",
     "API.md",

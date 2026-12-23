@@ -6,7 +6,7 @@
 ## 初期値
 
 ```ts
-import { Grid } from 'masume'
+import { Grid } from 'rangegrid'
 
 const saved = localStorage.getItem('orders-view')
 
@@ -192,7 +192,7 @@ new Grid(element, {
 使うときだけ読み込めるよう、別の入口に分けています。
 
 ```ts
-import { download, readXlsx, sheetToOptions, writeXlsx } from 'masume/xlsx'
+import { download, readXlsx, sheetToOptions, writeXlsx } from 'rangegrid/xlsx'
 
 download(await writeXlsx(grid, { sheetName: '受注' }), 'orders.xlsx')
 download(await writeXlsx([{ grid: a, options: { sheetName: '4月' } }, { grid: b, options: { sheetName: '5月' } }]), 'all.xlsx')
@@ -252,7 +252,7 @@ load()
 色や文字は CSS 変数で変えられます。
 
 ```css
-.my-grid { --msm-accent: #2e7d32; --msm-head: #eef3ee; --msm-font: 14px/1.4 sans-serif; }
+.my-grid { --rg-accent: #2e7d32; --rg-head: #eef3ee; --rg-font: 14px/1.4 sans-serif; }
 ```
 
 ## 知っておくこと

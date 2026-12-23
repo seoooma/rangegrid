@@ -1,16 +1,16 @@
-# masume
+# rangegrid
 
 An Excel-like editable data grid with zero dependencies, written in TypeScript. Works with plain JavaScript or React. MIT licensed, free for commercial use.
 
 [日本語](README.ja.md) / [API reference (Japanese)](API.md) / [Changelog](CHANGELOG.md)
 
 ```sh
-npm install masume
+npm install rangegrid
 ```
 
 ```ts
-import { Grid } from 'masume'
-import 'masume/style.css'
+import { Grid } from 'rangegrid'
+import 'rangegrid/style.css'
 
 const grid = new Grid(document.getElementById('grid')!, {   // give the element a height in CSS
   locale: 'en',
@@ -29,8 +29,8 @@ const grid = new Grid(document.getElementById('grid')!, {   // give the element 
 
 ```tsx
 import { useState } from 'react'
-import { DataGrid } from 'masume/react'
-import 'masume/style.css'
+import { DataGrid } from 'rangegrid/react'
+import 'rangegrid/style.css'
 
 export function Orders({ rows }) {
   const [columns] = useState([{ key: 'name', title: 'Item' }])
@@ -43,7 +43,7 @@ The grid reloads when the `data` or `columns` reference changes, so keep them ou
 ## Excel files
 
 ```ts
-import { download, readXlsx, sheetToOptions, writeXlsx } from 'masume/xlsx'
+import { download, readXlsx, sheetToOptions, writeXlsx } from 'rangegrid/xlsx'
 
 download(await writeXlsx(grid), 'orders.xlsx')
 

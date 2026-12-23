@@ -30,8 +30,8 @@ export class Pane {
   private cells = new Map<number, HTMLElement>()
 
   constructor(name: string, private paint: (el: HTMLElement, row: number, col: number) => void) {
-    this.el.className = `msm-pane msm-pane-${name}`
-    this.layer.className = 'msm-layer'
+    this.el.className = `rg-pane rg-pane-${name}`
+    this.layer.className = 'rg-layer'
     this.el.append(this.layer)
   }
 
