@@ -1,7 +1,7 @@
 <!-- scripts/site.mjs -->
 # rangegrid の使い方と API
 
-[English](API.md) / [README](README.ja.md)
+[English](API.md) / [README](README.md)
 
 - はじめに: [クイックスタート](#クイックスタート)、[React](#react)、[Vue](#vue)、[Angular](#angular)
 - データと列: [データ](#データ)、[列](#列)、[セルの種類](#セルの種類)、[入力の確認](#入力の確認)、[セルの作り込み](#セルの作り込み)、[イベント](#イベント)

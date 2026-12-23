@@ -91,7 +91,7 @@ for (const [at, file] of ['API.md', 'API.ja.md'].entries()) {
     .replace(/\]\(#([\w-]+)\)/g, (_, id) => `](#${slug(title(id))})`)
   const out = [
     pick(['# rangegrid guide and API', '# rangegrid の使い方と API']),
-    pick(['[日本語](API.ja.md) / [README](README.md)', '[English](API.md) / [README](README.ja.md)']),
+    pick(['[日本語](API.ja.md) / [README](README.md)', '[English](API.md) / [README](README.md)']),
     groups.map((g) => `- ${pick(g.title)}: ${g.pages.map((p) => `[${title(p)}](#${slug(title(p))})`).join(pick([', ', '、']))}`).join('\n'),
     ...groups.flatMap((g) => g.pages.map((p) => `## ${title(p)}\n\n${body(p)}`)),
   ]

@@ -19,6 +19,10 @@ await Promise.all([['en', 1280], ['ja', 1280], ['en', 360], ['ja', 390]].map(asy
   const page = await context.newPage()
   const errors = []
   page.on('pageerror', (e) => errors.push(String(e)))
+  // 最初は、ブラウザの言語によらず英語
+  await page.goto(`http://localhost:${server.address().port}/`)
+  assert.equal(await page.locator('#lang').inputValue(), 'en')
+  await page.locator('#lang').selectOption(lang)
   for (const id of ids) {
     await page.goto(`http://localhost:${server.address().port}/#${id}`)
     await page.waitForTimeout(120)

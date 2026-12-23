@@ -4,7 +4,7 @@ A free data grid for the web that works like Excel: select ranges, copy and past
 
 [![MIT license](https://img.shields.io/badge/license-MIT-3178c6)](LICENSE) ![TypeScript](https://img.shields.io/badge/types-included-3178c6)
 
-**[Live demo and docs](https://seoooma.github.io/rangegrid/)** · [Guide and API](API.md) · [Changelog](CHANGELOG.md) · [日本語](README.ja.md)
+**[Live demo and docs](https://seoooma.github.io/rangegrid/)** · [Guide and API](API.md) · [Changelog](CHANGELOG.md)
 
 ![Selecting a range, copying it, filling cells and merging in rangegrid](media/demo.gif)
 

@@ -35,8 +35,7 @@
     "media/demo.gif",
     "API.md",
     "CHANGELOG.md",
-    "API.ja.md",
-    "README.ja.md"
+    "API.ja.md"
   ],
   "main": "./dist/index.js",
   "module": "./dist/index.js",
