@@ -1,0 +1,1556 @@
+import { Axis } from './axis'
+import { cellTypes, isEmpty, valueToText } from './cellTypes'
+import { parseTsv, toDelimited } from './clipboard'
+import { createFiller } from './fill'
+import { labels } from './labels'
+import { Pane, type Span } from './pane'
+import { fillFilter, fillMenu, Popup, type MenuItem } from './popup'
+import { invert, readCell, RowModel, type Op, type RowItem } from './rowModel'
+import type {
+  CellContext, CellMeta, Change, ChangeSource, Column, Filter, GridOptions, InvalidCell, Key, Range, Row, Sort,
+} from './types'
+
+interface Pos {
+  row: number
+  col: number
+}
+/** anchor は選択を始めた角、head は動いている側の角、active は入力を受けるセル */
+interface Selection {
+  anchor: Pos
+  head: Pos
+  active: Pos
+  kind: 'cells' | 'rows' | 'cols'
+}
+interface Command {
+  ops: Op[]
+  selection: Selection[]
+}
+interface CellInput {
+  row: number
+  col: number
+  value: unknown
+}
+type FullColumn = Column & { key: Key; title: string }
+
+const defaults = {
+  colHeaders: true,
+  rowHeaders: true,
+  rowHeight: 28,
+  colWidth: 110,
+  headerHeight: 30,
+  fixedRows: 0,
+  fixedCols: 0,
+  readOnly: false,
+  contextMenu: true,
+  columnMenu: true,
+  allowInsertRow: true,
+  allowRemoveRow: true,
+  enterKey: 'edit' as 'edit' | 'move',
+  theme: 'light' as 'light' | 'dark' | 'auto',
+  locale: 'ja' as 'ja' | 'en',
+}
+
+/** ブラウザが扱える要素の高さには上限があるため、超える分はスクロール量を縮めて対応する */
+const MAX_SCROLL = 15_000_000
+/** CSS の座標は大きくなると精度が落ちるため、この単位で原点をずらす */
+const ORIGIN_STEP = 100_000
+const HISTORY_LIMIT = 200
+const RESIZE_ZONE = 5
+const isMac = typeof navigator !== 'undefined' && /Mac|iP(hone|ad)/.test(navigator.platform)
+
+const clamp = (v: number, min: number, max: number) => Math.max(min, Math.min(v, max))
+const toRange = (s: Selection): Range => ({
+  top: Math.min(s.anchor.row, s.head.row),
+  bottom: Math.max(s.anchor.row, s.head.row),
+  left: Math.min(s.anchor.col, s.head.col),
+  right: Math.max(s.anchor.col, s.head.col),
+})
+const contains = (r: Range, row: number, col: number) =>
+  row >= r.top && row <= r.bottom && col >= r.left && col <= r.right
+
+export class Grid {
+  private opts: GridOptions & typeof defaults
+  private cols: FullColumn[] = []
+  private widths = new Map<number, number>()
+  private model = new RowModel()
+  private rowAxis!: Axis
+  private colAxis!: Axis
+  private headAxis!: Axis
+  private sideAxis!: Axis
+
+  private scroller = document.createElement('div')
+  private sizer = document.createElement('div')
+  private view = document.createElement('div')
+  /** 常にフォーカスを持つ入力欄。日本語入力を1文字目から受け取れるよう、編集前から選択セルに重ねておく */
+  private input = document.createElement('textarea')
+  private panes: Record<'main' | 'top' | 'left' | 'corner' | 'colhead' | 'colheadFixed' | 'rowhead' | 'rowheadFixed' | 'origin', Pane>
+  private marks: Record<'main' | 'top' | 'left' | 'corner', HTMLElement>
+
+  private scrollX = 0
+  private scrollY = 0
+  private expectedTop = -1
+  private originX = 0
+  private originY = 0
+  private size = { w: 0, h: 0 }
+  private frame = 0
+  private dirty = { cells: false, heads: false }
+
+  private selections: Selection[] = []
+  private editing: { row: number; col: number; mode: 'type' | 'edit'; initial: string } | null = null
+  private copied: Range | null = null
+  private fillTarget: Range | null = null
+  private undoStack: Command[] = []
+  private redoStack: Command[] = []
+  private sort: Sort | null = null
+  private filters = new Map<Key, Filter>()
+  private popup: Popup | null = null
+  private picker: { popup: Popup; items: string[]; index: number } | null = null
+  private endDrag: (() => void) | null = null
+  private abort = new AbortController()
+  private observer: ResizeObserver
+
+  constructor(readonly root: HTMLElement, options: GridOptions = {}) {
+    this.opts = { ...defaults, ...stripUndefined(options) }
+    root.classList.add('msm')
+    this.scroller.className = 'msm-scroll'
+    this.sizer.className = 'msm-sizer'
+    this.view.className = 'msm-view'
+    this.input.className = 'msm-input'
+    this.input.rows = 1
+    this.input.spellcheck = false
+    this.input.autocomplete = 'off'
+    this.input.setAttribute('autocapitalize', 'off')
+
+    const cell = (el: HTMLElement, r: number, c: number) => this.paintCell(el, r, c)
+    const colhead = (el: HTMLElement, _: number, c: number) => this.paintColHead(el, c)
+    const rowhead = (el: HTMLElement, r: number) => this.paintRowHead(el, r)
+    this.panes = {
+      main: new Pane('main', cell),
+      top: new Pane('top', cell),
+      left: new Pane('left', cell),
+      corner: new Pane('corner', cell),
+      colhead: new Pane('colhead', colhead),
+      colheadFixed: new Pane('colhead', colhead),
+      rowhead: new Pane('rowhead', rowhead),
+      rowheadFixed: new Pane('rowhead', rowhead),
+      origin: new Pane('origin', (el) => (el.className = 'msm-head')),
+    }
+    const mark = (pane: Pane) => {
+      const el = document.createElement('div')
+      el.className = 'msm-marks'
+      pane.layer.append(el)
+      return el
+    }
+    this.marks = {
+      main: mark(this.panes.main),
+      top: mark(this.panes.top),
+      left: mark(this.panes.left),
+      corner: mark(this.panes.corner),
+    }
+    this.view.append(...Object.values(this.panes).map((p) => p.el), this.input)
+    this.sizer.append(this.view)
+    this.scroller.append(this.sizer)
+    root.append(this.scroller)
+
+    this.model.load(this.opts.data ?? [])
+    this.setupColumns()
+    this.layout()
+    this.listen()
+    this.observer = new ResizeObserver(() => this.layout())
+    this.observer.observe(this.scroller)
+  }
+
+  // ---------------------------------------------------------------- 公開 API
+
+  /** 並べ替え・絞り込み後の行数 */
+  get rowCount(): number {
+    return this.model.length
+  }
+
+  get colCount(): number {
+    return this.cols.length
+  }
+
+  /** 元データの順の全行（コピー） */
+  getData(): Row[] {
+    return this.model.rows.map((r) => (Array.isArray(r) ? r.slice() : { ...r }))
+  }
+
+  /** データを入れ替える。選択と履歴は消え、並べ替えと絞り込みは残る */
+  setData(data: Row[]): void {
+    this.cancelEdit()
+    this.opts.data = data
+    this.model.load(data)
+    this.undoStack = []
+    this.redoStack = []
+    this.selections = []
+    this.copied = null
+    if (!this.opts.columns) this.setupColumns()
+    this.refreshView()
+  }
+
+  updateOptions(options: GridOptions): void {
+    this.commitEdit()
+    const { data, ...rest } = options
+    const next: Record<string, unknown> = { ...this.opts, ...rest }
+    for (const k of Object.keys(rest)) {
+      if (next[k] === undefined) next[k] = (defaults as Record<string, unknown>)[k]
+    }
+    this.opts = next as unknown as typeof this.opts
+    if ('columns' in rest) {
+      this.widths.clear()
+      this.setupColumns()
+      this.sort = null
+      this.filters.clear()
+      this.selections = []
+    }
+    if (data) this.setData(data)
+    else this.refreshView()
+  }
+
+  getValue(row: number, key: Key): unknown {
+    return row >= 0 && row < this.rowCount ? readCell(this.model.row(row), key) : undefined
+  }
+
+  setValue(row: number, key: Key, value: unknown): void {
+    this.setValues([{ row, key, value }])
+  }
+
+  /** まとめて変更する。「元に戻す」では1回分になる */
+  setValues(cells: { row: number; key: Key; value: unknown }[]): void {
+    this.change(cells.map((c) => ({ row: c.row, col: this.colIndex(c.key), value: c.value })), 'api')
+  }
+
+  /** row の位置に行を挿入する。省略時は末尾 */
+  insertRows(row = this.rowCount, rows: Row[] = [this.newRow()]): void {
+    if (rows.length) this.run([this.insertOp(row, rows)], 'api')
+  }
+
+  removeRows(row: number, count = 1): void {
+    this.removeVisual(Array.from({ length: count }, (_, i) => row + i), 'api')
+  }
+
+  undo(): void {
+    this.travel(this.undoStack, this.redoStack, 'undo')
+  }
+
+  redo(): void {
+    this.travel(this.redoStack, this.undoStack, 'redo')
+  }
+
+  /** null で解除 */
+  setSort(sort: Sort | null): void {
+    this.commitEdit()
+    this.sort = sort
+    this.refreshView()
+  }
+
+  /** null で解除。複数列に設定すると、すべてを満たす行だけが残る */
+  setFilter(key: Key, filter: Filter | null): void {
+    this.commitEdit()
+    if (filter) this.filters.set(key, filter)
+    else this.filters.delete(key)
+    this.refreshView()
+  }
+
+  select(range: Partial<Range> & { top: number; left: number }): void {
+    if (!this.rowCount || !this.colCount) return
+    this.commitEdit()
+    const head = { row: range.bottom ?? range.top, col: range.right ?? range.left }
+    const anchor = this.bound({ row: range.top, col: range.left })
+    this.setSelections([{ anchor, active: anchor, head: this.bound(head), kind: 'cells' }])
+    this.scrollTo(range.top, range.left)
+  }
+
+  getSelection(): Range[] {
+    return this.selections.map(toRange)
+  }
+
+  focus(): void {
+    this.input.focus({ preventScroll: true })
+  }
+
+  /** セルが見える位置まで、必要な分だけスクロールする */
+  scrollTo(row: number, col: number): void {
+    const g = this.geometry()
+    if (row >= g.fixedRows && row < this.rowCount) {
+      const top = this.rowAxis.offset(row)
+      const bottom = top + this.rowAxis.size(row)
+      if (top < this.scrollY + g.frozenH) this.moveY(top - g.frozenH)
+      else if (bottom > this.scrollY + this.size.h - g.headH) this.moveY(Math.min(bottom - this.size.h + g.headH, top - g.frozenH))
+    }
+    if (col >= g.fixedCols && col < this.colCount) {
+      const left = this.colAxis.offset(col)
+      const right = left + this.colAxis.size(col)
+      if (left < this.scrollX + g.frozenW) this.moveX(left - g.frozenW)
+      else if (right > this.scrollX + this.size.w - g.sideW) this.moveX(Math.min(right - this.size.w + g.sideW, left - g.frozenW))
+    }
+    this.render()
+  }
+
+  /** 正しくない値を全行から探す（絞り込みで隠れた行も含み、その row は -1） */
+  validate(): InvalidCell[] {
+    const out: InvalidCell[] = []
+    const visual = this.model.view && new Map(this.model.view.map((s, v) => [s, v]))
+    this.model.rows.forEach((rowData, sourceRow) => {
+      const row = visual ? (visual.get(sourceRow) ?? -1) : sourceRow
+      this.cols.forEach((column, col) => {
+        const value = readCell(rowData, column.key)
+        const message = this.errorOf(value, { row, sourceRow, col, column, rowData })
+        if (message) out.push({ row, sourceRow, key: column.key, value, message })
+      })
+    })
+    return out
+  }
+
+  /** 画面と同じ並びの CSV。Excel で開くファイルにするときは先頭に \uFEFF を付ける */
+  toCsv(): string {
+    const body = Array.from({ length: this.rowCount }, (_, r) => this.cols.map((c) => valueToText(this.getValue(r, c.key))))
+    return toDelimited([this.cols.map((c) => c.title), ...body], ',')
+  }
+
+  destroy(): void {
+    this.endDrag?.()
+    this.popup?.close()
+    this.picker?.popup.close()
+    this.abort.abort()
+    this.observer.disconnect()
+    cancelAnimationFrame(this.frame)
+    this.scroller.remove()
+    this.root.classList.remove('msm', 'msm-focus')
+  }
+
+  // ---------------------------------------------------------------- 列・行・寸法
+
+  private get t() {
+    return labels[this.opts.locale]
+  }
+
+  private setupColumns(): void {
+    const first = this.model.rows[0]
+    const given: Column[] = this.opts.columns ?? (first ? Object.keys(first).map((k) => ({ key: Array.isArray(first) ? Number(k) : k })) : [])
+    this.cols = given.map((c, i) => {
+      const key = c.key ?? i
+      return { ...c, key, title: c.title ?? (typeof key === 'string' ? key : columnName(i)) }
+    })
+  }
+
+  private colIndex(key: Key): number {
+    return this.cols.findIndex((c) => c.key === key)
+  }
+
+  private newRow(): Row {
+    if (this.opts.createRow) return this.opts.createRow()
+    const sample = this.model.rows[0] ?? (typeof this.cols[0]?.key === 'number' ? [] : {})
+    if (Array.isArray(sample)) return new Array(sample.length || this.colCount).fill(null)
+    return Object.fromEntries(this.cols.map((c) => [c.key, null]))
+  }
+
+  private refreshView(): void {
+    const { rows } = this.model
+    const keep = [...this.filters].flatMap(([key, f]) => {
+      const col = this.cols.find((c) => c.key === key)
+      if (!col) return []
+      const values = f.values && new Set(f.values)
+      const part = f.contains?.toLowerCase()
+      return [(row: Row) => {
+        const text = this.displayText(readCell(row, key), col)
+        return (!values || values.has(text)) && (!part || text.toLowerCase().includes(part))
+      }]
+    })
+    let view: number[] | null = null
+    if (keep.length) {
+      view = []
+      for (let s = 0; s < rows.length; s++) if (keep.every((f) => f(rows[s]))) view.push(s)
+    }
+    if (this.sort) {
+      const { key, order } = this.sort
+      view ??= rows.map((_, s) => s)
+      const sign = order === 'asc' ? 1 : -1
+      const values = rows.map((r) => readCell(r, key))
+      const collator = new Intl.Collator(this.opts.locale, { numeric: true })
+      view.sort((a, b) => {
+        const x = values[a]
+        const y = values[b]
+        // 空白は昇順でも降順でも最後
+        if (isEmpty(x) || isEmpty(y)) return Number(isEmpty(x)) - Number(isEmpty(y)) || a - b
+        const d = typeof x === 'string' && typeof y === 'string' ? collator.compare(x, y)
+          : typeof x === typeof y ? Number(x) - Number(y)
+          : typeof x === 'number' ? -1 : typeof y === 'number' ? 1 : collator.compare(String(x), String(y))
+        return d * sign || a - b
+      })
+    }
+    this.model.view = view
+    this.copied = null
+    this.layout()
+  }
+
+  /** 行列の数や大きさが変わったときに呼ぶ */
+  private layout(): void {
+    const o = this.opts
+    this.root.dataset.theme = o.theme
+    this.rowAxis = new Axis(0, o.rowHeight)
+    this.rowAxis.reset(this.rowCount, this.model.visualHeights())
+    this.colAxis = new Axis(0, o.colWidth)
+    this.colAxis.reset(this.colCount, new Map(this.cols.flatMap((c, i) => {
+      const w = this.widths.get(i) ?? c.width
+      return w === undefined ? [] : [[i, w] as const]
+    })))
+    this.headAxis = new Axis(1, o.headerHeight)
+    this.sideAxis = new Axis(1, o.rowHeaders ? Math.max(46, String(this.model.rows.length).length * 9 + 18) : 0)
+
+    this.selections = this.rowCount && this.colCount
+      ? this.selections.map((s) => ({
+          kind: s.kind,
+          anchor: this.bound(s.anchor),
+          active: this.bound(s.active),
+          head: this.bound({ row: s.kind === 'cols' ? this.rowCount - 1 : s.head.row, col: s.kind === 'rows' ? this.colCount - 1 : s.head.col }),
+        }))
+      : []
+
+    const g = this.geometry()
+    this.sizer.style.width = `${g.sideW + this.colAxis.total}px`
+    this.sizer.style.height = `${Math.min(g.headH + this.rowAxis.total, MAX_SCROLL)}px`
+    this.size = { w: this.scroller.clientWidth, h: this.scroller.clientHeight }
+    this.view.style.width = `${this.size.w}px`
+    this.view.style.height = `${this.size.h}px`
+    this.moveX(this.scrollX)
+    this.moveY(this.scrollY)
+    this.syncInput()
+    this.render(true, true)
+  }
+
+  private geometry() {
+    const headH = this.opts.colHeaders ? this.headAxis.base : 0
+    const sideW = this.sideAxis.base
+    // 狭い画面では、固定した行や列が表示領域を埋めないように減らす
+    let fixedCols = clamp(this.opts.fixedCols, 0, this.colCount)
+    let fixedRows = clamp(this.opts.fixedRows, 0, this.rowCount)
+    if (this.size.w) while (fixedCols && this.colAxis.offset(fixedCols) > (this.size.w - sideW) * 0.6) fixedCols--
+    if (this.size.h) while (fixedRows && this.rowAxis.offset(fixedRows) > (this.size.h - headH) * 0.6) fixedRows--
+    return { headH, sideW, fixedCols, fixedRows, frozenW: this.colAxis.offset(fixedCols), frozenH: this.rowAxis.offset(fixedRows) }
+  }
+
+  // ---------------------------------------------------------------- スクロール
+
+  private get maxY(): number {
+    return Math.max(0, this.rowAxis.total + this.geometry().headH - this.size.h)
+  }
+
+  private moveX(x: number): void {
+    const max = Math.max(0, this.colAxis.total + this.sideAxis.base - this.size.w)
+    this.scrollX = clamp(x, 0, max)
+    this.scroller.scrollLeft = this.scrollX
+  }
+
+  private moveY(y: number): void {
+    this.scrollY = clamp(y, 0, this.maxY)
+    const range = this.scroller.scrollHeight - this.scroller.clientHeight
+    this.scroller.scrollTop = this.maxY ? (this.scrollY / this.maxY) * range : 0
+    this.expectedTop = this.scroller.scrollTop
+  }
+
+  private onScroll(): void {
+    const { scrollTop, scrollLeft, scrollHeight, clientHeight } = this.scroller
+    this.scrollX = scrollLeft
+    if (scrollTop !== this.expectedTop) {
+      const range = scrollHeight - clientHeight
+      const scaled = this.rowAxis.total + this.geometry().headH > MAX_SCROLL
+      // 縮めているときも、ホイールなどの小さな移動は見た目どおりの量だけ動かす
+      const delta = scrollTop - this.expectedTop
+      if (scaled && Math.abs(delta) < clientHeight && this.expectedTop >= 0 && scrollTop > 0 && scrollTop < range) {
+        this.scrollY = clamp(this.scrollY + delta, 0, this.maxY)
+      } else {
+        this.scrollY = range > 0 ? (scrollTop / range) * this.maxY : 0
+      }
+      this.expectedTop = scrollTop
+    }
+    this.render()
+  }
+
+  // ---------------------------------------------------------------- 描画
+
+  private schedule(cells = false, heads = false): void {
+    this.dirty.cells ||= cells
+    this.dirty.heads ||= heads
+    this.frame ||= requestAnimationFrame(() => this.render())
+  }
+
+  private render(cells = this.dirty.cells, heads = this.dirty.heads): void {
+    cancelAnimationFrame(this.frame)
+    this.frame = 0
+    this.dirty = { cells: false, heads: false }
+    const { w, h } = this.size
+    if (!w || !h) return
+    const g = this.geometry()
+    const ox = Math.floor(this.scrollX / ORIGIN_STEP) * ORIGIN_STEP
+    const oy = Math.floor(this.scrollY / ORIGIN_STEP) * ORIGIN_STEP
+    if (ox !== this.originX || oy !== this.originY) {
+      this.originX = ox
+      this.originY = oy
+      cells = heads = true
+    }
+    const mainW = w - g.sideW - g.frozenW
+    const mainH = h - g.headH - g.frozenH
+    const rows: Span = { from: Math.max(g.fixedRows, this.rowAxis.indexAt(this.scrollY + g.frozenH)), to: this.rowAxis.indexAt(this.scrollY + g.frozenH + mainH) }
+    const cols: Span = { from: Math.max(g.fixedCols, this.colAxis.indexAt(this.scrollX + g.frozenW)), to: this.colAxis.indexAt(this.scrollX + g.frozenW + mainW) }
+    if (!this.rowCount) rows.to = -1
+    if (!this.colCount) cols.to = -1
+    const topRows: Span = { from: 0, to: g.fixedRows - 1 }
+    const leftCols: Span = { from: 0, to: g.fixedCols - 1 }
+    const one: Span = { from: 0, to: 0 }
+    const dx = ox - this.scrollX - g.frozenW
+    const dy = oy - this.scrollY - g.frozenH
+    const x0 = g.sideW + g.frozenW
+    const y0 = g.headH + g.frozenH
+    const p = this.panes
+
+    p.main.place(x0, y0, mainW, mainH, dx, dy)
+    p.main.draw(rows, cols, this.rowAxis, this.colAxis, ox, oy, cells)
+    p.top.place(x0, g.headH, mainW, g.frozenH, dx, 0)
+    p.top.draw(topRows, cols, this.rowAxis, this.colAxis, ox, 0, cells)
+    p.left.place(g.sideW, y0, g.frozenW, mainH, 0, dy)
+    p.left.draw(rows, leftCols, this.rowAxis, this.colAxis, 0, oy, cells)
+    p.corner.place(g.sideW, g.headH, g.frozenW, g.frozenH, 0, 0)
+    p.corner.draw(topRows, leftCols, this.rowAxis, this.colAxis, 0, 0, cells)
+    p.colhead.place(x0, 0, mainW, g.headH, dx, 0)
+    p.colhead.draw(one, cols, this.headAxis, this.colAxis, ox, 0, heads)
+    p.colheadFixed.place(g.sideW, 0, g.frozenW, g.headH, 0, 0)
+    p.colheadFixed.draw(one, leftCols, this.headAxis, this.colAxis, 0, 0, heads)
+    p.rowhead.place(0, y0, g.sideW, mainH, 0, dy)
+    p.rowhead.draw(rows, one, this.rowAxis, this.sideAxis, 0, oy, heads)
+    p.rowheadFixed.place(0, g.headH, g.sideW, g.frozenH, 0, 0)
+    p.rowheadFixed.draw(topRows, one, this.rowAxis, this.sideAxis, 0, 0, heads)
+    p.origin.place(0, 0, g.sideW, g.headH, 0, 0)
+    p.origin.draw(one, one, this.headAxis, this.sideAxis, 0, 0, heads)
+
+    // 選択枠は、見えている範囲の少し外までで切る（巨大な要素を作らない）
+    const seen: Range = {
+      left: this.scrollX + g.frozenW - 50, right: this.scrollX + g.frozenW + mainW + 50,
+      top: this.scrollY + g.frozenH - 50, bottom: this.scrollY + g.frozenH + mainH + 50,
+    }
+    const pinX = { left: -50, right: g.frozenW + 50 }
+    const pinY = { top: -50, bottom: g.frozenH + 50 }
+    this.drawMarks(this.marks.main, seen, ox, oy)
+    this.drawMarks(this.marks.top, { ...seen, ...pinY }, ox, 0)
+    this.drawMarks(this.marks.left, { ...seen, ...pinX }, 0, oy)
+    this.drawMarks(this.marks.corner, { ...pinX, ...pinY }, 0, 0)
+    this.placeInput(g)
+  }
+
+  private drawMarks(host: HTMLElement, clip: Range, ox: number, oy: number): void {
+    const boxes: HTMLElement[] = []
+    const box = (r: Range, className: string) => {
+      const left = Math.max(this.colAxis.offset(r.left) - 1, clip.left)
+      const top = Math.max(this.rowAxis.offset(r.top) - 1, clip.top)
+      const right = Math.min(this.colAxis.offset(r.right + 1), clip.right)
+      const bottom = Math.min(this.rowAxis.offset(r.bottom + 1), clip.bottom)
+      if (right <= left || bottom <= top) return
+      const el = document.createElement('div')
+      el.className = className
+      el.style.cssText = `left:${left - ox}px;top:${top - oy}px;width:${right - left}px;height:${bottom - top}px`
+      boxes.push(el)
+    }
+    const last = this.selections[this.selections.length - 1]
+    for (const s of this.selections) box(toRange(s), 'msm-area')
+    if (this.copied) box(this.copied, 'msm-copied')
+    if (this.fillTarget) box(this.fillTarget, 'msm-filling')
+    if (last) {
+      const { row, col } = last.active
+      box({ top: row, bottom: row, left: col, right: col }, 'msm-active')
+      const r = toRange(last)
+      const x = this.colAxis.offset(r.right + 1)
+      const y = this.rowAxis.offset(r.bottom + 1)
+      if (this.selections.length === 1 && !this.editing && !this.opts.readOnly && x <= clip.right && x >= clip.left && y <= clip.bottom && y >= clip.top) {
+        const el = document.createElement('div')
+        el.className = 'msm-handle'
+        // 端の行・列でも切れないように内側へ寄せる
+        el.style.cssText = `left:${Math.min(x, this.colAxis.total - 4) - ox - 4}px;top:${Math.min(y, this.rowAxis.total - 4) - oy - 4}px`
+        boxes.push(el)
+      }
+    }
+    host.replaceChildren(...boxes)
+  }
+
+  private context(row: number, col: number): CellContext {
+    return { row, sourceRow: this.model.source(row), col, column: this.cols[col], rowData: this.model.row(row) }
+  }
+
+  private displayText(value: unknown, column: Column): string {
+    return cellTypes[column.type ?? 'text'].format(value, column)
+  }
+
+  private errorOf(value: unknown, ctx: CellContext): string {
+    if (!cellTypes[ctx.column.type ?? 'text'].validate(value, ctx.column)) return this.t.invalid
+    const result = ctx.column.validator?.(value, ctx) ?? true
+    return result === true ? '' : result || this.t.invalid
+  }
+
+  private isReadOnly(row: number, col: number, meta?: CellMeta): boolean {
+    if (this.opts.readOnly || this.cols[col].readOnly) return true
+    return !!(meta ?? this.opts.cells?.(this.context(row, col)))?.readOnly
+  }
+
+  private paintCell(el: HTMLElement, row: number, col: number): void {
+    const ctx = this.context(row, col)
+    const { column } = ctx
+    const type = column.type ?? 'text'
+    const value = readCell(ctx.rowData, this.cols[col].key)
+    const meta = this.opts.cells?.(ctx) ?? {}
+    const error = this.errorOf(value, ctx)
+    const align = column.align ?? cellTypes[type].align ?? 'left'
+    let cls = `msm-cell msm-${align}`
+    if (type === 'select') cls += ' msm-select'
+    if (this.isReadOnly(row, col, meta)) cls += ' msm-readonly'
+    if (error) {
+      cls += ' msm-invalid'
+      el.title = error
+    }
+    if (meta.className) cls += ` ${meta.className}`
+    el.className = cls
+    if (column.renderer) {
+      el.textContent = ''
+      const text = column.renderer(el, value, ctx)
+      if (typeof text === 'string') el.textContent = text
+    } else if (type === 'checkbox' && (isEmpty(value) || typeof value === 'boolean')) {
+      el.textContent = ''
+      const box = document.createElement('span')
+      box.className = value ? 'msm-check msm-on' : 'msm-check'
+      el.append(box)
+    } else {
+      el.textContent = this.displayText(value, column)
+    }
+  }
+
+  private paintColHead(el: HTMLElement, col: number): void {
+    const c = this.cols[col]
+    const hit = this.selections.some((s) => col >= toRange(s).left && col <= toRange(s).right)
+    const full = this.selections.some((s) => s.kind === 'cols' && col >= toRange(s).left && col <= toRange(s).right)
+    el.className = `msm-head msm-colname${hit ? ' msm-hit' : ''}${full ? ' msm-full' : ''}`
+    const title = document.createElement('span')
+    title.textContent = c.title
+    el.replaceChildren(title)
+    if (this.sort?.key === c.key) el.append(icon(this.sort.order === 'asc' ? 'up' : 'down', 'msm-sorted'))
+    if (this.opts.columnMenu) {
+      const b = document.createElement('button')
+      b.type = 'button'
+      b.tabIndex = -1
+      b.className = `msm-menu${this.filters.has(c.key) ? ' msm-on' : ''}`
+      b.setAttribute('aria-label', `${c.title} ${this.t.columnMenu}`)
+      b.append(icon(this.filters.has(c.key) ? 'filter' : 'menu'))
+      el.append(b)
+    }
+  }
+
+  private paintRowHead(el: HTMLElement, row: number): void {
+    const hit = this.selections.some((s) => row >= toRange(s).top && row <= toRange(s).bottom)
+    const full = this.selections.some((s) => s.kind === 'rows' && row >= toRange(s).top && row <= toRange(s).bottom)
+    el.className = `msm-head msm-rownum${hit ? ' msm-hit' : ''}${full ? ' msm-full' : ''}`
+    el.textContent = String(this.model.source(row) + 1)
+  }
+
+  // ---------------------------------------------------------------- 選択
+
+  private get active(): Pos | null {
+    return this.selections[this.selections.length - 1]?.active ?? null
+  }
+
+  private bound(p: Pos): Pos {
+    return { row: clamp(p.row, 0, this.rowCount - 1), col: clamp(p.col, 0, this.colCount - 1) }
+  }
+
+  private setSelections(next: Selection[]): void {
+    this.selections = next
+    this.syncInput()
+    this.schedule(false, true)
+    this.opts.onSelect?.(this.getSelection())
+  }
+
+  private selectOne(row: number, col: number): void {
+    if (!this.rowCount || !this.colCount) return
+    const p = this.bound({ row, col })
+    this.setSelections([{ anchor: p, active: p, head: p, kind: 'cells' }])
+    this.scrollTo(p.row, p.col)
+  }
+
+  private rowsSelection(from: number, to: number): Selection {
+    return { anchor: { row: from, col: 0 }, active: { row: from, col: 0 }, head: { row: to, col: this.colCount - 1 }, kind: 'rows' }
+  }
+
+  private colsSelection(from: number, to: number): Selection {
+    return { anchor: { row: 0, col: from }, active: { row: 0, col: from }, head: { row: this.rowCount - 1, col: to }, kind: 'cols' }
+  }
+
+  private selectAll(): void {
+    if (this.rowCount && this.colCount) {
+      this.setSelections([{ anchor: { row: 0, col: 0 }, active: this.active ?? { row: 0, col: 0 }, head: { row: this.rowCount - 1, col: this.colCount - 1 }, kind: 'cells' }])
+    }
+  }
+
+  /** Ctrl+矢印。データの切れ目まで進む */
+  private jump(from: Pos, dr: number, dc: number): Pos {
+    const inside = (p: Pos) => p.row >= 0 && p.col >= 0 && p.row < this.rowCount && p.col < this.colCount
+    const filled = (p: Pos) => inside(p) && !isEmpty(this.getValue(p.row, this.cols[p.col].key))
+    const step = (p: Pos): Pos => ({ row: p.row + dr, col: p.col + dc })
+    let p = step(from)
+    if (!inside(p)) return from
+    const run = filled(from) && filled(p)
+    while (inside(step(p)) && (run ? filled(step(p)) : !filled(p))) p = step(p)
+    return p
+  }
+
+  private move(dr: number, dc: number, extend: boolean, far: boolean): void {
+    const s = this.selections[this.selections.length - 1]
+    if (!s) return this.selectOne(0, 0)
+    const from = extend ? s.head : s.active
+    const to = this.bound(far ? this.jump(from, dr, dc) : { row: from.row + dr, col: from.col + dc })
+    this.go(to, extend)
+  }
+
+  private go(to: Pos, extend: boolean): void {
+    const s = this.selections[this.selections.length - 1]
+    if (!extend || !s) return this.selectOne(to.row, to.col)
+    this.setSelections([...this.selections.slice(0, -1), { ...s, active: s.anchor, head: to }])
+    this.scrollTo(to.row, to.col)
+  }
+
+  /** Tab / Enter。複数セルを選んでいるときは、その中だけを順に回る */
+  private advance(dr: number, dc: number): void {
+    const s = this.selections[this.selections.length - 1]
+    if (!s) return
+    const r = toRange(s)
+    const { row, col } = s.active
+    if (r.top === r.bottom && r.left === r.right) {
+      if (dc && col + dc >= this.colCount && row + 1 < this.rowCount) return this.selectOne(row + 1, 0)
+      if (dc && col + dc < 0 && row > 0) return this.selectOne(row - 1, this.colCount - 1)
+      return this.selectOne(row + dr, col + dc)
+    }
+    const h = r.bottom - r.top + 1
+    const w = r.right - r.left + 1
+    const at = dc ? (row - r.top) * w + (col - r.left) : (col - r.left) * h + (row - r.top)
+    const n = (at + dr + dc + h * w) % (h * w)
+    const next = dc
+      ? { row: r.top + Math.floor(n / w), col: r.left + (n % w) }
+      : { row: r.top + (n % h), col: r.left + Math.floor(n / h) }
+    this.setSelections([...this.selections.slice(0, -1), { ...s, active: next }])
+    this.scrollTo(next.row, next.col)
+  }
+
+  // ---------------------------------------------------------------- 値の変更と履歴
+
+  private change(cells: CellInput[], source: ChangeSource, before: Op[] = []): boolean {
+    // before に行の追加があると、対象の行はまだ存在しない。先に反映してから値を入れる
+    for (const op of before) this.model.apply(op)
+    let changes: (Change & { col: number })[] = []
+    for (const { row, col, value } of cells) {
+      if (row < 0 || row >= this.rowCount || col < 0 || col >= this.colCount) continue
+      if (source !== 'api' && this.isReadOnly(row, col)) continue
+      const { key } = this.cols[col]
+      const oldValue = this.getValue(row, key)
+      if (Object.is(oldValue, value) || (isEmpty(oldValue) && isEmpty(value))) continue
+      changes.push({ row, sourceRow: this.model.source(row), key, oldValue, newValue: value, col })
+    }
+    if (changes.length && this.opts.beforeChange?.(changes, source) === false) changes = []
+    for (const op of invert(before)) this.model.apply(op)
+    // 値が1つも入らないなら、そのための行も増やさない
+    if (!changes.length) return false
+    const ops: Op[] = changes.map((c) => ({ type: 'set', source: c.sourceRow, key: c.key, from: c.oldValue, to: c.newValue }))
+    this.run([...before, ...ops], source)
+    return true
+  }
+
+  private run(ops: Op[], source: ChangeSource): void {
+    this.undoStack.push({ ops, selection: this.selections })
+    if (this.undoStack.length > HISTORY_LIMIT) this.undoStack.shift()
+    this.redoStack = []
+    this.perform(ops, source)
+  }
+
+  private perform(ops: Op[], source: ChangeSource): void {
+    this.copied = null
+    // 通知は反映した順に送る。受け手が同じ順で適用すれば、手元のデータを同じ状態に保てる
+    const events: (() => void)[] = []
+    let sets: Change[] = []
+    const flush = () => {
+      if (!sets.length) return
+      const { view } = this.model
+      const visual = view && new Map(view.map((s, v) => [s, v]))
+      const batch = visual ? sets.map((c) => ({ ...c, row: visual.get(c.sourceRow) ?? -1 })) : sets
+      events.push(() => this.opts.onChange?.(batch, source))
+      sets = []
+    }
+    let structural = false
+    for (const op of ops) {
+      if (op.type === 'set') {
+        sets.push({ row: op.source, sourceRow: op.source, key: op.key, oldValue: op.from, newValue: op.to })
+        this.model.apply(op)
+        continue
+      }
+      flush()
+      structural = true
+      this.model.apply(op)
+      events.push(() => this.opts.onRowsChange?.({ type: op.type, sourceRows: op.items.map((i) => i.source), source }))
+    }
+    flush()
+    if (structural) this.layout()
+    else this.schedule(true)
+    this.syncInput()
+    for (const fire of events) fire()
+  }
+
+  private travel(from: Command[], to: Command[], source: 'undo' | 'redo'): void {
+    this.commitEdit()
+    const cmd = from.pop()
+    if (!cmd) return
+    const back = invert(cmd.ops)
+    to.push({ ops: back, selection: this.selections })
+    this.perform(back, source)
+    if (cmd.selection.length && this.rowCount) {
+      this.setSelections(cmd.selection.map((s) => ({ ...s, anchor: this.bound(s.anchor), head: this.bound(s.head), active: this.bound(s.active) })))
+      const a = this.active!
+      this.scrollTo(a.row, a.col)
+    }
+  }
+
+  private insertOp(row: number, rows: Row[]): Op {
+    const { view } = this.model
+    const at = clamp(row, 0, this.rowCount)
+    // 並べ替え・絞り込み中は、画面で直前にある行のすぐ後ろへ入れる
+    const source = !view ? at : at < this.rowCount ? view[at] : this.model.rows.length
+    return { type: 'insert', items: rows.map((r, i) => ({ source: source + i, visual: at + i, row: r })) }
+  }
+
+  private removeVisual(rows: number[], source: ChangeSource): void {
+    this.commitEdit()
+    const items: RowItem[] = rows
+      .filter((r) => r >= 0 && r < this.rowCount)
+      .map((visual) => {
+        const s = this.model.source(visual)
+        return { source: s, visual, row: this.model.rows[s], height: this.model.heights.get(s) }
+      })
+    if (items.length) this.run([{ type: 'remove', items }], source)
+  }
+
+  private selectedRows(): number[] {
+    const set = new Set<number>()
+    for (const s of this.selections) for (let r = toRange(s).top; r <= toRange(s).bottom; r++) set.add(r)
+    return [...set].sort((a, b) => a - b)
+  }
+
+  private clearSelection(source: ChangeSource): void {
+    const cells: CellInput[] = []
+    for (const s of this.selections) {
+      const r = toRange(s)
+      for (let row = r.top; row <= r.bottom; row++) {
+        for (let col = r.left; col <= r.right; col++) cells.push({ row, col, value: this.cols[col].type === 'checkbox' ? false : null })
+      }
+    }
+    this.change(cells, source)
+  }
+
+  private toggle(row: number, col: number): void {
+    this.change([{ row, col, value: !this.getValue(row, this.cols[col].key) }], 'edit')
+  }
+
+  // ---------------------------------------------------------------- 編集
+
+  private isTypable(p: Pos): boolean {
+    return this.cols[p.col].type !== 'checkbox' && !this.isReadOnly(p.row, p.col)
+  }
+
+  /** 入力欄を選択中のセルに合わせる。編集中は触らない */
+  private syncInput(): void {
+    if (this.editing) return
+    const a = this.active
+    this.input.value = ''
+    this.input.readOnly = !a || !this.isTypable(a)
+    const name = a ? `${this.cols[a.col].title} ${this.model.source(a.row) + 1}: ${this.displayText(this.getValue(a.row, this.cols[a.col].key), this.cols[a.col])}` : ''
+    this.input.setAttribute('aria-label', `${this.t.cell} ${name}`)
+  }
+
+  private placeInput(g = this.geometry()): void {
+    const a = this.editing ?? this.active
+    const s = this.input.style
+    if (!a) {
+      s.cssText = 'left:0;top:0;width:1px;height:1px'
+      return
+    }
+    const fixedCol = a.col < g.fixedCols
+    const fixedRow = a.row < g.fixedRows
+    let x = g.sideW + this.colAxis.offset(a.col) - (fixedCol ? 0 : this.scrollX)
+    let y = g.headH + this.rowAxis.offset(a.row) - (fixedRow ? 0 : this.scrollY)
+    const w = this.colAxis.size(a.col)
+    const h = this.rowAxis.size(a.row)
+    if (!this.editing) {
+      x = clamp(x, 0, Math.max(0, this.size.w - w))
+      y = clamp(y, 0, Math.max(0, this.size.h - h))
+    }
+    const maxW = Math.max(w, this.size.w - x - 4)
+    const maxH = Math.max(h, this.size.h - y - 4)
+    const box = this.editing
+      ? `min-width:${w + 1}px;max-width:${maxW}px;min-height:${h + 1}px;max-height:${maxH}px`
+      : `width:${w}px;height:${h}px`
+    // 固定領域の下に潜り込むよう、重なり順を場所で変える
+    s.cssText = `left:${x - 1}px;top:${y - 1}px;${box};z-index:${fixedCol && fixedRow ? 5 : fixedCol || fixedRow ? 4 : 2}`
+    if (this.picker && this.editing) {
+      const v = this.view.getBoundingClientRect()
+      this.picker.popup.show(v.left + x, v.top + y + h + 2, h + 4)
+    }
+  }
+
+  /** mode 'type' は文字を打ち始めた編集で、矢印キーで確定して隣へ動ける */
+  private beginEdit(mode: 'type' | 'edit'): void {
+    const a = this.active
+    if (!a || this.editing || !this.isTypable(a)) return
+    this.scrollTo(a.row, a.col)
+    const column = this.cols[a.col]
+    const initial = valueToText(this.getValue(a.row, column.key))
+    this.editing = { ...a, mode, initial }
+    this.root.classList.add('msm-editing')
+    if (mode === 'edit') {
+      this.input.value = initial
+      this.input.setSelectionRange(initial.length, initial.length)
+    }
+    this.focus()
+    if (column.type === 'select') this.openPicker(column, mode === 'type')
+    this.placeInput()
+    this.schedule()
+  }
+
+  private endEdit(): void {
+    this.editing = null
+    this.root.classList.remove('msm-editing')
+    this.picker?.popup.close()
+    this.picker = null
+    this.syncInput()
+    this.schedule()
+  }
+
+  private cancelEdit(): void {
+    if (this.editing) this.endEdit()
+  }
+
+  private commitEdit(picked?: string): void {
+    const e = this.editing
+    if (!e) return
+    const text = picked ?? this.input.value
+    this.endEdit()
+    if (text === e.initial) return
+    const column = this.cols[e.col]
+    this.change([{ row: e.row, col: e.col, value: cellTypes[column.type ?? 'text'].parse(text, column) }], 'edit')
+  }
+
+  private openPicker(column: Column, filtered: boolean): void {
+    const popup = new Popup(this.root, () => {})
+    popup.el.classList.add('msm-options')
+    this.picker = { popup, items: [], index: -1 }
+    this.updatePicker(column, filtered)
+  }
+
+  private updatePicker(column: Column, filtered: boolean): void {
+    const p = this.picker
+    if (!p) return
+    const all = column.options ?? []
+    const q = this.input.value.toLowerCase()
+    const hits = filtered && q ? all.filter((o) => o.toLowerCase().includes(q)) : all
+    p.items = hits
+    p.index = filtered ? (q && hits.length ? 0 : -1) : hits.indexOf(this.input.value)
+    p.popup.el.replaceChildren(
+      ...hits.map((o, i) => {
+        const b = document.createElement('div')
+        b.className = 'msm-item'
+        b.textContent = o || this.t.blank
+        b.addEventListener('mousedown', (e) => {
+          e.preventDefault()
+          e.stopPropagation()
+          this.commitEdit(p.items[i])
+          this.focus()
+        })
+        return b
+      }),
+    )
+    p.popup.el.hidden = !hits.length
+    this.markPicker()
+  }
+
+  private markPicker(): void {
+    const p = this.picker
+    if (!p) return
+    ;[...p.popup.el.children].forEach((el, i) => el.classList.toggle('msm-current', i === p.index))
+    p.popup.el.children[p.index]?.scrollIntoView({ block: 'nearest' })
+  }
+
+  // ---------------------------------------------------------------- コピー、貼り付け、フィル
+
+  private copy(e: ClipboardEvent, cut: boolean): void {
+    const s = this.selections[this.selections.length - 1]
+    if (this.editing || !s || !e.clipboardData) return
+    e.preventDefault()
+    const r = toRange(s)
+    const rows: string[][] = []
+    for (let row = r.top; row <= r.bottom; row++) {
+      const line: string[] = []
+      for (let col = r.left; col <= r.right; col++) line.push(valueToText(this.getValue(row, this.cols[col].key)))
+      rows.push(line)
+    }
+    e.clipboardData.setData('text/plain', toDelimited(rows))
+    if (cut) {
+      this.selections = [s]
+      this.clearSelection('cut')
+    }
+    this.copied = r
+    this.schedule()
+  }
+
+  private paste(e: ClipboardEvent): void {
+    const s = this.selections[this.selections.length - 1]
+    if (this.editing || !s) return
+    e.preventDefault()
+    const text = e.clipboardData?.getData('text/plain') ?? ''
+    if (text) this.pasteText(text)
+  }
+
+  /** タブ区切りテキストを、選択範囲の左上から貼り付ける */
+  pasteText(text: string): void {
+    const s = this.selections[this.selections.length - 1]
+    if (!s) return
+    const data = parseTsv(text)
+    const h = data.length
+    const w = Math.max(...data.map((r) => r.length))
+    const r = toRange(s)
+    // 選択範囲がコピー元の整数倍なら、範囲いっぱいに繰り返す
+    const across = r.right - r.left + 1
+    const down = r.bottom - r.top + 1
+    const tile = across % w === 0 && down % h === 0
+    const height = tile ? down : h
+    const width = Math.min(tile ? across : w, this.colCount - r.left)
+    const missing = r.top + height - this.rowCount
+    const before: Op[] = missing > 0 && this.opts.allowInsertRow && !this.opts.readOnly
+      ? [this.insertOp(this.rowCount, Array.from({ length: missing }, () => this.newRow()))]
+      : []
+    const cells: CellInput[] = []
+    for (let i = 0; i < height; i++) {
+      const line = data[i % h]
+      for (let j = 0; j < width; j++) {
+        const cell = line[j % w]
+        if (cell === undefined) continue
+        const column = this.cols[r.left + j]
+        cells.push({ row: r.top + i, col: r.left + j, value: cellTypes[column.type ?? 'text'].parse(cell, column) })
+      }
+    }
+    this.change(cells, 'paste', before)
+    const anchor = { row: r.top, col: r.left }
+    this.setSelections([{ anchor, active: anchor, head: this.bound({ row: r.top + height - 1, col: r.left + width - 1 }), kind: 'cells' }])
+  }
+
+  /** from の値を target まで延ばす。target は from を含み、縦横どちらかにだけ広い */
+  private fill(from: Range, target: Range): void {
+    const cells: CellInput[] = []
+    const vertical = target.top !== from.top || target.bottom !== from.bottom
+    const lines = vertical ? [from.left, from.right] : [from.top, from.bottom]
+    const [start, end] = vertical ? [from.top, from.bottom] : [from.left, from.right]
+    const [first, last] = vertical ? [target.top, target.bottom] : [target.left, target.right]
+    for (let line = lines[0]; line <= lines[1]; line++) {
+      const at = (i: number) => (vertical ? { row: i, col: line } : { row: line, col: i })
+      const source: unknown[] = []
+      for (let i = start; i <= end; i++) source.push(this.getValue(at(i).row, this.cols[at(i).col].key))
+      const type = vertical ? this.cols[line].type : undefined
+      const next = createFiller(source, type !== 'select' && type !== 'checkbox')
+      for (let i = first; i <= last; i++) {
+        if (i < start) cells.push({ ...at(i), value: next(i - start) })
+        else if (i > end) cells.push({ ...at(i), value: next(i - end) })
+      }
+    }
+    this.change(cells, 'fill')
+    const anchor = { row: target.top, col: target.left }
+    this.setSelections([{ anchor, active: anchor, head: { row: target.bottom, col: target.right }, kind: 'cells' }])
+  }
+
+  /** Ctrl+D / Ctrl+R。先頭の行（列）を選択範囲へ複製する */
+  private duplicate(down: boolean): void {
+    const s = this.selections[this.selections.length - 1]
+    if (!s) return
+    const r = toRange(s)
+    const cells: CellInput[] = []
+    for (let row = r.top; row <= r.bottom; row++) {
+      for (let col = r.left; col <= r.right; col++) {
+        if (down ? row === r.top : col === r.left) continue
+        cells.push({ row, col, value: this.getValue(down ? r.top : row, this.cols[down ? col : r.left].key) })
+      }
+    }
+    this.change(cells, 'fill')
+  }
+
+  /** フィルハンドルのダブルクリック。左隣（なければ右隣）の列のデータが続く所まで延ばす */
+  private fillDown(): void {
+    const r = toRange(this.selections[0])
+    const has = (row: number, col: number) => col >= 0 && col < this.colCount && !isEmpty(this.getValue(row, this.cols[col].key))
+    const side = [r.left - 1, r.right + 1].find((c) => has(r.bottom + 1, c))
+    if (side === undefined) return
+    let bottom = r.bottom
+    while (bottom + 1 < this.rowCount && has(bottom + 1, side)) bottom++
+    this.fill(r, { ...r, bottom })
+  }
+
+  // ---------------------------------------------------------------- 入力イベント
+
+  private listen(): void {
+    const on = <K extends keyof HTMLElementEventMap>(el: HTMLElement, type: K, fn: (e: HTMLElementEventMap[K]) => void) =>
+      el.addEventListener(type, fn as EventListener, { signal: this.abort.signal })
+
+    on(this.scroller, 'scroll', () => this.onScroll())
+    on(this.view, 'mousedown', (e) => {
+      if (e.target === this.input) return
+      e.preventDefault()
+      this.focus()
+    })
+    on(this.view, 'pointerdown', (e) => {
+      if (e.target === this.input) return
+      // 指では押したまま動かすとスクロールになるので、離したときに選ぶ
+      if (e.pointerType === 'touch') return
+      this.press(e)
+    })
+    on(this.view, 'click', (e) => {
+      if ((e as PointerEvent).pointerType === 'touch' && e.target !== this.input) this.tap(e as PointerEvent)
+    })
+    on(this.view, 'pointermove', (e) => {
+      if (this.endDrag) return
+      const edge = this.edgeAt(e)
+      this.view.style.cursor = edge ? (edge.axis === 'col' ? 'col-resize' : 'row-resize') : ''
+    })
+    on(this.view, 'dblclick', (e) => this.doubleClick(e))
+    on(this.view, 'contextmenu', (e) => this.openContextMenu(e))
+    on(this.root, 'keydown', (e) => {
+      if (e.target === this.input) this.onKey(e)
+    })
+    on(this.root, 'copy', (e) => e.target === this.input && this.copy(e, false))
+    on(this.root, 'cut', (e) => e.target === this.input && this.copy(e, true))
+    on(this.root, 'paste', (e) => e.target === this.input && this.paste(e))
+    on(this.input, 'compositionstart', () => this.beginEdit('type'))
+    on(this.input, 'input', () => {
+      if (!this.editing) this.beginEdit('type')
+      else if (this.picker) this.updatePicker(this.cols[this.editing.col], true)
+    })
+    on(this.input, 'focus', () => {
+      this.root.classList.add('msm-focus')
+      if (!this.active) this.selectOne(0, 0)
+    })
+    on(this.input, 'blur', () => {
+      this.root.classList.remove('msm-focus')
+      this.commitEdit()
+    })
+  }
+
+  private onKey(e: KeyboardEvent): void {
+    // 変換中のキーは日本語入力のもの。確定の Enter でセルを確定させない（229 は Safari 向け）
+    if (e.isComposing || e.keyCode === 229) return
+    const ctrl = isMac ? e.metaKey : e.ctrlKey
+    if (this.editing) {
+      if (!this.editKey(e, ctrl)) return
+    } else if (!this.selectKey(e, ctrl)) return
+    e.preventDefault()
+    e.stopPropagation()
+  }
+
+  /** 処理したら true */
+  private editKey(e: KeyboardEvent, ctrl: boolean): boolean {
+    const p = this.picker
+    const arrows: Record<string, [number, number]> = { ArrowUp: [-1, 0], ArrowDown: [1, 0], ArrowLeft: [0, -1], ArrowRight: [0, 1] }
+    const dir = arrows[e.key]
+    if (p && dir?.[0] && p.items.length) {
+      p.index = p.index < 0 && dir[0] < 0 ? p.items.length - 1 : (p.index + dir[0] + p.items.length) % p.items.length
+      this.markPicker()
+      return true
+    }
+    switch (e.key) {
+      case 'Escape':
+        this.cancelEdit()
+        return true
+      case 'Enter':
+        if (e.altKey || ctrl) {
+          this.input.setRangeText('\n', this.input.selectionStart, this.input.selectionEnd, 'end')
+          return true
+        }
+        this.commitEdit(p?.items[p.index])
+        this.advance(e.shiftKey ? -1 : 1, 0)
+        return true
+      case 'Tab':
+        this.commitEdit(p?.items[p.index])
+        this.advance(0, e.shiftKey ? -1 : 1)
+        return true
+    }
+    if (dir && this.editing?.mode === 'type' && !e.shiftKey && !ctrl) {
+      this.commitEdit()
+      this.move(dir[0], dir[1], false, false)
+      return true
+    }
+    return false
+  }
+
+  private selectKey(e: KeyboardEvent, ctrl: boolean): boolean {
+    const a = this.active
+    if (!a) return false
+    const head = this.selections[this.selections.length - 1].head
+    const from = e.shiftKey ? head : a
+    const g = this.geometry()
+    const page = Math.max(1, Math.floor((this.size.h - g.headH - g.frozenH) / this.opts.rowHeight) - 1)
+    switch (e.key) {
+      case 'ArrowUp': this.move(-1, 0, e.shiftKey, ctrl); return true
+      case 'ArrowDown':
+        if (e.altKey && this.cols[a.col].type === 'select') this.beginEdit('edit')
+        else this.move(1, 0, e.shiftKey, ctrl)
+        return true
+      case 'ArrowLeft': this.move(0, -1, e.shiftKey, ctrl); return true
+      case 'ArrowRight': this.move(0, 1, e.shiftKey, ctrl); return true
+      case 'PageUp': this.go(this.bound({ row: from.row - page, col: from.col }), e.shiftKey); return true
+      case 'PageDown': this.go(this.bound({ row: from.row + page, col: from.col }), e.shiftKey); return true
+      case 'Home': this.go({ row: ctrl ? 0 : from.row, col: 0 }, e.shiftKey); return true
+      case 'End': this.go({ row: ctrl ? this.rowCount - 1 : from.row, col: this.colCount - 1 }, e.shiftKey); return true
+      case 'Tab': {
+        // 端のセルではブラウザに任せ、キーボードだけでグリッドの外へ出られるようにする
+        const r = toRange(this.selections[this.selections.length - 1])
+        const single = r.top === r.bottom && r.left === r.right
+        const atEnd = e.shiftKey ? a.row === 0 && a.col === 0 : a.row === this.rowCount - 1 && a.col === this.colCount - 1
+        if (single && atEnd) return false
+        this.advance(0, e.shiftKey ? -1 : 1)
+        return true
+      }
+      case 'Enter':
+        if (this.cols[a.col].type === 'checkbox' && this.opts.enterKey === 'edit') this.toggle(a.row, a.col)
+        else if (this.opts.enterKey === 'edit' && this.isTypable(a) && !e.shiftKey) this.beginEdit('edit')
+        else this.advance(e.shiftKey ? -1 : 1, 0)
+        return true
+      case 'F2': this.beginEdit('edit'); return true
+      case 'Delete':
+      case 'Backspace': this.clearSelection('clear'); return true
+      case 'Escape':
+        if (!this.copied) return false
+        this.copied = null
+        this.schedule()
+        return true
+      case ' ':
+        if (this.cols[a.col].type !== 'checkbox' || ctrl) return false
+        this.toggle(a.row, a.col)
+        return true
+    }
+    if (!ctrl || e.altKey) return false
+    switch (e.key.toLowerCase()) {
+      case 'a': this.selectAll(); return true
+      case 'z': e.shiftKey ? this.redo() : this.undo(); return true
+      case 'y': this.redo(); return true
+      case 'd': this.duplicate(true); return true
+      case 'r':
+        // 1列だけのときは、再読み込みの Ctrl+R を奪わない
+        if (toRange(this.selections[this.selections.length - 1]).left === toRange(this.selections[this.selections.length - 1]).right) return false
+        this.duplicate(false)
+        return true
+    }
+    return false
+  }
+
+  private locate(e: { clientX: number; clientY: number }) {
+    const v = this.view.getBoundingClientRect()
+    const g = this.geometry()
+    const x = e.clientX - v.left - g.sideW
+    const y = e.clientY - v.top - g.headH
+    const cx = x < g.frozenW ? Math.max(0, x) : x + this.scrollX
+    const cy = y < g.frozenH ? Math.max(0, y) : y + this.scrollY
+    return {
+      x, y, cx, cy,
+      row: this.rowAxis.indexAt(cy),
+      col: this.colAxis.indexAt(cx),
+      inHead: y < 0,
+      inSide: x < 0,
+      inside: this.rowCount > 0 && this.colCount > 0 && cx < this.colAxis.total && cy < this.rowAxis.total,
+    }
+  }
+
+  /** 見出しの境目にいれば、大きさを変える対象を返す */
+  private edgeAt(e: PointerEvent): { axis: 'col' | 'row'; index: number } | null {
+    const p = this.locate(e)
+    if (p.inHead === p.inSide) return null
+    const axis = p.inHead ? this.colAxis : this.rowAxis
+    const i = p.inHead ? p.col : p.row
+    const at = p.inHead ? p.cx : p.cy
+    if (!axis.count) return null
+    const name = p.inHead ? 'col' : 'row'
+    if (Math.abs(axis.offset(i + 1) - at) <= RESIZE_ZONE) return { axis: name, index: i }
+    if (i > 0 && at - axis.offset(i) <= RESIZE_ZONE) return { axis: name, index: i - 1 }
+    return null
+  }
+
+  private press(e: PointerEvent): void {
+    const target = e.target as HTMLElement
+    const p = this.locate(e)
+    const menu = target.closest<HTMLElement>('.msm-menu')
+    if (e.button === 0 && menu) return this.openColumnMenu(p.col, menu)
+    this.commitEdit()
+    if (e.button === 0) {
+      const edge = this.edgeAt(e)
+      if (edge) return this.dragResize(e, edge.axis, edge.index)
+      if (target.classList.contains('msm-handle')) return this.dragFill()
+    }
+    if (!this.rowCount || !this.colCount) return
+    if (e.button === 2) {
+      const inside = this.selections.some((s) => {
+        const r = toRange(s)
+        return p.inHead ? s.kind === 'cols' && p.col >= r.left && p.col <= r.right
+          : p.inSide ? s.kind === 'rows' && p.row >= r.top && p.row <= r.bottom
+          : contains(r, p.row, p.col)
+      })
+      if (inside) return
+    } else if (e.button !== 0) return
+    if (p.inHead && p.inSide) return this.selectAll()
+    if (!p.inside) return
+
+    const kind = p.inHead ? 'cols' : p.inSide ? 'rows' : 'cells'
+    const make = (from: Pos, to: Pos): Selection =>
+      kind === 'cols' ? this.colsSelection(from.col, to.col)
+        : kind === 'rows' ? this.rowsSelection(from.row, to.row)
+        : { anchor: from, active: from, head: to, kind }
+    const last = this.selections[this.selections.length - 1]
+    const add = isMac ? e.metaKey : e.ctrlKey
+    const from = e.shiftKey && last ? last.anchor : { row: p.row, col: p.col }
+    const rest = add || (e.shiftKey && last) ? (e.shiftKey ? this.selections.slice(0, -1) : this.selections) : []
+    this.setSelections([...rest, make(from, p)])
+    if (e.button === 2) return
+    if (target.closest('.msm-check') && !e.shiftKey && !add && !this.isReadOnly(p.row, p.col)) return this.toggle(p.row, p.col)
+
+    this.drag((m) => {
+      const to = this.locate(m)
+      const head = make(from, { row: to.row, col: to.col })
+      const now = this.selections[this.selections.length - 1].head
+      if (head.head.row !== now.row || head.head.col !== now.col) this.setSelections([...rest, head])
+    }, { x: kind !== 'rows', y: kind !== 'cols' })
+  }
+
+  private tap(e: PointerEvent): void {
+    const p = this.locate(e)
+    const menu = (e.target as HTMLElement).closest<HTMLElement>('.msm-menu')
+    if (menu) return this.openColumnMenu(p.col, menu)
+    if (!p.inside) return
+    const a = this.active
+    this.commitEdit()
+    if (p.inHead) return this.setSelections([this.colsSelection(p.col, p.col)])
+    if (p.inSide) return this.setSelections([this.rowsSelection(p.row, p.row)])
+    if ((e.target as HTMLElement).closest('.msm-check') && !this.isReadOnly(p.row, p.col)) {
+      this.selectOne(p.row, p.col)
+      return this.toggle(p.row, p.col)
+    }
+    // 選択済みのセルをもう一度触ると編集に入る
+    if (a?.row === p.row && a.col === p.col) this.beginEdit('edit')
+    else this.selectOne(p.row, p.col)
+  }
+
+  private doubleClick(e: MouseEvent): void {
+    if (e.target === this.input) return
+    const target = e.target as HTMLElement
+    if (target.classList.contains('msm-handle')) return this.fillDown()
+    if (target.closest('.msm-menu')) return
+    const edge = this.edgeAt(e as PointerEvent)
+    if (edge) {
+      if (edge.axis === 'col') this.autoWidth(edge.index)
+      else {
+        this.model.heights.delete(this.model.source(edge.index))
+        this.layout()
+      }
+      return
+    }
+    const p = this.locate(e)
+    if (p.inside && !p.inHead && !p.inSide) this.beginEdit('edit')
+  }
+
+  /** ドラッグ中の動きを追う。端を越えたら自動でスクロールする */
+  private drag(move: (e: PointerEvent) => void, scroll: { x: boolean; y: boolean }, done?: () => void): void {
+    this.endDrag?.()
+    const abort = new AbortController()
+    let last: PointerEvent | null = null
+    let timer = 0
+    const tick = () => {
+      timer = 0
+      if (!last) return
+      const v = this.view.getBoundingClientRect()
+      const g = this.geometry()
+      const past = (at: number, min: number, max: number) => (at < min ? at - min : at > max ? at - max : 0)
+      const dx = scroll.x ? past(last.clientX, v.left + g.sideW, v.left + this.size.w) : 0
+      const dy = scroll.y ? past(last.clientY, v.top + g.headH, v.top + this.size.h) : 0
+      if (dx || dy) {
+        this.moveX(this.scrollX + clamp(dx, -60, 60))
+        this.moveY(this.scrollY + clamp(dy, -60, 60))
+        this.render()
+        timer = requestAnimationFrame(tick)
+      }
+      move(last)
+    }
+    const stop = () => {
+      abort.abort()
+      cancelAnimationFrame(timer)
+      this.endDrag = null
+    }
+    this.endDrag = stop
+    const { signal } = abort
+    document.addEventListener('pointermove', (e) => {
+      last = e
+      timer ||= requestAnimationFrame(tick)
+    }, { signal })
+    document.addEventListener('pointerup', (e) => {
+      if (last) move(e)
+      stop()
+      done?.()
+    }, { signal })
+    document.addEventListener('pointercancel', () => {
+      stop()
+      this.fillTarget = null
+      this.schedule()
+    }, { signal })
+  }
+
+  private dragFill(): void {
+    const from = toRange(this.selections[0])
+    this.drag((e) => {
+      const p = this.locate(e)
+      const dy = p.row > from.bottom ? p.row - from.bottom : Math.min(0, p.row - from.top)
+      const dx = p.col > from.right ? p.col - from.right : Math.min(0, p.col - from.left)
+      // 縦横のうち、マス目で遠くまで動いた方向にだけ延ばす
+      this.fillTarget = !dx && !dy ? null
+        : Math.abs(dy) >= Math.abs(dx)
+          ? { ...from, top: Math.min(from.top, p.row), bottom: Math.max(from.bottom, p.row) }
+          : { ...from, left: Math.min(from.left, p.col), right: Math.max(from.right, p.col) }
+      this.schedule()
+    }, { x: true, y: true }, () => {
+      const target = this.fillTarget
+      this.fillTarget = null
+      if (target) this.fill(from, target)
+      this.schedule()
+    })
+  }
+
+  private dragResize(e: PointerEvent, axis: 'col' | 'row', index: number): void {
+    const start = axis === 'col' ? e.clientX : e.clientY
+    const size = (axis === 'col' ? this.colAxis : this.rowAxis).size(index)
+    this.drag((m) => {
+      const next = Math.round(size + (axis === 'col' ? m.clientX : m.clientY) - start)
+      if (axis === 'row') this.model.heights.set(this.model.source(index), Math.max(18, next))
+      else {
+        // 選択中の列の境目を動かしたら、選択した列をまとめて同じ幅にする
+        const together = this.selections.filter((s) => s.kind === 'cols').map(toRange)
+        const cols = together.some((r) => index >= r.left && index <= r.right)
+          ? together.flatMap((r) => Array.from({ length: r.right - r.left + 1 }, (_, i) => r.left + i))
+          : [index]
+        for (const c of cols) this.widths.set(c, Math.max(30, next))
+      }
+      this.layout()
+    }, { x: false, y: false })
+  }
+
+  /** 見えている行の中身に合わせて列幅を決める */
+  private autoWidth(col: number): void {
+    const ctx = document.createElement('canvas').getContext('2d')!
+    const font = getComputedStyle(this.view)
+    ctx.font = `${font.fontSize} ${font.fontFamily}`
+    const column = this.cols[col]
+    const first = this.rowAxis.indexAt(this.scrollY)
+    const last = Math.min(this.rowCount, first + 200)
+    let w = ctx.measureText(column.title).width + 44
+    for (let r = first; r < last; r++) {
+      const text = this.displayText(this.getValue(r, column.key), column)
+      for (const line of text.split('\n')) w = Math.max(w, ctx.measureText(line).width + (column.type === 'select' ? 34 : 18))
+    }
+    this.widths.set(col, Math.ceil(clamp(w, 40, 600)))
+    this.layout()
+  }
+
+  // ---------------------------------------------------------------- メニュー
+
+  private openPopup(): Popup {
+    this.popup?.close()
+    const popup = new Popup(this.root, (byKeyboard) => {
+      this.popup = null
+      if (byKeyboard) this.focus()
+    })
+    this.popup = popup
+    return popup
+  }
+
+  private openContextMenu(e: MouseEvent): void {
+    if (!this.opts.contextMenu || e.target === this.input) return
+    e.preventDefault()
+    if (!this.selections.length) return
+    const { t } = this
+    const key = isMac ? '⌘' : 'Ctrl+'
+    const rows = this.selectedRows()
+    const locked = this.opts.readOnly
+    const exec = (name: 'copy' | 'cut') => () => {
+      this.focus()
+      document.execCommand(name)
+    }
+    const insert = (at: number) => () => {
+      this.insertRows(at, rows.map(() => this.newRow()))
+      this.setSelections([this.rowsSelection(at, at + rows.length - 1)])
+    }
+    const items: (MenuItem | null)[] = [
+      { label: t.undo, hint: `${key}Z`, disabled: !this.undoStack.length, run: () => this.undo() },
+      { label: t.redo, hint: isMac ? '⇧⌘Z' : 'Ctrl+Y', disabled: !this.redoStack.length, run: () => this.redo() },
+      null,
+      { label: t.cut, hint: `${key}X`, disabled: locked, run: exec('cut') },
+      { label: t.copy, hint: `${key}C`, run: exec('copy') },
+      { label: t.clear, hint: 'Delete', disabled: locked, run: () => this.clearSelection('clear') },
+    ]
+    if (!locked && (this.opts.allowInsertRow || this.opts.allowRemoveRow)) items.push(null)
+    if (!locked && this.opts.allowInsertRow) {
+      items.push({ label: t.insertAbove, run: insert(rows[0]) }, { label: t.insertBelow, run: insert(rows[rows.length - 1] + 1) })
+    }
+    if (!locked && this.opts.allowRemoveRow) items.push({ label: t.removeRows, run: () => this.removeVisual(rows, 'edit') })
+    const popup = this.openPopup()
+    fillMenu(popup, items)
+    popup.show(e.clientX, e.clientY)
+  }
+
+  private openColumnMenu(col: number, button: HTMLElement): void {
+    this.commitEdit()
+    const { t } = this
+    const column = this.cols[col]
+    const { key } = column
+    const box = button.getBoundingClientRect()
+    const order = this.sort?.key === key ? this.sort.order : null
+    const popup = this.openPopup()
+    popup.el.classList.add('msm-filter')
+    fillMenu(popup, [
+      { label: t.sortAsc, checked: order === 'asc', run: () => this.setSort({ key, order: 'asc' }) },
+      { label: t.sortDesc, checked: order === 'desc', run: () => this.setSort({ key, order: 'desc' }) },
+      { label: t.sortNone, disabled: !order, run: () => this.setSort(null) },
+      null,
+    ])
+    const values = new Set<string>()
+    for (const r of this.model.rows) values.add(this.displayText(readCell(r, key), column))
+    const sorted = [...values].sort(new Intl.Collator(this.opts.locale, { numeric: true }).compare)
+    const current = this.filters.get(key)
+    const part = current?.contains?.toLowerCase()
+    const checked = new Set(sorted.filter((v) => (!current?.values || current.values.includes(v)) && (!part || v.toLowerCase().includes(part))))
+    fillFilter(popup, t, sorted, checked, (picked) => this.setFilter(key, picked && { values: picked }))
+    popup.show(box.left, box.bottom + 2, box.height + 4)
+  }
+}
+
+function icon(name: 'up' | 'down' | 'menu' | 'filter', className = ''): SVGElement {
+  const paths = { up: 'M8 13V3M4 7l4-4 4 4', down: 'M8 3v10M4 9l4 4 4-4', menu: 'M4 6l4 4 4-4', filter: 'M2 3h12L9.5 8.5V13l-3-1.5v-3z' }
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg')
+  svg.setAttribute('viewBox', '0 0 16 16')
+  svg.setAttribute('class', `msm-icon ${className}`)
+  svg.setAttribute('aria-hidden', 'true')
+  const path = document.createElementNS('http://www.w3.org/2000/svg', 'path')
+  path.setAttribute('d', paths[name])
+  svg.append(path)
+  return svg
+}
+
+/** 0 → A、26 → AA */
+function columnName(i: number): string {
+  let s = ''
+  for (let n = i + 1; n > 0; n = Math.floor((n - 1) / 26)) s = String.fromCharCode(65 + ((n - 1) % 26)) + s
+  return s
+}
+
+function stripUndefined<T extends object>(o: T): T {
+  return Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined)) as T
+}
