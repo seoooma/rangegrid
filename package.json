@@ -5,6 +5,12 @@
   "type": "module",
   "license": "MIT",
   "author": "seoooma",
+  "homepage": "https://seoooma.github.io/rangegrid/",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/seoooma/rangegrid.git"
+  },
+  "bugs": "https://github.com/seoooma/rangegrid/issues",
   "keywords": [
     "data-grid",
     "datagrid",

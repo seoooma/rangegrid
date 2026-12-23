@@ -2,11 +2,11 @@
 
 A free data grid for the web that works like Excel: select ranges, copy and paste, merge cells and use formulas.
 
-[![npm](https://img.shields.io/npm/v/rangegrid)](https://www.npmjs.com/package/rangegrid) [![MIT license](https://img.shields.io/npm/l/rangegrid)](LICENSE) ![TypeScript](https://img.shields.io/badge/types-included-3178c6)
+[![MIT license](https://img.shields.io/badge/license-MIT-3178c6)](LICENSE) ![TypeScript](https://img.shields.io/badge/types-included-3178c6)
 
-[Guide and API](API.md) · [Changelog](CHANGELOG.md) · [日本語](README.ja.md)
+**[Live demo and docs](https://seoooma.github.io/rangegrid/)** · [Guide and API](API.md) · [Changelog](CHANGELOG.md) · [日本語](README.ja.md)
 
-![Selecting a range, copying it, filling cells and merging in rangegrid](https://unpkg.com/rangegrid/media/demo.gif)
+![Selecting a range, copying it, filling cells and merging in rangegrid](media/demo.gif)
 
 - **Like Excel**: range selection, copy and paste with Excel and Google Sheets, autofill, undo, keyboard control
 - **All free**: merged cells, formulas, `.xlsx` files, grouping and server data are under the MIT license
