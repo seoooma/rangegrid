@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Heatmaps: `heatmap` of a column colors the background by the value. `writeXlsx` keeps them as color scales of Excel
 - Font size of cells: `fontSize` of a format, also in the context menu. Rows grow to fit larger text, and `.xlsx` files keep the size in both directions
 - Toolbar (`toolbar`) for undo, formatting and merging, in one row above the grid. On by default, and an array chooses the buttons
 - Formula bar (`formulaBar`) that shows and edits the content or formula of the selected cell. On by default

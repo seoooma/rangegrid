@@ -2,7 +2,7 @@
 // <<…>> はサイトだけに出す文。{{ex:名前}} は examples.js の例、{{api:名前}} は型定義から作る一覧に置き換わる。
 export const groups = [
   { title: ['Getting started', 'はじめに'], pages: ['quick-start', 'react', 'vue', 'angular'] },
-  { title: ['Data and columns', 'データと列'], pages: ['data', 'columns', 'cell-types', 'icons-and-bars', 'validation', 'custom-cells', 'events'] },
+  { title: ['Data and columns', 'データと列'], pages: ['data', 'columns', 'cell-types', 'icons-and-bars', 'heatmap', 'validation', 'custom-cells', 'events'] },
   { title: ['Editing', '編集'], pages: ['selection', 'merge-cells', 'formatting', 'formulas', 'rows-and-columns'] },
   { title: ['Viewing', '見せ方'], pages: ['sort-and-filter', 'grouping', 'tree', 'row-detail', 'panels-and-menus', 'pagination'] },
   { title: ['Large data and files', '大量データとファイル'], pages: ['server-data', 'live-updates', 'excel-and-csv'] },
@@ -503,6 +503,76 @@ Users edit and paste the numbers as text, such as \`3, 5, 4\`.
 \`writeXlsx\` は、Excel の機能（アイコンセット、データバー、スパークライン）として残します。アイコンと棒は、Excel で値を変えても付いてきます。折れ線の元の数は隠しシートに入るので、線を変えるにはそのシートを編集します。\`readXlsx\` は値を読みますが、アイコン、棒、折れ線の設定は読みません。
 `],
   },
+  heatmap: {
+    title: ['Heatmap', 'ヒートマップ'],
+    body: [`
+Color the background of numbers by their size, with column settings alone.
+
+{{ex:heatmap}}
+
+With \`heatmap: true\`, the smallest value of the column has no color, and the largest has the strongest. Rows hidden by a filter count too. The colors follow every edit. With \`dataSource\`, set \`min\` and \`max\`, since only loaded rows are known.
+
+## Choose the colors
+
+Pass two or three colors, from low to high. The text turns dark or light so that it stays readable.
+
+\`\`\`ts
+{ key: 'delay', type: 'numeric', heatmap: { colors: ['#63be7b', '#ffeb84', '#f8696b'] } } // less is better
+{ key: 'profit', type: 'numeric', heatmap: { mid: 0, colors: ['#f8696b', '#ffffff', '#5a8ac6'] } } // losses and gains
+\`\`\`
+
+\`mid\` is the value of the middle color. Without \`colors\`, the color is the CSS variable \`--rg-heat\`, which also has a value for the dark theme.
+
+## Compare columns
+
+Each column has its own scale. To compare columns, such as the hours of a day, give them the same \`min\` and \`max\`.
+
+\`\`\`ts
+const hours = ['9:00', '10:00', '11:00'].map((key) => ({ key, title: key, type: 'numeric', heatmap: { min: 0, max: 50 } }))
+\`\`\`
+
+## With other settings
+
+\`heatmap\` can be used together with [\`icons\` and \`bar\`](#icons-and-bars). It covers the background color of the cell itself, as in Excel, but errors, search hits and a \`className\` from \`cells\` show over it. A \`renderer\` replaces it.
+
+## In Excel files
+
+\`writeXlsx\` keeps it as a color scale of Excel, so the colors change with the values there too. Excel keeps the text black, so choose light colors for files. If you export only some rows, the scale fits those rows. \`readXlsx\` reads the values, but not the heatmap setting.
+`, `
+列の設定だけで、数の大小に応じてセルの背景に色を付けられます。
+
+{{ex:heatmap}}
+
+\`heatmap: true\` では、列の最小の値が色なし、最大の値がいちばん濃い色になります。絞り込みで隠れた行の値も数えます。値を編集すると色も変わります。\`dataSource\` では読み込んだ行の値しかわからないので、\`min\` と \`max\` を指定してください。
+
+## 色を選ぶ
+
+小さい方から順に、2 色か 3 色を渡します。文字は、読みやすいように濃い色か白に変わります。
+
+\`\`\`ts
+{ key: 'delay', type: 'numeric', heatmap: { colors: ['#63be7b', '#ffeb84', '#f8696b'] } } // 小さいほど良い
+{ key: 'profit', type: 'numeric', heatmap: { mid: 0, colors: ['#f8696b', '#ffffff', '#5a8ac6'] } } // 赤字と黒字
+\`\`\`
+
+\`mid\` は、中の色にする値です。\`colors\` を省くと CSS 変数 \`--rg-heat\` の色になります。暗いテーマ用の色もあります。
+
+## 列どうしを比べる
+
+色の範囲は列ごとに決まります。時間帯のように列どうしを比べるときは、同じ \`min\` と \`max\` を指定します。
+
+\`\`\`ts
+const hours = ['9:00', '10:00', '11:00'].map((key) => ({ key, title: key, type: 'numeric', heatmap: { min: 0, max: 50 } }))
+\`\`\`
+
+## ほかの設定との関係
+
+[\`icons\` と \`bar\`](#icons-and-bars) と一緒に使えます。Excel と同じく、セルに付けた背景色より優先します。エラー、検索で見つかった印、\`cells\` の \`className\` は、ヒートマップの上に出ます。\`renderer\` を書いた列では色を付けません。
+
+## Excel ファイル
+
+\`writeXlsx\` は Excel のカラースケールとして残すので、Excel で値を変えても色が付いてきます。Excel では文字が黒のままなので、書き出すなら薄めの色を選んでください。一部の行だけを書き出すと、その行の値に合わせた色になります。\`readXlsx\` は値を読みますが、ヒートマップの設定は読みません。
+`],
+  },
   validation: {
     title: ['Validation', '入力の確認'],
     body: [`
@@ -956,7 +1026,7 @@ Reading and writing \`.xlsx\` is in a separate entry, \`rangegrid/xlsx\`, so it 
 
 {{ex:files}}
 
-Values, types, formats, merged cells, widths, frozen panes, formulas, and [icons, bars and sparklines](#icons-and-bars) are written. Pass an array of \`{ grid, options }\` to make several sheets.
+Values, types, formats, merged cells, widths, frozen panes, formulas, [icons, bars and sparklines](#icons-and-bars), and [heatmaps](#heatmap) are written. Pass an array of \`{ grid, options }\` to make several sheets.
 
 ## Open a file
 
@@ -977,7 +1047,7 @@ To load into columns you already have, pass \`columns\` to \`sheetToOptions\`: v
 
 {{ex:files}}
 
-値、種類、書式、結合、列幅、固定、数式、[アイコン、棒、折れ線](#icons-and-bars)を書き出します。\`{ grid, options }\` の配列を渡すと、複数のシートになります。
+値、種類、書式、結合、列幅、固定、数式、[アイコン、棒、折れ線](#icons-and-bars)、[ヒートマップ](#heatmap)を書き出します。\`{ grid, options }\` の配列を渡すと、複数のシートになります。
 
 ## ファイルを開く
 
@@ -1023,6 +1093,7 @@ Colors and the font are CSS variables. Set them on the container or any element 
 | \`--rg-readonly\` | Read-only text |
 | \`--rg-good\` / \`--rg-fair\` / \`--rg-poor\` | High, middle and low icons |
 | \`--rg-bar\` / \`--rg-bar-negative\` | Bars |
+| \`--rg-heat\` | Heatmap color of the largest value |
 
 Row height and header height are the options \`rowHeight\` and \`headerHeight\`.
 `, `
@@ -1051,6 +1122,7 @@ Row height and header height are the options \`rowHeight\` and \`headerHeight\`.
 | \`--rg-readonly\` | 読み取り専用の文字 |
 | \`--rg-good\` / \`--rg-fair\` / \`--rg-poor\` | 上・中・下のアイコン |
 | \`--rg-bar\` / \`--rg-bar-negative\` | 棒 |
+| \`--rg-heat\` | ヒートマップで最大の値に付く色 |
 
 行と見出しの高さは、設定の \`rowHeight\` と \`headerHeight\` で変えます。
 `],

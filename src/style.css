@@ -14,6 +14,7 @@
   --rg-good: #1f8a43;
   --rg-fair: #b87900;
   --rg-poor: #d23b2c;
+  --rg-heat: #f8696b;
   --rg-bar: rgb(26 95 208 / 0.3);
   --rg-bar-negative: rgb(210 59 44 / 0.3);
   --rg-shadow: 0 6px 24px rgb(0 0 0 / 0.18);
@@ -40,6 +41,7 @@
   --rg-good: #5cc47e;
   --rg-fair: #e5b04a;
   --rg-poor: #ff8a7c;
+  --rg-heat: #a8322f;
   --rg-bar: rgb(122 169 255 / 0.4);
   --rg-bar-negative: rgb(255 138 124 / 0.4);
   --rg-shadow: 0 6px 24px rgb(0 0 0 / 0.6);
@@ -62,6 +64,7 @@
     --rg-good: #5cc47e;
     --rg-fair: #e5b04a;
     --rg-poor: #ff8a7c;
+    --rg-heat: #a8322f;
     --rg-bar: rgb(122 169 255 / 0.4);
     --rg-bar-negative: rgb(255 138 124 / 0.4);
     --rg-shadow: 0 6px 24px rgb(0 0 0 / 0.6);
@@ -97,6 +100,7 @@
 .rg-right { text-align: right; font-variant-numeric: tabular-nums; }
 .rg-center { text-align: center; }
 .rg-readonly { color: var(--rg-readonly); }
+.rg-heat { background: var(--rg-fill, color-mix(in srgb, var(--rg-heat) var(--rg-rate), var(--rg-bg))); color: var(--rg-fill-ink, var(--rg-ink)); }
 .rg-invalid { background: var(--rg-invalid); color: var(--rg-invalid-ink); }
 .rg-select { padding-right: 22px; }
 .rg-select::after {

@@ -35,6 +35,8 @@ export interface Column {
   icons?: IconSet | IconOptions
   /** Bar behind the value, for type 'numeric'. true fits the ends to 0 and the values of the column */
   bar?: boolean | BarOptions
+  /** Background color that follows the value, for type 'numeric'. true fits the colors to the smallest and largest value of the column */
+  heatmap?: boolean | HeatmapOptions
   /** Color and range of the line, for type 'sparkline' */
   sparkline?: SparklineOptions
   /** Choices for 'select' and 'multiselect'. With { value, label }, the label is shown and the value is stored. For 'select', a function receives the typed text and returns the choices, or a promise of them */
@@ -101,6 +103,17 @@ export interface BarOptions {
   negativeColor?: string
   /** false shows only the bar */
   showValue?: boolean
+}
+
+export interface HeatmapOptions {
+  /** Value of the first color. Defaults to the smallest value of the column */
+  min?: number
+  /** Value of the middle color, for example 0 to separate gains from losses. Defaults to halfway between min and max */
+  mid?: number
+  /** Value of the last color. Defaults to the largest value of the column */
+  max?: number
+  /** Two or three CSS colors, from low to high. CSS variables cannot be used. Defaults to the background color and --rg-heat */
+  colors?: [string, string] | [string, string, string]
 }
 
 export interface SparklineOptions {

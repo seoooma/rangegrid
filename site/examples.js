@@ -126,6 +126,23 @@ export const examples = {
       ],
     }),
   },
+  heatmap: {
+    options: (t) => ({
+      data: [
+        { shop: t('Shibuya', '渋谷'), visitors: 1840, profit: 380, wait: 4 },
+        { shop: t('Ueno', '上野'), visitors: 960, profit: -150, wait: 12 },
+        { shop: t('Umeda', '梅田'), visitors: 1520, profit: 210, wait: 7 },
+        { shop: t('Namba', '難波'), visitors: 610, profit: -40, wait: 2 },
+        { shop: t('Sakae', '栄'), visitors: 1180, profit: 90, wait: 9 },
+      ],
+      columns: [
+        { key: 'shop', title: t('Store', '店舗'), width: 100 },
+        { key: 'visitors', title: t('Visitors', '来店数'), type: 'numeric', format: { useGrouping: true }, heatmap: true },
+        { key: 'profit', title: t('Profit', '利益'), type: 'numeric', heatmap: { mid: 0, colors: ['#f8696b', '#ffffff', '#5a8ac6'] } },
+        { key: 'wait', title: t('Wait (min)', '待ち時間（分）'), type: 'numeric', width: 160, heatmap: { colors: ['#63be7b', '#ffeb84', '#f8696b'] } },
+      ],
+    }),
+  },
   events: {
     options: (t, { log }) => ({
       data: [[t('Apple', 'りんご'), 3], [t('Pear', '梨'), 5], [t('Plum', 'すもも'), 8]],

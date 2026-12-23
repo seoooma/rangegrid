@@ -20,7 +20,7 @@ import { StatusBar } from './statusBar'
 import { summarize } from './summary'
 import { Toolbar, TOOLBAR_ITEMS, type ToolState } from './toolbar'
 import { arrangeTree, type TreeInfo } from './tree'
-import { barOptions, barScale, drawBar, drawIcon, drawLine, FONT_SIZE, iconOptions } from './visuals'
+import { barOptions, barScale, drawBar, drawIcon, drawLine, FONT_SIZE, heatOptions, heatScale, iconOptions, paintHeat } from './visuals'
 import type {
   CellContext, CellEvent, CellFormat, CellMeta, Change, ChangeSource, Column, ColumnState, CsvOptions, DataChanges, EditorContext, Filter, FormattedCell, GridEvents, GridOptions, GridState, GroupInfo, RowsSync, SelectionStats, InvalidCell, Key, MenuItem, Option, PageState, Range, Row, Sort, ToolbarItem,
 } from './types'
@@ -149,6 +149,8 @@ export class Grid {
   private summaries: string[] | null = null
   /** 棒の両端の値。列の値から決めるので、値が変わったら求め直す */
   private scales = new Map<Key, [number, number]>()
+  /** ヒートマップの最初、中、最後の色にする値。棒と同じく求め直す */
+  private heats = new Map<Key, [number, number, number]>()
   private model = new RowModel()
   private rowAxis!: Axis
   private colAxis!: Axis
@@ -615,6 +617,7 @@ export class Grid {
   private staleTotals(): void {
     this.summaries = null
     this.scales.clear()
+    this.heats.clear()
   }
 
   /** Copy of all rows in source order */
@@ -3129,7 +3132,16 @@ export class Grid {
     if (column.wrap) cls += ' rg-wrap'
     if (format.comment) cls += ' rg-commented'
     if (format.className) cls += ` ${format.className}`
-    applyFormat(el, format)
+    const heat = type === 'numeric' && !column.renderer && !error && typeof value === 'number' && Number.isFinite(value) ? heatOptions(column.heatmap) : null
+    // Excel のカラースケールと同じく、セルに付けた背景色より優先する
+    applyFormat(el, heat ? { ...format, background: undefined } : format)
+    if (heat) {
+      const { key } = this.cols[col]
+      let scale = this.heats.get(key)
+      if (!scale) this.heats.set(key, (scale = heatScale(heat, () => this.columnValues(key))))
+      paintHeat(el, value as number, heat, scale)
+      cls += ' rg-heat'
+    }
     if (type === 'select' || type === 'multiselect') cls += ' rg-select'
     if (this.isReadOnly(row, col, meta)) cls += ' rg-readonly'
     if (error) {
@@ -3168,6 +3180,11 @@ export class Grid {
     if (col === this.treeCol) this.paintTree(el, row)
   }
 
+  /** 絞り込みで隠れた行も含む、列全体の値 */
+  private columnValues(key: Key): unknown[] {
+    return this.model.rows.map((r) => this.read(r, key))
+  }
+
   /** 値に応じたアイコンと棒を、値の文字に添える */
   private paintVisuals(el: HTMLElement, value: number, column: FullColumn, error: boolean): void {
     const icons = column.icons && iconOptions(column.icons)
@@ -3184,7 +3201,7 @@ export class Grid {
     }
     if (!bar) return
     let scale = this.scales.get(column.key)
-    if (!scale) this.scales.set(column.key, (scale = barScale(bar, () => this.model.rows.map((r) => this.read(r, column.key)))))
+    if (!scale) this.scales.set(column.key, (scale = barScale(bar, () => this.columnValues(column.key))))
     el.classList.add('rg-barred')
     el.prepend(...drawBar(value, bar, scale))
   }
