@@ -168,6 +168,9 @@ export class Grid {
   private popup: Popup | null = null
   private picker: { popup: Popup; items: Option[]; index: number; ask: number } | null = null
   private calendar: Popup | null = null
+  /** 最後に指やペンで触ったか。画面のキーボードを出すかどうかに使う */
+  private touch = !!globalThis.matchMedia?.('(hover: none) and (pointer: coarse)').matches
+  private refocusing = false
   private find: { query: string; hits: number[]; timer: number; done: boolean } | null = null
   private findBar: FindBar | null = null
   private endDrag: (() => void) | null = null
@@ -185,6 +188,7 @@ export class Grid {
     this.input.spellcheck = false
     this.input.autocomplete = 'off'
     this.input.setAttribute('autocapitalize', 'off')
+    if (this.touch) this.input.inputMode = 'none'
 
     const painter = (row: RowBand, col: ColBand): [string, (el: HTMLElement, r: number, c: number) => void] => {
       if (row === 'head') return col === 'side' ? ['origin', (el) => this.paintOrigin(el)] : ['colhead', (el, r, c) => this.paintColHead(el, r, c)]
@@ -1223,6 +1227,19 @@ export class Grid {
 
   focus(): void {
     this.input.focus({ preventScroll: true })
+  }
+
+  /** 画面のキーボードは文字を打つときだけ出す。選ぶだけのときや、カレンダーと候補の一覧には重ねない */
+  private showKeyboard(on: boolean): void {
+    const mode = on || !this.touch ? '' : 'none'
+    if (this.input.inputMode === mode) return
+    this.input.inputMode = mode
+    if (!on || !this.touch || document.activeElement !== this.input) return
+    // フォーカスしたままでは出てこないので、入れ直す
+    this.refocusing = true
+    this.input.blur()
+    this.focus()
+    this.refocusing = false
   }
 
   /** セルが見える位置まで、必要な分だけスクロールする */
@@ -3570,6 +3587,7 @@ export class Grid {
       this.input.value = initial
       this.input.setSelectionRange(initial.length, initial.length)
     }
+    if (mode === 'edit') this.showKeyboard(column.type !== 'date' && column.type !== 'select')
     this.focus()
     if (column.type === 'select') this.openPicker(column, mode === 'type')
     if (column.type === 'date' && mode === 'edit') {
@@ -4009,9 +4027,11 @@ export class Grid {
     on(this.view, 'mousedown', (e) => {
       if (e.target === this.input) return
       e.preventDefault()
+      this.showKeyboard(false)
       this.focus()
     })
     on(this.view, 'pointerdown', (e) => {
+      this.touch = e.pointerType !== 'mouse'
       if (e.target === this.input) return
       // 指では押したまま動かすとスクロールになるので、離したときに選ぶ
       if (e.pointerType === 'touch') return
@@ -4037,6 +4057,13 @@ export class Grid {
     on(this.root, 'copy', (e) => e.target === this.input && this.copy(e, false))
     on(this.root, 'cut', (e) => e.target === this.input && !this.opts.loading && this.copy(e, true))
     on(this.root, 'paste', (e) => e.target === this.input && !this.opts.loading && this.paste(e))
+    on(this.input, 'click', () => {
+      if (!this.editing || !this.touch) return
+      // カレンダーや候補を出しているときに入力欄を触ったら、キーボードで打てるようにする
+      this.showKeyboard(true)
+      const column = this.cols[this.editing.col]
+      if (this.picker && !this.picker.popup.el.isConnected) this.openPicker(column, this.input.value !== this.editing.initial)
+    })
     on(this.input, 'compositionstart', () => this.beginEdit('type'))
     on(this.input, 'input', () => {
       if (!this.editing) this.beginEdit('type')
@@ -4047,11 +4074,13 @@ export class Grid {
       if (this.opts.outsideClickDeselects && !this.root.contains(e.target as Node)) this.deselect()
     }, { signal: this.abort.signal })
     on(this.input, 'focus', () => {
+      if (this.refocusing) return
       this.root.classList.add('rg-focus')
       if (!this.active) this.selectOne(0, 0)
       this.emit('focus')
     })
     on(this.input, 'blur', () => {
+      if (this.refocusing) return
       this.root.classList.remove('rg-focus')
       this.commitEdit()
       this.emit('blur')

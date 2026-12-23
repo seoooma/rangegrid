@@ -816,6 +816,25 @@ await test('読み上げ: 動いたセル、範囲、並べ替え、候補', asy
   await run(() => grid.setSort({ key: 'a', order: 'desc' })); assert.equal(await said(), '名前 降順で並べ替えました'); await pick(0, 2); await press('Enter'); assert.equal(await page.locator('.rg-input').getAttribute('role'), 'combobox')
   const a = await page.locator('.rg-input').getAttribute('aria-activedescendant'); assert.equal(await page.locator(`#${a}`).textContent(), '西'); await press('Escape'); assert.equal(await page.locator('.rg-input').getAttribute('role'), null)
 })
+await test('指での操作: キーボードは文字を打つときだけ出し、カレンダーや候補とは重ねない', async () => {
+  const phone = await browser.newContext({ viewport: { width: 390, height: 780 }, hasTouch: true, isMobile: true }); const p = await phone.newPage(); await p.goto(page.url())
+  await p.evaluate(async () => {
+    const { Grid } = await import('./index.js'); document.body.innerHTML = '<div id="t" style="height:400px"></div>'; window.log = []
+    window.g = new Grid(document.getElementById('t'), { data: [{ a: 'x', d: '2026-12-23', s: '東' }, { a: 'y', d: null, s: '西' }], columns: [{ key: 'a', width: 90 }, { key: 'd', type: 'date', width: 120 }, { key: 's', type: 'select', options: ['東', '西'], width: 80 }] })
+    for (const n of ['focus', 'blur', 'editStart', 'editEnd']) g.on(n, () => log.push(n))
+    // キーボードが出るのは、inputmode が none でない入力欄にフォーカスが入ったとき
+    window.shown = 0; document.addEventListener('focusin', (e) => { if (e.target.inputMode !== 'none') shown++ })
+  })
+  const input = p.locator('.rg-input'); const mode = () => input.evaluate((e) => [e.inputMode, document.activeElement === e, shown]); const cell = async (x, y) => { await p.touchscreen.tap(x, y); await p.waitForTimeout(60) }
+  const at = await p.evaluate(() => { const b = (t) => { const r = [...document.querySelectorAll('.rg-cell')].find((c) => c.textContent.includes(t)).getBoundingClientRect(); return [r.x + 20, r.y + r.height / 2] }; return { a: b('x'), d: b('2026'), s: b('東') } })
+  await cell(...at.d); assert.deepEqual(await mode(), ['none', true, 0]); assert.equal(await p.locator('.rg-calendar').count(), 0)
+  await cell(...at.d); assert.equal(await p.locator('.rg-calendar').count(), 1); assert.deepEqual(await mode(), ['none', true, 0]); await p.screenshot({ path: 'test/shots/phone-date.png' })
+  await p.locator('.rg-day:not(.rg-other)').getByText('10', { exact: true }).tap(); assert.equal(await p.evaluate(() => g.getValue(0, 'd')), '2026-12-10'); assert.deepEqual(await mode(), ['none', true, 0])
+  await cell(...at.d); await input.tap(); await p.waitForTimeout(60); assert.equal(await p.locator('.rg-calendar').count(), 0); assert.deepEqual(await mode(), ['', true, 1]); await input.fill('2027/1/5'); await p.keyboard.press('Enter'); assert.equal(await p.evaluate(() => g.getValue(0, 'd')), '2027-01-05')
+  await cell(...at.s); await cell(...at.s); assert.equal(await p.locator('.rg-options .rg-item').count(), 2); assert.deepEqual(await mode(), ['none', true, 1]); await input.tap(); await p.waitForTimeout(60); assert.equal(await p.locator('.rg-options .rg-item').count(), 2); assert.deepEqual(await mode(), ['', true, 2]); await p.locator('.rg-options .rg-item').nth(1).tap(); assert.equal(await p.evaluate(() => g.getValue(0, 's')), '西')
+  await cell(...at.a); assert.deepEqual(await mode(), ['none', true, 2]); await p.evaluate(() => (log.length = 0)); await cell(...at.a); assert.deepEqual(await mode(), ['', true, 3]); await p.keyboard.type('z'); await p.keyboard.press('Enter'); assert.equal(await p.evaluate(() => g.getValue(0, 'a')), 'xz'); assert.deepEqual(await p.evaluate(() => log), ['editStart', 'editEnd'])
+  await phone.close()
+})
 await test('デモ: 追加した見本', async () => {
   for (const k of ['sales', 'server', 'live']) { await page.locator(`[data-sample=${k}]`).click(); await wait(900); await page.screenshot({ path: `test/shots/demo-${k}.png` }) }
   assert.ok(await run(() => grid.rowCount) === 200); await page.locator('[data-sample=server]').click(); await wait(600); assert.equal(await run(() => grid.rowCount), 1000000); await page.locator('#save').click(); await wait(200); assert.match(await page.locator('#log').textContent(), /書き出せません|大きすぎる/)
