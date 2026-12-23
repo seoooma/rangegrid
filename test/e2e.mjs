@@ -1,0 +1,250 @@
+// 実際のブラウザで操作して確かめる。CHROME に実行ファイルのパスを渡すとそれを使う
+import assert from 'node:assert/strict'
+import { cp, mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises'
+import { createServer } from 'node:http'
+import { tmpdir } from 'node:os'
+import { extname, join } from 'node:path'
+import { chromium } from 'playwright'
+import { build } from 'vite'
+
+const dir = await mkdtemp(join(tmpdir(), 'masume-'))
+await cp('dist', dir, { recursive: true })
+await cp('demo/index.html', join(dir, 'index.html'))
+// React ラッパーの確認用ページ
+await build({ configFile: false, logLevel: 'error', define: { 'process.env.NODE_ENV': '"development"' }, build: { outDir: dir, emptyOutDir: false, lib: { entry: 'test/react-page.js', formats: ['es'], fileName: 'react-page' } } })
+await writeFile(join(dir, 'react.html'), '<!DOCTYPE html><link rel="stylesheet" href="masume.css"><div id="app"></div><script type="module" src="react-page.js"></script>')
+await mkdir('test/shots', { recursive: true })
+const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css' }
+const server = createServer(async (q, s) => {
+  const path = q.url === '/' ? '/index.html' : q.url
+  try {
+    const body = await readFile(join(dir, path))
+    s.writeHead(200, { 'content-type': types[extname(path)] ?? 'text/plain' }).end(body)
+  } catch { s.writeHead(404).end() }
+}).listen(0)
+const base = `http://localhost:${server.address().port}`
+const browser = await chromium.launch({ executablePath: process.env.CHROME })
+const ctx = await browser.newContext({ viewport: { width: 1200, height: 820 }, permissions: ['clipboard-read', 'clipboard-write'] })
+const page = await ctx.newPage()
+const errors = []
+page.on('pageerror', (e) => errors.push(String(e)))
+page.on('console', (m) => m.type() === 'error' && !m.text().includes('404') && errors.push(m.text()))
+
+const settle = () => page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))))
+const press = async (...keys) => { for (const k of keys) await page.keyboard.press(k); await settle() }
+const val = (r, k) => page.evaluate(([r, k]) => grid.getValue(r, k), [r, k])
+const sel = () => page.evaluate(() => { const r = grid.getSelection().at(-1); return [r.top, r.left, r.bottom, r.right] })
+const pick = async (top, left, bottom = top, right = left) => {
+  await page.evaluate((r) => { grid.select(r); grid.focus() }, { top, left, bottom, right }); await settle()
+}
+const clip = () => page.evaluate(() => navigator.clipboard.readText())
+const setClip = (t) => page.evaluate((t) => navigator.clipboard.writeText(t), t)
+/** セルの中心の画面座標（スクロールしていない前提） */
+const at = async (r, c) => {
+  const b = await page.locator('#grid').boundingBox()
+  const w = [110, 140, 170, 90, 110, 120, 110, 80, 220]
+  const side = await page.locator('.msm-pane-origin').evaluate((e) => e.offsetWidth)
+  return [b.x + side + w.slice(0, c).reduce((a, x) => a + x, 0) + w[c] / 2, b.y + 30 + r * 28 + 14]
+}
+const dragTo = async (a, b) => { await page.mouse.move(...a); await page.mouse.down(); await page.mouse.move(...b, { steps: 6 }); await settle(); await page.mouse.up(); await settle() }
+
+const only = process.argv[2]
+let passed = 0
+const failed = []
+const test = async (name, fn) => {
+  if (only && !name.includes(only)) return
+  errors.length = 0
+  await page.goto(base)
+  await page.waitForFunction(() => window.grid)
+  await settle()
+  try { await fn(); assert.deepEqual(errors, []); passed++; console.log('ok  ', name) }
+  catch (e) { failed.push(name); console.log('FAIL', name, '\n', e.message); await page.screenshot({ path: `test/shots/fail-${failed.length}.png` }) }
+}
+
+await test('ドラッグで範囲を選び、コピーして貼り付ける', async () => {
+  await dragTo(await at(1, 2), await at(3, 4))
+  assert.deepEqual(await sel(), [1, 2, 3, 4])
+  const want = [await val(1, 'product'), await val(2, 'qty'), await val(3, 'price')]
+  await press('Control+c')
+  assert.equal((await clip()).split(/\r?\n/).length, 3)
+  await page.mouse.click(...await at(8, 2))
+  await press('Control+v')
+  assert.deepEqual([await val(8, 'product'), await val(9, 'qty'), await val(10, 'price')], want)
+  assert.deepEqual(await sel(), [8, 2, 10, 4])
+  await press('Control+z')
+  assert.notDeepEqual([await val(8, 'product'), await val(9, 'qty'), await val(10, 'price')], want)
+  await press('Control+y')
+  assert.deepEqual([await val(8, 'product'), await val(9, 'qty'), await val(10, 'price')], want)
+})
+await test('広い範囲へ貼ると繰り返す。改行入りのセルも往復できる', async () => {
+  await setClip('"改\n行"\t1,200\r\nB\t５\r\n')
+  await pick(0, 2, 3, 3); await press('Control+v')
+  assert.deepEqual([await val(0, 'product'), await val(2, 'product'), await val(0, 'qty'), await val(3, 'qty')], ['改\n行', '改\n行', 1200, 5])
+  await pick(0, 2, 1, 3); await press('Control+c')
+  assert.equal((await clip()).replace(/\r/g, ''), '"改\n行"\t1200\nB\t5')
+})
+await test('読み取り専用の列は、貼り付け・消去・入力で変わらない', async () => {
+  const id = await val(0, 'id')
+  await setClip('X\t青葉商店'); await pick(0, 0); await press('Control+v')
+  assert.equal(await val(0, 'id'), id); assert.equal(await val(0, 'customer'), '青葉商店')
+  await pick(0, 0); await press('Delete'); await page.keyboard.type('abc'); await press('Enter')
+  assert.equal(await val(0, 'id'), id)
+})
+await test('末尾を越える貼り付けで行が増え、1回で元に戻る', async () => {
+  await page.selectOption('#rows', '1000'); await settle()
+  await setClip('a\nb\nc'); await pick(999, 8); await press('Control+v')
+  assert.equal(await page.evaluate(() => grid.rowCount), 1002); assert.equal(await val(1001, 'note'), 'c')
+  await press('Control+z')
+  assert.equal(await page.evaluate(() => grid.rowCount), 1000); assert.equal(await val(999, 'note'), '')
+  await press('Control+y')
+  assert.equal(await val(1001, 'note'), 'c')
+})
+await test('切り取り', async () => {
+  const v = await val(2, 'product')
+  await pick(2, 2); await press('Control+x')
+  assert.equal(await clip(), v); assert.equal(await val(2, 'product'), null)
+})
+await test('打ち始めると置き換え、Enter と Tab で移動、Esc で取り消し', async () => {
+  await pick(0, 8); await page.keyboard.type('memo'); await press('Enter')
+  assert.equal(await val(0, 'note'), 'memo'); assert.deepEqual(await sel(), [1, 8, 1, 8])
+  await pick(0, 3); await page.keyboard.type('1,500'); await press('Tab')
+  assert.equal(await val(0, 'qty'), 1500); assert.deepEqual(await sel(), [0, 4, 0, 4])
+  await pick(0, 8); await press('F2'); await page.keyboard.type('X'); await press('Escape')
+  assert.equal(await val(0, 'note'), 'memo')
+  await press('F2'); await page.keyboard.type('2'); await press('Alt+Enter'); await page.keyboard.type('3'); await press('Enter')
+  assert.equal(await val(0, 'note'), 'memo2\n3')
+})
+await test('日本語変換の確定 Enter ではセルが確定しない', async () => {
+  await pick(0, 8)
+  const cdp = await ctx.newCDPSession(page)
+  await cdp.send('Input.imeSetComposition', { text: 'にほん', selectionStart: 3, selectionEnd: 3 })
+  await settle()
+  assert.equal(await page.locator('.msm-editing').count(), 1)
+  await cdp.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Process', code: 'Enter', windowsVirtualKeyCode: 229 })
+  await cdp.send('Input.insertText', { text: '日本' })
+  await settle()
+  assert.equal(await page.locator('.msm-editing').count(), 1)
+  assert.equal(await page.locator('.msm-input').inputValue(), '日本')
+  await press('Enter')
+  assert.equal(await val(0, 'note'), '日本')
+})
+await test('フィルハンドルで連番と日付を延ばす', async () => {
+  await page.evaluate(() => grid.setValues([{ row: 0, key: 'qty', value: 10 }, { row: 1, key: 'qty', value: 20 }]))
+  await pick(0, 3, 1, 3)
+  const h = await page.locator('.msm-pane-main .msm-handle').boundingBox()
+  await dragTo([h.x + 4, h.y + 4], await at(5, 3))
+  assert.deepEqual([await val(2, 'qty'), await val(5, 'qty')], [30, 60]); assert.deepEqual(await sel(), [0, 3, 5, 3])
+  await press('Control+z')
+  assert.notEqual(await val(5, 'qty'), 60); assert.deepEqual(await sel(), [0, 3, 1, 3])
+})
+await test('キーボードの選択と端までの移動', async () => {
+  await pick(0, 1); await press('Shift+ArrowDown', 'Shift+ArrowRight')
+  assert.deepEqual(await sel(), [0, 1, 1, 2])
+  await pick(0, 1); await press('Control+Shift+ArrowDown')
+  assert.deepEqual(await sel(), [0, 1, 99999, 1])
+  await press('Control+Home'); assert.deepEqual(await sel(), [0, 0, 0, 0])
+  await press('Control+End'); assert.deepEqual(await sel(), [99999, 8, 99999, 8])
+  assert.ok(await page.locator('.msm-rownum', { hasText: '100000' }).isVisible())
+})
+await test('並べ替え・絞り込み中の編集が正しい元データに入る', async () => {
+  await page.evaluate(() => grid.setSort({ key: 'price', order: 'desc' }))
+  const id = await val(0, 'id')
+  await pick(0, 8); await page.keyboard.type('最高値'); await press('Enter')
+  await page.evaluate(() => grid.setSort(null))
+  const row = await page.evaluate((id) => grid.getData().find((r) => r.id === id), id)
+  assert.equal(row.note, '最高値')
+  await page.locator('.msm-colname', { hasText: '状態' }).hover()
+  await page.locator('.msm-colname', { hasText: '状態' }).locator('.msm-menu').click()
+  await page.fill('.msm-search', '取消'); await page.screenshot({ path: 'test/shots/filter.png' })
+  await page.click('.msm-primary'); await settle()
+  const n = await page.evaluate(() => grid.rowCount)
+  assert.ok(n > 0 && n < 100000); assert.equal(await val(n - 1, 'status'), '取消')
+})
+await test('右クリックから行を挿入、削除、元に戻す', async () => {
+  await page.mouse.click(...await at(9, 2), { button: 'right' })
+  await page.screenshot({ path: 'test/shots/menu.png' })
+  await page.getByText('上に行を挿入').click(); await settle()
+  assert.equal(await page.evaluate(() => grid.rowCount), 100001)
+  const first = await page.evaluate(() => grid.getSelection()[0].top)
+  assert.equal(await val(first, 'product'), null)
+  await press('Control+z')
+  assert.equal(await page.evaluate(() => grid.rowCount), 100000)
+  const next = await val(4, 'id')
+  await pick(2, 2, 3, 2); await page.mouse.click(...await at(3, 2), { button: 'right' })
+  await page.getByText('行を削除').click(); await settle()
+  assert.equal(await val(2, 'id'), next)
+  await press('Control+z')
+  assert.equal(await val(4, 'id'), next)
+})
+await test('React で StrictMode でも1つだけ作られ、props の変更で選択が消えない', async () => {
+  await page.goto(base + '/react.html'); await page.waitForSelector('.msm-cell'); await settle()
+  assert.equal(await page.locator('.msm-scroll').count(), 1)
+  assert.equal(await page.evaluate(() => window.api.rowCount), 2)
+  await page.locator('.msm-cell').first().click(); await page.keyboard.type('Z'); await press('Enter')
+  assert.equal(await page.evaluate(() => window.api.getValue(0, 'a')), 'Z')
+  assert.equal(await page.locator('#n').textContent(), '1')
+  assert.deepEqual(await page.evaluate(() => window.api.getSelection()[0].top), 1)
+})
+await test('チェックボックスと選択肢', async () => {
+  const before = await val(1, 'paid')
+  await page.mouse.click(...await at(1, 7)); assert.equal(await val(1, 'paid'), !before)
+  await press('Space'); assert.equal(await val(1, 'paid'), before)
+  await pick(0, 6); await press('Enter'); await page.screenshot({ path: 'test/shots/select.png' })
+  await page.locator('.msm-options .msm-item', { hasText: '請求済' }).click(); await settle()
+  assert.equal(await val(0, 'status'), '請求済')
+  await page.keyboard.type('見'); await press('Enter')
+  assert.equal(await val(0, 'status'), '見積')
+})
+await test('不正な値を示し、validate で見つける', async () => {
+  await setClip('abc\n-5'); await pick(0, 3); await press('Control+v')
+  assert.equal(await page.locator('.msm-invalid').count(), 2)
+  assert.deepEqual((await page.evaluate(() => grid.validate())).map((e) => [e.row, e.key, e.message]), [[0, 'qty', '入力値が正しくありません'], [1, 'qty', '数量は1以上にしてください']])
+})
+await test('列幅の変更と、狭い画面での表示', async () => {
+  const [x, y] = await at(0, 2)
+  await dragTo([x + 85, y - 28], [x + 145, y - 28])
+  assert.equal(Math.round((await page.locator('.msm-colname', { hasText: '品名' }).boundingBox()).width), 230)
+  await page.setViewportSize({ width: 390, height: 800 }); await settle()
+  await page.screenshot({ path: 'test/shots/phone.png' })
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
+  await page.setViewportSize({ width: 1200, height: 820 })
+})
+await test('100万行でも末尾まで行け、DOM は増えない', async () => {
+  await page.selectOption('#rows', '1000000'); await settle()
+  await page.evaluate(() => grid.focus()); await press('Control+End')
+  assert.ok(await page.locator('.msm-rownum', { hasText: '1000000' }).isVisible())
+  await press('Control+Home', 'PageDown')
+  assert.ok(await page.locator('#grid *').count() < 1500)
+  const t = await page.evaluate(async () => {
+    const out = {}
+    const time = (name, fn) => { const s = performance.now(); fn(); out[name] = Math.round(performance.now() - s) }
+    time('sort', () => grid.setSort({ key: 'customer', order: 'asc' }))
+    grid.setSort(null)
+    const el = document.querySelector('.msm-scroll')
+    const costs = []
+    for (let i = 0; i < 120; i++) {
+      el.scrollTop += 300
+      const s = performance.now()
+      el.dispatchEvent(new Event('scroll'))
+      el.offsetHeight
+      costs.push(performance.now() - s)
+      await new Promise(requestAnimationFrame)
+    }
+    costs.sort((a, b) => a - b)
+    out.scrollMedian = costs[60].toFixed(1); out.scrollP95 = costs[114].toFixed(1)
+    return out
+  })
+  console.log('     100万行', t)
+})
+await test('選択枠がどの列のセルよりも手前に描かれる', async () => {
+  const z = await page.evaluate(() => [...new Set([...document.querySelectorAll('.msm-cell')].map((e) => getComputedStyle(e).zIndex))])
+  assert.deepEqual(z, ['auto'])
+})
+await test('画像', async () => {
+  await page.screenshot({ path: 'test/shots/light.png' })
+  await page.evaluate(() => { document.documentElement.dataset.theme = 'dark' }); await settle()
+  await page.screenshot({ path: 'test/shots/dark.png' })
+})
+console.log(`${passed} 件成功、${failed.length} 件失敗`)
+await browser.close(); server.close()
+process.exit(failed.length ? 1 : 0)

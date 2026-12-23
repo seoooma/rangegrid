@@ -1,0 +1,18 @@
+const ja = {
+  copy: 'コピー', cut: '切り取り', undo: '元に戻す', redo: 'やり直す', clear: '値を消去',
+  insertAbove: '上に行を挿入', insertBelow: '下に行を挿入', removeRows: '行を削除',
+  sortAsc: '昇順で並べ替え', sortDesc: '降順で並べ替え', sortNone: '並べ替えを解除',
+  search: '値を検索', all: 'すべて選択', blank: '（空白）', apply: '適用', clearFilter: '絞り込みを解除',
+  more: (n: number) => `ほか ${n.toLocaleString()} 件は検索で表示`,
+  columnMenu: '並べ替えと絞り込み', invalid: '入力値が正しくありません', cell: 'セル',
+}
+const en: typeof ja = {
+  copy: 'Copy', cut: 'Cut', undo: 'Undo', redo: 'Redo', clear: 'Clear values',
+  insertAbove: 'Insert row above', insertBelow: 'Insert row below', removeRows: 'Remove rows',
+  sortAsc: 'Sort ascending', sortDesc: 'Sort descending', sortNone: 'Clear sort',
+  search: 'Search values', all: 'Select all', blank: '(blank)', apply: 'Apply', clearFilter: 'Clear filter',
+  more: (n: number) => `${n.toLocaleString()} more, search to show`,
+  columnMenu: 'Sort and filter', invalid: 'Invalid value', cell: 'Cell',
+}
+export type Labels = typeof ja
+export const labels = { ja, en }
