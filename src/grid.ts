@@ -5,9 +5,9 @@ import { parseTsv, toDelimited } from './clipboard'
 import { createFiller } from './fill'
 import { FindBar } from './findBar'
 import { labels } from './labels'
-import { cleanMerges, covers, expand, intersects, isOneCell, readHtmlMerges, sameRange, shiftMerges, toHtmlTable } from './merges'
+import { cleanMerges, covers, expand, intersects, isOneCell, readHtmlMerges, sameRange, shiftMergeColumns, shiftMerges, toHtmlTable } from './merges'
 import { Pane, type Span } from './pane'
-import { fillFilter, fillMenu, Popup, type MenuItem } from './popup'
+import { fillFilter, fillMenu, fillPrompt, Popup, type MenuItem } from './popup'
 import { invert, readCell, RowModel, type Op, type RowItem } from './rowModel'
 import { summarize } from './summary'
 import type {
@@ -34,7 +34,8 @@ interface CellInput {
   col: number
   value: unknown
 }
-type FullColumn = Column & { key: Key; title: string }
+/** lettered は、見出しを位置に応じて A, B, C… と付ける列 */
+type FullColumn = Column & { key: Key; title: string; lettered?: boolean }
 
 const defaults = {
   colHeaders: true,
@@ -49,6 +50,9 @@ const defaults = {
   columnMenu: true,
   allowInsertRow: true,
   allowRemoveRow: true,
+  allowInsertColumn: true,
+  allowRemoveColumn: true,
+  allowRenameColumn: true,
   allowMerge: true,
   allowColumnLayout: true,
   search: true,
@@ -241,6 +245,66 @@ export class Grid {
       }
       this.refreshView()
     }
+  }
+
+  /** いまの列の設定を、画面の順（隠した列も含む）で返す */
+  getColumns(): Column[] {
+    return this.cols.map(({ lettered, ...c }) => {
+      const { title, ...rest } = c
+      return lettered ? rest : { ...rest, title }
+    })
+  }
+
+  /** at の位置に列を挿入する。省略時は右端。行が配列なら、データもその位置に 1 つ増える */
+  insertColumns(at = this.colCount, count = 1): void {
+    if (count < 1 || at < 0 || at > this.colCount || this.opts.readOnly) return
+    this.commitEdit()
+    const sample = this.model.rows[0]
+    const isArray = sample ? Array.isArray(sample) : typeof this.cols[0]?.key === 'number'
+    const ops: Op[] = []
+    let cols = this.cols
+    for (let i = 0; i < count; i++) {
+      const given = this.opts.createColumn?.() ?? {}
+      let column: FullColumn
+      if (isArray) {
+        // 挿入位置の列と同じ番号に入れ、それ以降の番号を後ろへずらす
+        const next = cols[at + i]?.key
+        const key = typeof next === 'number' ? next : Math.max(Array.isArray(sample) ? sample.length : 0, ...cols.map((c) => Number(c.key) + 1))
+        cols = cols.map((c) => (Number(c.key) >= key ? { ...c, key: Number(c.key) + 1 } : c))
+        column = { ...given, key, title: given.title ?? '', lettered: given.title === undefined }
+        ops.push({ type: 'field', action: 'insert', key, values: null })
+      } else {
+        const used = new Set<Key>([...cols.map((c) => c.key), ...Object.keys(sample ?? {})])
+        const free = (make: (n: number) => string, taken: (s: string) => boolean) => {
+          let n = 1
+          while (taken(make(n))) n++
+          return make(n)
+        }
+        const key = given.key !== undefined && !used.has(given.key) ? given.key : free((n) => `column${n}`, (k) => used.has(k))
+        const title = given.title ?? free((n) => `${this.t.newColumn}${n}`, (x) => cols.some((c) => c.title === x))
+        column = { ...given, key, title }
+        ops.push({ type: 'field', action: 'insert', key, values: null })
+      }
+      cols = [...cols.slice(0, at + i), column, ...cols.slice(at + i)]
+    }
+    const { fixedCols } = this.opts
+    ops.push({ type: 'columns', from: this.cols, to: cols, fromFixed: fixedCols, toFixed: at < fixedCols ? fixedCols + count : fixedCols })
+    const { merges } = this.model
+    if (merges.length) ops.push({ type: 'merge', from: merges, to: shiftMergeColumns(merges, 'insert', Array.from({ length: count }, (_, i) => at + i)) })
+    this.run(ops, 'api')
+  }
+
+  /** at から count 列を、データごと削除する。見えている列が 1 つも残らない場合は何もせず false を返す */
+  removeColumns(at: number, count = 1): boolean {
+    return this.dropColumns(Array.from({ length: count }, (_, i) => at + i), 'api')
+  }
+
+  renameColumn(key: Key, title: string): void {
+    const i = this.colIndex(key)
+    if (i < 0 || (this.cols[i].title === title && !this.cols[i].lettered)) return
+    this.commitEdit()
+    const to = this.cols.map((c, j) => (j === i ? { ...c, title, lettered: false } : c))
+    this.run([this.columnsOp(to)], 'api')
   }
 
   /** 列をまとめて to の位置（移動前の番号）の手前へ動かす。結合が分断される場合は何もせず false を返す */
@@ -476,7 +540,7 @@ export class Grid {
   toCsv(): string {
     const cols = this.cols.filter((c) => !this.hidden.has(c.key))
     const body = Array.from({ length: this.rowCount }, (_, r) => cols.map((c) => valueToText(this.getValue(r, c.key))))
-    return toDelimited([cols.map((c) => c.title), ...body], ',')
+    return toDelimited([cols.map((c) => this.titleOf(this.cols.indexOf(c))), ...body], ',')
   }
 
   destroy(): void {
@@ -507,7 +571,7 @@ export class Grid {
     const given: Column[] = this.opts.columns ?? (first ? Object.keys(first).map((k) => ({ key: Array.isArray(first) ? Number(k) : k })) : [])
     this.cols = given.map((c, i) => {
       const key = c.key ?? i
-      return { ...c, key, title: c.title ?? (typeof key === 'string' ? key : columnName(i)) }
+      return { ...c, key, title: c.title ?? String(key), lettered: c.title === undefined && typeof key === 'number' }
     })
     this.baseKeys = this.cols.map((c) => c.key)
     this.hidden = new Set(this.cols.filter((c) => c.hidden).map((c) => c.key))
@@ -531,7 +595,7 @@ export class Grid {
       return false
     })
     if (broken) return false
-    const ops: Op[] = [{ type: 'columns', from, to }]
+    const ops: Op[] = [this.columnsOp(to)]
     if (merges.length) ops.push({ type: 'merge', from: merges, to: moved })
     this.run(ops, source)
     return true
@@ -671,6 +735,67 @@ export class Grid {
     this.moveY(this.scrollY)
     this.syncInput()
     this.render(true, true)
+  }
+
+  private titleOf(col: number): string {
+    return this.cols[col].lettered ? columnName(col) : this.cols[col].title
+  }
+
+  private columnsOp(to: FullColumn[]): Op {
+    const { fixedCols } = this.opts
+    return { type: 'columns', from: this.cols, to, fromFixed: fixedCols, toFixed: fixedCols }
+  }
+
+  private dropColumns(at: number[], source: ChangeSource): boolean {
+    const gone = [...new Set(at)].filter((c) => c >= 0 && c < this.colCount).sort((a, b) => a - b)
+    const left = this.cols.filter((_, i) => !gone.includes(i))
+    if (!gone.length || this.opts.readOnly || left.every((c) => this.hidden.has(c.key))) return false
+    this.commitEdit()
+    const { merges, rows } = this.model
+    const isArray = Array.isArray(rows[0])
+    const removed = gone.map((c) => this.cols[c].key)
+    // 配列の行では、後ろの番号から消せば手前の番号がずれない
+    if (isArray) removed.sort((a, b) => Number(b) - Number(a))
+    const newKey = (key: Key): Key => (isArray ? Number(key) - removed.filter((k) => k < key).length : key)
+    const ops: Op[] = removed.map((key) => ({ type: 'field', action: 'remove', key, values: rows.map((r) => readCell(r, key)) }))
+    const { fixedCols } = this.opts
+    ops.push({
+      type: 'columns', from: this.cols, to: isArray ? left.map((c) => ({ ...c, key: newKey(c.key) })) : left,
+      fromFixed: fixedCols, toFixed: fixedCols - gone.filter((c) => c < fixedCols).length,
+    })
+    // 結合の左端だけを消したときは、表示されていた値を残った列へ引き継ぐ
+    for (const m of merges) {
+      if (!gone.includes(m.left)) continue
+      let col = m.left
+      while (col <= m.right && gone.includes(col)) col++
+      if (col > m.right) continue
+      const { key } = this.cols[col]
+      ops.push({ type: 'set', source: m.top, key: newKey(key), from: readCell(rows[m.top], key), to: readCell(rows[m.top], this.cols[m.left].key) })
+    }
+    if (merges.length) ops.push({ type: 'merge', from: merges, to: shiftMergeColumns(merges, 'remove', gone) })
+    this.run(ops, source)
+    return true
+  }
+
+  /** 項目の増減に合わせて、列の key で覚えている状態を付け替える。絞り込みや並べ替えが消えたら true */
+  private remapKeys(action: 'insert' | 'remove', key: Key): boolean {
+    const isArray = Array.isArray(this.model.rows[0]) || (!this.model.rows.length && typeof key === 'number')
+    const to = (k: Key): Key | null => {
+      if (action === 'remove' && k === key) return null
+      if (!isArray) return k
+      return action === 'insert' ? (k >= key ? Number(k) + 1 : k) : k > key ? Number(k) - 1 : k
+    }
+    const keep = <T>(entries: Iterable<[Key, T]>) => [...entries].flatMap(([k, v]): [Key, T][] => {
+      const next = to(k)
+      return next === null ? [] : [[next, v]]
+    })
+    const before = this.sorts.length + this.filters.size
+    this.widths = new Map(keep(this.widths))
+    this.filters = new Map(keep(this.filters))
+    this.hidden = new Set(keep([...this.hidden].map((k): [Key, null] => [k, null])).map(([k]) => k))
+    this.sorts = keep(this.sorts.map((s): [Key, Sort] => [s.key, s])).map(([k, s]) => ({ ...s, key: k }))
+    this.baseKeys = keep(this.baseKeys.map((k): [Key, null] => [k, null])).map(([k]) => k)
+    return this.sorts.length + this.filters.size < before
   }
 
   private setupHeads(): void {
@@ -931,7 +1056,7 @@ export class Grid {
     el.className = `msm-head msm-colname${hit ? ' msm-hit' : ''}${full ? ' msm-full' : ''}`
     if (col + 1 < this.colCount && this.hidden.has(this.cols[col + 1].key)) el.classList.add('msm-gap')
     const title = document.createElement('span')
-    title.textContent = c.title
+    title.textContent = this.titleOf(col)
     el.replaceChildren(title)
     const rank = this.sorts.findIndex((s) => s.key === c.key)
     if (rank >= 0) {
@@ -943,7 +1068,7 @@ export class Grid {
       b.type = 'button'
       b.tabIndex = -1
       b.className = `msm-menu${this.filters.has(c.key) ? ' msm-on' : ''}`
-      b.setAttribute('aria-label', `${c.title} ${this.t.columnMenu}`)
+      b.setAttribute('aria-label', `${this.titleOf(col)} ${this.t.columnMenu}`)
       b.append(icon(this.filters.has(c.key) ? 'filter' : 'menu'))
       el.append(b)
     }
@@ -975,7 +1100,7 @@ export class Grid {
     const given = cleanMerges(this.opts.merges ?? [], this.model.rows.length, this.colCount)
     this.model.merges = given.flatMap((m) => {
       const at = this.baseKeys.slice(m.left, m.right + 1).map((k) => this.colIndex(k))
-      return at.every((c, i) => c === at[0] + i) ? [{ ...m, left: at[0], right: at[at.length - 1] }] : []
+      return at[0] >= 0 && at.length === m.right - m.left + 1 && at.every((c, i) => c === at[0] + i) ? [{ ...m, left: at[0], right: at[at.length - 1] }] : []
     })
   }
 
@@ -1190,6 +1315,7 @@ export class Grid {
       sets = []
     }
     let structural = false
+    let stale = false
     for (const op of ops) {
       if (op.type === 'set') {
         sets.push({ row: op.source, sourceRow: op.source, key: op.key, oldValue: op.from, newValue: op.to })
@@ -1203,8 +1329,14 @@ export class Grid {
         events.push(() => this.opts.onMergesChange?.(op.to.map((m) => ({ ...m })), source))
         continue
       }
+      if (op.type === 'field') {
+        if (this.remapKeys(op.action, op.key)) stale = true
+        events.push(() => this.opts.onFieldsChange?.({ type: op.action, key: op.key, source }))
+        continue
+      }
       if (op.type === 'columns') {
         this.cols = op.to as FullColumn[]
+        this.opts.fixedCols = op.toFixed
         events.push(() => this.opts.onColumnsChange?.(this.getColumnState()))
         continue
       }
@@ -1212,7 +1344,8 @@ export class Grid {
     }
     flush()
     this.summaries = null
-    if (structural) this.layout()
+    if (stale) this.refreshView()
+    else if (structural) this.layout()
     else this.schedule(true)
     this.syncInput()
     this.rescan()
@@ -1252,6 +1385,61 @@ export class Grid {
     if (items.length) this.run([{ type: 'remove', items }], source)
   }
 
+  private selectedCols(): number[] {
+    const set = new Set<number>()
+    for (const s of this.selections) for (let c = this.rangeOf(s).left; c <= this.rangeOf(s).right; c++) set.add(c)
+    return [...set].sort((a, b) => a - b)
+  }
+
+  private insertBesideRows(after: boolean): void {
+    const rows = this.selectedRows()
+    const at = !rows.length ? 0 : after ? rows[rows.length - 1] + 1 : rows[0]
+    const n = Math.max(1, rows.length)
+    this.insertRows(at, Array.from({ length: n }, () => this.newRow()))
+    this.setSelections([this.rowsSelection(at, at + n - 1)])
+  }
+
+  private insertBesideCols(after: boolean): void {
+    const cols = this.selectedCols()
+    const at = after ? cols[cols.length - 1] + 1 : cols[0]
+    this.insertColumns(at, cols.length)
+    if (this.rowCount) this.setSelections([this.colsSelection(at, at + cols.length - 1)])
+  }
+
+  /** 読み取り専用の列は、画面からは消せない */
+  private get canRemoveCols(): boolean {
+    return this.selectedCols().every((c) => !this.cols[c].readOnly)
+  }
+
+  /** 行・列全体を選んでいるときの Ctrl++ と Ctrl+-。それ以外はブラウザの拡大・縮小に任せる */
+  private resizeTable(grow: boolean): boolean {
+    const kind = this.selections[this.selections.length - 1]?.kind
+    const o = this.opts
+    if (o.readOnly) return false
+    if (kind === 'rows' && (grow ? o.allowInsertRow : o.allowRemoveRow)) {
+      if (grow) this.insertBesideRows(false)
+      else this.removeVisual(this.selectedRows(), 'edit')
+      return true
+    }
+    if (kind === 'cols' && (grow ? o.allowInsertColumn : o.allowRemoveColumn)) {
+      if (grow) this.insertBesideCols(false)
+      else if (this.canRemoveCols) this.dropColumns(this.selectedCols(), 'edit')
+      return true
+    }
+    return false
+  }
+
+  private startRename(col: number): void {
+    if (this.opts.readOnly || !this.opts.allowRenameColumn || this.cols[col].readOnly) return
+    const { key } = this.cols[col]
+    const g = this.geometry()
+    const v = this.view.getBoundingClientRect()
+    const x = v.left + g.sideW + this.colAxis.offset(col) - (col < g.fixedCols ? 0 : this.scrollX)
+    const popup = this.openPopup()
+    fillPrompt(popup, this.t.rename, this.titleOf(col), (title) => this.renameColumn(key, title))
+    popup.show(Math.max(v.left, x), v.top + g.headH + 2)
+  }
+
   private selectedRows(): number[] {
     const set = new Set<number>()
     for (const s of this.selections) for (let r = this.rangeOf(s).top; r <= this.rangeOf(s).bottom; r++) set.add(r)
@@ -1285,7 +1473,7 @@ export class Grid {
     const a = this.active
     this.input.value = ''
     this.input.readOnly = !a || !this.isTypable(a)
-    const name = a ? `${this.cols[a.col].title} ${this.model.source(a.row) + 1}: ${this.displayText(this.getValue(a.row, this.cols[a.col].key), this.cols[a.col])}` : ''
+    const name = a ? `${this.titleOf(a.col)} ${this.model.source(a.row) + 1}: ${this.displayText(this.getValue(a.row, this.cols[a.col].key), this.cols[a.col])}` : ''
     this.input.setAttribute('aria-label', `${this.t.cell} ${name}`)
   }
 
@@ -1672,6 +1860,15 @@ export class Grid {
   }
 
   private selectKey(e: KeyboardEvent, ctrl: boolean): boolean {
+    if (ctrl && !e.altKey) {
+      // 行をすべて消して選択がなくなっていても、元に戻せるようにする
+      const k = e.key.toLowerCase()
+      if (k === 'z' || k === 'y') {
+        if (k === 'y' || e.shiftKey) this.redo()
+        else this.undo()
+        return true
+      }
+    }
     const a = this.active
     if (!a) return false
     const head = this.selections[this.selections.length - 1].head
@@ -1717,10 +1914,10 @@ export class Grid {
         return true
     }
     if (!ctrl || e.altKey) return false
+    // 日本語配列では Shift+; が +
+    if (e.key === '+' || e.key === '-') return this.resizeTable(e.key === '+')
     switch (e.key.toLowerCase()) {
       case 'a': this.selectAll(); return true
-      case 'z': e.shiftKey ? this.redo() : this.undo(); return true
-      case 'y': this.redo(); return true
       case 'd': this.duplicate(true); return true
       case 'f':
         if (!this.opts.search) return false
@@ -1866,6 +2063,7 @@ export class Grid {
       return
     }
     const p = this.locate(e)
+    if (p.inHead && !p.inSide && this.colCount && p.cx < this.colAxis.total && p.level >= this.groups[p.col].length) return this.startRename(p.col)
     if (p.inside && !p.inHead && !p.inSide && !p.inFoot) this.beginEdit('edit')
   }
 
@@ -1990,7 +2188,7 @@ export class Grid {
     const column = this.cols[col]
     const first = this.rowAxis.indexAt(this.scrollY)
     const last = Math.min(this.rowCount, first + 200)
-    let w = ctx.measureText(column.title).width + 44
+    let w = ctx.measureText(this.titleOf(col)).width + 44
     for (let r = first; r < last; r++) {
       const area = this.areaOf({ row: r, col })
       if (area.left !== area.right) continue
@@ -2016,33 +2214,44 @@ export class Grid {
   private openContextMenu(e: MouseEvent): void {
     if (!this.opts.contextMenu || e.target === this.input) return
     e.preventDefault()
-    if (!this.selections.length) return
+    if (!this.selections.length && this.rowCount) return
     const { t } = this
     const key = isMac ? '⌘' : 'Ctrl+'
-    const rows = this.selectedRows()
-    const locked = this.opts.readOnly
+    const { kind } = this.selections[this.selections.length - 1] ?? { kind: 'rows' }
+    const none = !this.selections.length
+    const o = this.opts
+    const locked = o.readOnly
     const exec = (name: 'copy' | 'cut') => () => {
       this.focus()
       document.execCommand(name)
-    }
-    const insert = (at: number) => () => {
-      this.insertRows(at, rows.map(() => this.newRow()))
-      this.setSelections([this.rowsSelection(at, at + rows.length - 1)])
     }
     const items: (MenuItem | null)[] = [
       { label: t.undo, hint: `${key}Z`, disabled: !this.undoStack.length, run: () => this.undo() },
       { label: t.redo, hint: isMac ? '⇧⌘Z' : 'Ctrl+Y', disabled: !this.redoStack.length, run: () => this.redo() },
       null,
-      { label: t.cut, hint: `${key}X`, disabled: locked, run: exec('cut') },
-      { label: t.copy, hint: `${key}C`, run: exec('copy') },
-      { label: t.clear, hint: 'Delete', disabled: locked, run: () => this.clearSelection('clear') },
+      { label: t.cut, hint: `${key}X`, disabled: locked || none, run: exec('cut') },
+      { label: t.copy, hint: `${key}C`, disabled: none, run: exec('copy') },
+      { label: t.clear, hint: 'Delete', disabled: locked || none, run: () => this.clearSelection('clear') },
     ]
-    if (!locked && (this.opts.allowInsertRow || this.opts.allowRemoveRow)) items.push(null)
-    if (!locked && this.opts.allowInsertRow) {
-      items.push({ label: t.insertAbove, run: insert(rows[0]) }, { label: t.insertBelow, run: insert(rows[rows.length - 1] + 1) })
+    if (!locked && kind !== 'cols' && (o.allowInsertRow || o.allowRemoveRow)) {
+      items.push(null)
+      if (o.allowInsertRow) {
+        items.push({ label: t.insertAbove, run: () => this.insertBesideRows(false) }, { label: t.insertBelow, run: () => this.insertBesideRows(true) })
+      }
+      if (o.allowRemoveRow) {
+        items.push({ label: t.removeRows, hint: kind === 'rows' ? `${key}-` : '', disabled: none, run: () => this.removeVisual(this.selectedRows(), 'edit') })
+      }
     }
-    if (!locked && this.opts.allowRemoveRow) items.push({ label: t.removeRows, run: () => this.removeVisual(rows, 'edit') })
-    if (!locked && this.opts.allowMerge) {
+    if (!locked && !none && kind !== 'rows' && (o.allowInsertColumn || o.allowRemoveColumn)) {
+      items.push(null)
+      if (o.allowInsertColumn) {
+        items.push({ label: t.insertLeft, run: () => this.insertBesideCols(false) }, { label: t.insertRight, run: () => this.insertBesideCols(true) })
+      }
+      if (o.allowRemoveColumn) {
+        items.push({ label: t.removeCols, hint: kind === 'cols' ? `${key}-` : '', disabled: !this.canRemoveCols, run: () => this.dropColumns(this.selectedCols(), 'edit') })
+      }
+    }
+    if (!locked && !none && o.allowMerge) {
       const r = this.rangeOf(this.selections[this.selections.length - 1])
       const off = !!this.model.view || this.selections.length > 1
       items.push(null,
@@ -2078,6 +2287,7 @@ export class Grid {
       { label: t.sortNone, disabled: !order, run: () => this.setSort(others.length ? others : null) },
       null,
       ...(this.opts.allowColumnLayout ? [
+        ...(this.opts.readOnly || column.readOnly || !this.opts.allowRenameColumn ? [] : [{ label: t.rename, run: () => this.startRename(col) }]),
         { label: t.hide, run: () => this.hideColumns(selected) },
         ...(this.hidden.size ? [{ label: t.showHidden, hint: String(this.hidden.size), run: () => this.showColumns() }] : []),
         ...(this.opts.fixedCols === col + 1 ? [] : [{ label: t.freeze, run: () => this.freezeColumns(col + 1) }]),

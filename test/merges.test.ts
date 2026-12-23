@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import { cleanMerges, expand, shiftMerges, toHtmlTable } from '../src/merges'
+import { cleanMerges, expand, shiftMergeColumns, shiftMerges, toHtmlTable } from '../src/merges'
 
 const m = (top: number, left: number, bottom: number, right: number) => ({ top, left, bottom, right })
 const items = (...rows: number[]) => rows.map((source) => ({ source, visual: source, row: [] }))
@@ -14,6 +14,11 @@ it('行の増減でずらす', () => {
   expect(shiftMerges(a, 'insert', items(6))).toEqual(a)
   expect(shiftMerges(a, 'remove', items(0, 3, 9))).toEqual([m(2, 0, 3, 1)])
   expect(shiftMerges([m(3, 0, 4, 0)], 'remove', items(4))).toEqual([])
+})
+it('列の増減でずらす', () => {
+  const a = [m(0, 1, 3, 3)]
+  expect(shiftMergeColumns(a, 'insert', [2])).toEqual([m(0, 1, 3, 4)])
+  expect(shiftMergeColumns(a, 'remove', [0, 1])).toEqual([m(0, 0, 3, 1)])
 })
 it('不正な結合を捨てる', () => {
   expect(cleanMerges([m(0, 0, 1, 1), m(1, 1, 2, 2), m(3, 0, 3, 0), m(0, 2, 0, 9)], 5, 4)).toEqual([m(0, 0, 1, 1)])

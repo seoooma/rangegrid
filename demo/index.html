@@ -36,6 +36,8 @@ header p{margin:6px 0 12px;color:var(--sub);max-width:60ch}
     <button id="undo" type="button">元に戻す</button>
     <button id="redo" type="button">やり直す</button>
     <button id="merge" type="button">結合 / 解除</button>
+    <button id="addrow" type="button">行を追加</button>
+    <button id="addcol" type="button">列を追加</button>
     <button id="find" type="button">検索</button>
     <select id="rows" aria-label="行数">
       <option value="1000">1,000行</option><option value="100000" selected>10万行</option><option value="1000000">100万行</option>
@@ -58,7 +60,8 @@ header p{margin:6px 0 12px;color:var(--sub);max-width:60ch}
     <div><dt>検索</dt><dd>Ctrl+F で、画面に見えていない行も含めて探します。Enter で次へ進みます。</dd></div>
     <div><dt>集計行</dt><dd>最下行は数量の合計と単価の平均です。絞り込むと、残った行だけで計算します。</dd></div>
     <div><dt>列幅と行高</dt><dd>見出しの境目をドラッグ。ダブルクリックで中身に合わせます。</dd></div>
-    <div><dt>行の挿入と削除</dt><dd>右クリックのメニューから。元に戻せます。</dd></div>
+    <div><dt>行と列の追加・削除</dt><dd>右クリックのメニューから。見出しで全体を選べば Ctrl と +、- でもできます。どれも元に戻せます。</dd></div>
+    <div><dt>列名の変更</dt><dd>列見出しをダブルクリックします。薄い文字の列は読み取り専用なので、改名も削除もできません。</dd></div>
   </dl>
 </section>
 <script type="module">
@@ -123,6 +126,9 @@ window.grid = grid
 grid.select({ top: 2, left: 2, bottom: 6, right: 4 })
 $('undo').onclick = () => { grid.undo(); grid.focus() }
 $('redo').onclick = () => { grid.redo(); grid.focus() }
+// 選択範囲のすぐ後ろに足す
+$('addrow').onclick = () => { const r = grid.getSelection().at(-1); const at = r ? r.bottom + 1 : grid.rowCount; grid.insertRows(at); grid.select({ top: at, left: r?.left ?? 0 }); grid.focus() }
+$('addcol').onclick = () => { const r = grid.getSelection().at(-1); const at = r ? r.right + 1 : grid.colCount; grid.insertColumns(at); grid.select({ top: r?.top ?? 0, left: at }); grid.focus() }
 $('find').onclick = () => grid.openSearch()
 $('merge').onclick = () => { grid.toggleMerge(); grid.focus() }
 $('rows').onchange = (e) => { grid.setData(make(+e.target.value)); grid.select({ top: 0, left: 1 }) }

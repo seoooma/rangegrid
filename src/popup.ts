@@ -77,6 +77,29 @@ export function fillMenu(popup: Popup, items: (MenuItem | null)[]): void {
   })
 }
 
+/** 1行だけの入力。空のままでは確定しない */
+export function fillPrompt(popup: Popup, label: string, value: string, done: (text: string) => void): void {
+  const input = h('input', 'msm-search')
+  input.type = 'text'
+  input.value = value
+  input.setAttribute('aria-label', label)
+  input.addEventListener('keydown', (e) => {
+    if (e.key !== 'Enter' || e.isComposing || e.keyCode === 229) return
+    // 閉じた後にフォーカスが戻ったセルへ、改行が入るのを防ぐ
+    e.preventDefault()
+    const text = input.value.trim()
+    if (!text) return
+    popup.close(true)
+    if (text !== value) done(text)
+  })
+  popup.el.append(input)
+  // 開いたきっかけのクリックが終わってから移さないと、フォーカスを取り返される
+  setTimeout(() => {
+    input.focus()
+    input.select()
+  })
+}
+
 const SHOWN = 300
 
 /** 値の一覧にチェックを付けて絞り込む部品 */
@@ -139,7 +162,10 @@ export function fillFilter(
     draw()
   })
   search.addEventListener('keydown', (e) => {
-    if (e.key === 'Enter' && !e.isComposing && e.keyCode !== 229) submit()
+    if (e.key !== 'Enter' || e.isComposing || e.keyCode === 229) return
+    // 閉じた後にフォーカスが戻ったセルへ、改行が入るのを防ぐ
+    e.preventDefault()
+    submit()
   })
   ok.addEventListener('click', submit)
   clear.addEventListener('click', () => {
