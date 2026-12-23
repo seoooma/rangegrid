@@ -1,12 +1,6 @@
+import { needsValue } from './conditions'
 import type { Labels } from './labels'
-
-export interface MenuItem {
-  label: string
-  hint?: string
-  disabled?: boolean
-  checked?: boolean
-  run: () => void
-}
+import type { Condition, MenuItem } from './types'
 
 const h = <K extends keyof HTMLElementTagNameMap>(tag: K, className = '', text = ''): HTMLElementTagNameMap[K] => {
   const el = document.createElement(tag)
@@ -43,6 +37,12 @@ export class Popup {
     this.el.style.top = `${top}px`
   }
 
+  /** 中身が増えて下にはみ出したら、入る位置まで上げる */
+  fit(): void {
+    const r = this.el.getBoundingClientRect()
+    if (r.bottom > innerHeight - 4) this.el.style.top = `${Math.max(4, innerHeight - 4 - r.height)}px`
+  }
+
   close(byKeyboard = false): void {
     if (!this.el.isConnected) return
     document.removeEventListener('pointerdown', this.outside, true)
@@ -51,27 +51,60 @@ export class Popup {
   }
 }
 
-export function fillMenu(popup: Popup, items: (MenuItem | null)[]): void {
-  for (const item of items) {
-    if (!item) {
-      popup.el.append(h('hr'))
-      continue
+function menuEntries(popup: Popup, items: (MenuItem | null)[]): HTMLElement[] {
+  return items.map((item) => {
+    if (!item) return h('hr')
+    if (item.colors) {
+      const box = h('div', 'msm-colors')
+      for (const c of item.colors) {
+        const b = h('button', c.value ? 'msm-color' : 'msm-color msm-nocolor')
+        b.type = 'button'
+        b.title = c.label
+        b.setAttribute('aria-label', `${item.label} ${c.label}`)
+        if (c.value) b.style.background = c.value
+        b.addEventListener('click', () => {
+          popup.close(true)
+          item.run?.(c.value)
+        })
+        box.append(b)
+      }
+      return box
     }
     const b = h('button', 'msm-item', item.label)
     b.type = 'button'
     b.disabled = !!item.disabled
     if (item.checked) b.classList.add('msm-checked')
     if (item.hint) b.append(h('kbd', '', item.hint))
+    if (!item.items) {
+      b.addEventListener('click', () => {
+        popup.close(true)
+        item.run?.()
+      })
+      return b
+    }
+    // 指でも使えるよう、横に重ねず下に開く
+    const sub = h('div', 'msm-sub')
+    sub.hidden = true
+    sub.append(...menuEntries(popup, item.items))
+    b.append(h('kbd', '', '▸'))
+    b.setAttribute('aria-expanded', 'false')
     b.addEventListener('click', () => {
-      popup.close(true)
-      item.run()
+      sub.hidden = !sub.hidden
+      b.setAttribute('aria-expanded', String(!sub.hidden))
+      popup.fit()
     })
-    popup.el.append(b)
-  }
+    const wrap = h('div')
+    wrap.append(b, sub)
+    return wrap
+  })
+}
+
+export function fillMenu(popup: Popup, items: (MenuItem | null)[]): void {
+  popup.el.append(...menuEntries(popup, items))
   popup.el.addEventListener('keydown', (e) => {
     if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return
     e.preventDefault()
-    const all = [...popup.el.querySelectorAll<HTMLButtonElement>('.msm-item:enabled')]
+    const all = [...popup.el.querySelectorAll<HTMLButtonElement>('.msm-item:enabled, .msm-color')].filter((b) => !b.closest('[hidden]'))
     const at = all.indexOf(document.activeElement as HTMLButtonElement)
     all[(at + (e.key === 'ArrowDown' ? 1 : at < 0 ? 0 : -1) + all.length) % all.length]?.focus()
   })
@@ -100,6 +133,60 @@ export function fillPrompt(popup: Popup, label: string, value: string, done: (te
   })
 }
 
+/** 複数行の入力。Ctrl+Enter でも保存する */
+export function fillNote(popup: Popup, label: string, save: string, value: string, done: (text: string) => void): void {
+  const area = h('textarea', 'msm-search')
+  area.rows = 4
+  area.value = value
+  area.setAttribute('aria-label', label)
+  const ok = h('button', 'msm-button msm-primary', save)
+  ok.type = 'button'
+  const foot = h('div', 'msm-foot')
+  foot.append(ok)
+  const submit = () => {
+    popup.close(true)
+    if (area.value.trim() !== value) done(area.value.trim())
+  }
+  ok.addEventListener('click', submit)
+  area.addEventListener('keydown', (e) => {
+    if (e.key !== 'Enter' || !(e.ctrlKey || e.metaKey) || e.isComposing) return
+    e.preventDefault()
+    submit()
+  })
+  popup.el.append(area, foot)
+  setTimeout(() => area.focus())
+}
+
+/** チェックを付けて複数選ぶ一覧 */
+export function fillChecks(host: HTMLElement, options: { value: unknown; label: string }[], value: unknown[], change: (value: unknown[]) => void): void {
+  const picked = new Set(value)
+  const list = h('div', 'msm-list msm-checks')
+  for (const o of options) {
+    const l = h('label')
+    const box = h('input')
+    box.type = 'checkbox'
+    box.checked = picked.has(o.value)
+    box.addEventListener('change', () => {
+      if (box.checked) picked.add(o.value)
+      else picked.delete(o.value)
+      // 選んだ順ではなく、選択肢の順にそろえる
+      const known = options.map((x) => x.value)
+      change([...known.filter((v) => picked.has(v)), ...value.filter((v) => !known.includes(v) && picked.has(v))])
+    })
+    l.append(box, h('span', '', o.label))
+    list.append(l)
+  }
+  list.addEventListener('keydown', (e) => {
+    if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return
+    e.preventDefault()
+    const all = [...list.querySelectorAll('input')]
+    const at = all.indexOf(document.activeElement as HTMLInputElement)
+    all[(at + (e.key === 'ArrowDown' ? 1 : -1) + all.length) % all.length]?.focus()
+  })
+  host.append(list)
+  setTimeout(() => list.querySelector('input')?.focus())
+}
+
 const SHOWN = 300
 
 /** 値の一覧にチェックを付けて絞り込む部品 */
@@ -108,8 +195,42 @@ export function fillFilter(
   t: Labels,
   values: string[],
   checked: Set<string>,
-  apply: (values: string[] | null) => void,
+  ops: Condition['op'][],
+  current: Condition | undefined,
+  apply: (values: string[] | null, condition: Condition | null) => void,
 ): void {
+  const op = h('select', 'msm-search')
+  op.setAttribute('aria-label', t.condition)
+  op.append(new Option(`${t.condition}: ${t.none}`, ''), ...ops.map((o) => new Option(t.ops[o], o)))
+  op.value = current && ops.includes(current.op) ? current.op : ''
+  const field = (v: unknown) => {
+    const i = h('input', 'msm-search')
+    i.type = 'text'
+    i.value = v === undefined || v === null ? '' : String(v)
+    i.setAttribute('aria-label', t.condition)
+    i.addEventListener('keydown', enter)
+    return i
+  }
+  const enter = (e: KeyboardEvent) => {
+    if (e.key !== 'Enter' || e.isComposing || e.keyCode === 229) return
+    // 閉じた後にフォーカスが戻ったセルへ、改行が入るのを防ぐ
+    e.preventDefault()
+    submit()
+  }
+  const first = field(current?.value)
+  const second = field(current?.value2)
+  const sync = () => {
+    first.hidden = !op.value || !needsValue(op.value as Condition['op'])
+    second.hidden = op.value !== 'between'
+  }
+  op.addEventListener('change', () => {
+    sync()
+    popup.fit()
+    if (!first.hidden) first.focus()
+  })
+  sync()
+  popup.el.append(op, first, second)
+
   const search = h('input', 'msm-search')
   search.type = 'search'
   search.placeholder = t.search
@@ -153,24 +274,21 @@ export function fillFilter(
   }
   const submit = () => {
     const picked = matches().filter((v) => checked.has(v))
+    const name = op.value as Condition['op'] | ''
+    const ready = name && (!needsValue(name) || first.value.trim()) && (name !== 'between' || second.value.trim())
     popup.close(true)
-    apply(picked.length === values.length ? null : picked)
+    apply(picked.length === values.length ? null : picked, ready ? { op: name, ...(needsValue(name) && { value: first.value }), ...(name === 'between' && { value2: second.value }) } : null)
   }
   search.addEventListener('input', () => {
     // 検索したら、当たったものだけを選んだ状態から始める（Excel と同じ）
     for (const v of matches()) checked.add(v)
     draw()
   })
-  search.addEventListener('keydown', (e) => {
-    if (e.key !== 'Enter' || e.isComposing || e.keyCode === 229) return
-    // 閉じた後にフォーカスが戻ったセルへ、改行が入るのを防ぐ
-    e.preventDefault()
-    submit()
-  })
+  search.addEventListener('keydown', enter)
   ok.addEventListener('click', submit)
   clear.addEventListener('click', () => {
     popup.close(true)
-    apply(null)
+    apply(null, null)
   })
   draw()
 }

@@ -1,4 +1,4 @@
-import type { Column } from './types'
+import type { Column, Option } from './types'
 
 export interface CellType {
   /** 入力・貼り付けされた文字列を値に変換する。解釈できなければ文字列のまま返す */
@@ -9,12 +9,28 @@ export interface CellType {
   align?: 'right' | 'center'
 }
 
-export const isEmpty = (v: unknown): v is null | undefined | '' => v === null || v === undefined || v === ''
+export const isEmpty = (v: unknown): v is null | undefined | '' =>
+  v === null || v === undefined || v === '' || (Array.isArray(v) && !v.length)
+
+export const sameValue = (a: unknown, b: unknown): boolean =>
+  Object.is(a, b) || (isEmpty(a) && isEmpty(b)) || (Array.isArray(a) && Array.isArray(b) && JSON.stringify(a) === JSON.stringify(b))
 
 export function valueToText(v: unknown): string {
   if (isEmpty(v)) return ''
   if (typeof v === 'boolean') return v ? 'TRUE' : 'FALSE'
-  return String(v)
+  return Array.isArray(v) ? v.join(', ') : String(v)
+}
+
+export const toOption = (o: string | Option): Option => (typeof o === 'string' ? { value: o, label: o } : o)
+
+/** 固定の選択肢。関数で渡されているときは空 */
+export const staticOptions = (c: Column): Option[] => (Array.isArray(c.options) ? c.options.map(toOption) : [])
+
+const labelOf = (v: unknown, c: Column): string => staticOptions(c).find((o) => o.value === v)?.label ?? valueToText(v)
+
+const valueOf = (text: string, c: Column): string | number => {
+  const all = staticOptions(c)
+  return (all.find((o) => o.label === text) ?? all.find((o) => String(o.value) === text))?.value ?? text
 }
 
 /** 全角数字、桁区切り、通貨記号、% を受け付ける */
@@ -47,6 +63,43 @@ export function parseDate(text: string, now = new Date()): string | null {
   return isIsoDate(iso) ? iso : text
 }
 
+/** 9:05、9時5分、0905、午後3:00、3:00 PM などを HH:MM にそろえる。秒は書いてあるときだけ残す */
+export function parseTime(text: string): string | null {
+  const s = text.normalize('NFKC').trim()
+  if (s === '') return null
+  const pm = /^午後|pm$/i.test(s)
+  const am = /^午前|am$/i.test(s)
+  const body = s.replace(/^(午前|午後)|(am|pm)$/gi, '').trim()
+  const m = /^(\d{1,2})[:時](\d{1,2})(?:[:分](\d{1,2})?秒?)?$/.exec(body) ?? /^(\d{1,2})(\d{2})$/.exec(body) ?? /^(\d{1,2})時?()$/.exec(am || pm || /時$/.test(body) ? body : '')
+  if (!m) return text
+  let h = Number(m[1])
+  if (pm && h < 12) h += 12
+  if (am && h === 12) h = 0
+  const min = Number(m[2] || 0)
+  const sec = m[3] ? Number(m[3]) : 0
+  if (h > 23 || min > 59 || sec > 59) return text
+  const two = (n: number) => String(n).padStart(2, '0')
+  return `${two(h)}:${two(min)}${m[3] ? `:${two(sec)}` : ''}`
+}
+
+const isTime = (v: unknown): boolean => typeof v === 'string' && /^([01]\d|2[0-3]):[0-5]\d(:[0-5]\d)?$/.test(v)
+
+export function parseDateTime(text: string): string | null {
+  const s = text.normalize('NFKC').trim()
+  if (s === '') return null
+  const m = /^(\S+?日?)(?:[T\s]+|(?<=日))(\S.*)$/.exec(s)
+  const date = parseDate(m ? m[1] : s)
+  const time = m ? parseTime(m[2]) : '00:00'
+  return isIsoDate(date) && isTime(time) ? `${date} ${time}` : text
+}
+
+/** 開いても安全なアドレスだけを返す。javascript: などは対象外 */
+export function safeUrl(v: unknown): string | null {
+  const s = String(v ?? '').trim()
+  if (/^(https?:\/\/|mailto:|tel:)\S+$/i.test(s)) return s
+  return /^www\.\S+$/i.test(s) ? `https://${s}` : null
+}
+
 const formatters = new WeakMap<Intl.NumberFormatOptions, Intl.NumberFormat>()
 
 function formatNumber(v: number, options?: Intl.NumberFormatOptions): string {
@@ -65,15 +118,36 @@ export const cellTypes: Record<NonNullable<Column['type']>, CellType> = {
     align: 'right',
   },
   checkbox: {
-    parse: (t) => (/^(true|1|yes|on|✓|はい)$/i.test(t.trim()) ? true : /^(false|0|no|off|いいえ|)$/i.test(t.trim()) ? false : t),
+    parse: (t, c) => {
+      const s = t.trim()
+      if (/^(true|1|yes|on|✓|はい)$/i.test(s) || (s && s === String(c.checkedValue))) return c.checkedValue ?? true
+      if (/^(false|0|no|off|いいえ|)$/i.test(s) || s === String(c.uncheckedValue)) return c.uncheckedValue ?? false
+      return t
+    },
     format: valueToText,
-    validate: (v) => isEmpty(v) || typeof v === 'boolean',
+    validate: (v, c) => isEmpty(v) || v === (c.checkedValue ?? true) || v === (c.uncheckedValue ?? false),
     align: 'center',
   },
   select: {
-    parse: (t) => (t === '' ? null : t),
-    format: valueToText,
-    validate: (v, c) => isEmpty(v) || c.strict === false || (c.options ?? []).includes(String(v)),
+    parse: (t, c) => (t === '' ? null : valueOf(t, c)),
+    format: labelOf,
+    validate: (v, c) => isEmpty(v) || c.strict === false || typeof c.options === 'function' || staticOptions(c).some((o) => o.value === v),
   },
+  multiselect: {
+    parse: (t, c) => {
+      const all = t.split(/[,、\n]/).map((s) => s.trim()).filter(Boolean)
+      return all.length ? [...new Set(all.map((s) => valueOf(s, c)))] : null
+    },
+    format: (v, c) => (Array.isArray(v) ? v.map((x) => labelOf(x, c)).join(', ') : labelOf(v, c)),
+    validate: (v, c) => isEmpty(v) || (Array.isArray(v) && (c.strict === false || v.every((x) => staticOptions(c).some((o) => o.value === x)))),
+  },
+  time: { parse: parseTime, format: valueToText, validate: (v) => isEmpty(v) || isTime(v) },
+  datetime: {
+    parse: parseDateTime,
+    format: valueToText,
+    validate: (v) => isEmpty(v) || (typeof v === 'string' && isIsoDate(v.slice(0, 10)) && v[10] === ' ' && isTime(v.slice(11))),
+  },
+  password: { parse: (t) => (t === '' ? null : t), format: (v) => (isEmpty(v) ? '' : '●●●●●●●●'), validate: () => true },
+  link: { parse: (t) => (t === '' ? null : t), format: valueToText, validate: (v) => isEmpty(v) || !!safeUrl(v) },
   date: { parse: (t) => parseDate(t), format: valueToText, validate: (v) => isEmpty(v) || isIsoDate(v) },
 }

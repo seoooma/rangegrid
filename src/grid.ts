@@ -1,17 +1,18 @@
 import { addDays, drawCalendar } from './calendar'
 import { Axis } from './axis'
-import { cellTypes, isEmpty, valueToText } from './cellTypes'
+import { cellTypes, isEmpty, safeUrl, sameValue, staticOptions, toOption, valueToText } from './cellTypes'
 import { parseTsv, toDelimited } from './clipboard'
+import { compileCondition, operatorsFor } from './conditions'
 import { createFiller } from './fill'
 import { FindBar } from './findBar'
 import { labels } from './labels'
 import { cleanMerges, covers, expand, intersects, isOneCell, readHtmlMerges, sameRange, shiftMergeColumns, shiftMerges, toHtmlTable } from './merges'
 import { Pane, type Span } from './pane'
-import { fillFilter, fillMenu, fillPrompt, Popup, type MenuItem } from './popup'
+import { fillChecks, fillFilter, fillMenu, fillNote, fillPrompt, Popup } from './popup'
 import { invert, readCell, RowModel, type Op, type RowItem } from './rowModel'
 import { summarize } from './summary'
 import type {
-  CellContext, CellEvent, CellMeta, Change, ChangeSource, Column, ColumnState, DataChanges, Filter, GridEvents, GridOptions, GridState, InvalidCell, Key, Range, Row, Sort,
+  CellContext, CellEvent, CellFormat, CellMeta, Change, ChangeSource, Column, ColumnState, DataChanges, EditorContext, Filter, FormattedCell, GridEvents, GridOptions, GridState, InvalidCell, Key, MenuItem, Option, Range, Row, Sort,
 } from './types'
 
 interface Pos {
@@ -46,8 +47,10 @@ const defaults = {
   fixedRows: 0,
   fixedCols: 0,
   readOnly: false,
-  contextMenu: true,
-  columnMenu: true,
+  contextMenu: true as NonNullable<GridOptions['contextMenu']>,
+  columnMenu: true as NonNullable<GridOptions['columnMenu']>,
+  allowFormat: true,
+  allowComment: true,
   allowInsertRow: true,
   allowRemoveRow: true,
   allowInsertColumn: true,
@@ -124,7 +127,7 @@ export class Grid {
   private sorts: Sort[] = []
   private filters = new Map<Key, Filter>()
   private popup: Popup | null = null
-  private picker: { popup: Popup; items: string[]; index: number } | null = null
+  private picker: { popup: Popup; items: Option[]; index: number; ask: number } | null = null
   private calendar: Popup | null = null
   private find: { query: string; hits: number[]; timer: number; done: boolean } | null = null
   private findBar: FindBar | null = null
@@ -186,6 +189,7 @@ export class Grid {
     this.setupColumns()
     this.fillInitialRows()
     this.resetMerges()
+    this.resetFormats()
     this.layout()
     if (this.opts.initialState) this.setState(this.opts.initialState)
     this.clearHistory()
@@ -382,6 +386,131 @@ export class Grid {
     this.emitHistory()
   }
 
+  getFormat(row: number, key: Key): CellFormat {
+    return row >= 0 && row < this.rowCount ? { ...this.model.format(this.model.row(row), key) } : {}
+  }
+
+  /** 書式やコメントのあるセルをすべて返す。formats オプションにそのまま渡せる */
+  getFormats(): FormattedCell[] {
+    if (!this.model.hasFormats) return []
+    return this.model.rows.flatMap((row, sourceRow) => [...(this.model.rowFormats(row) ?? [])].map(([key, format]) => ({ sourceRow, key, format: { ...format } })))
+  }
+
+  /** 範囲（省略時は選択範囲）の書式を変える。渡した項目だけが変わり、undefined を渡した項目は消える */
+  setFormat(format: CellFormat, ranges: Range | Range[] = this.getSelection(), source: ChangeSource = 'api'): void {
+    this.changeFormats(this.cellsIn([ranges].flat()).map((c) => ({ ...c, make: (old) => ({ ...old, ...format }) })), source)
+  }
+
+  /** 書式を消す。コメントは残す */
+  clearFormat(ranges: Range | Range[] = this.getSelection()): void {
+    this.changeFormats(this.cellsIn([ranges].flat()).map((c) => ({ ...c, make: (old) => ({ comment: old?.comment }) })), 'api')
+  }
+
+  /** 範囲に罫線を引く。none はその範囲の罫線を消す */
+  setBorder(kind: 'outer' | 'all' | 'bottom' | 'none', css = '2px solid currentColor', ranges: Range | Range[] = this.getSelection()): void {
+    this.changeFormats([ranges].flat().flatMap((r) => this.cellsIn([r]).map(({ row, col }) => {
+      const area = this.areaOf({ row, col })
+      const top = kind === 'all' || (kind === 'outer' && area.top === r.top)
+      const left = kind === 'all' || (kind === 'outer' && area.left === r.left)
+      const bottom = kind === 'all' || (kind !== 'none' && area.bottom === r.bottom)
+      const right = kind === 'all' || (kind === 'outer' && area.right === r.right)
+      return {
+        row, col,
+        make: (old: CellFormat | undefined): CellFormat => ({
+          ...old,
+          border: kind === 'none' ? undefined : { ...old?.border, ...(top && { top: css }), ...(left && { left: css }), ...(bottom && { bottom: css }), ...(right && { right: css }) },
+        }),
+      }
+    })), 'api')
+  }
+
+  private cellsIn(ranges: Range[]): Pos[] {
+    const out = new Map<number, Pos>()
+    for (const r of ranges) {
+      for (let row = Math.max(0, r.top); row <= Math.min(r.bottom, this.rowCount - 1); row++) {
+        for (let col = Math.max(0, r.left); col <= Math.min(r.right, this.colCount - 1); col++) {
+          if (!this.merges.length || !this.isHidden(row, col)) out.set(row * COLS + col, { row, col })
+        }
+      }
+    }
+    return [...out.values()]
+  }
+
+  private changeFormats(cells: (Pos & { make: (old: CellFormat | undefined) => CellFormat })[], source: ChangeSource): void {
+    this.commitEdit()
+    const ops = cells.flatMap(({ row, col, make }): Op[] => {
+      if (row >= this.rowCount) return []
+      const s = this.model.source(row)
+      const { key } = this.cols[col]
+      const from = this.model.format(this.model.rows[s], key)
+      const to = stripUndefined(make(from))
+      const next = Object.keys(to).length ? to : undefined
+      return JSON.stringify(from) === JSON.stringify(next) ? [] : [{ type: 'format', source: s, key, from, to: next }]
+    })
+    if (ops.length) this.run(ops, source)
+  }
+
+  /** 選択範囲がすべてその書式なら外し、そうでなければ付ける */
+  private toggleFormat(name: 'bold' | 'italic' | 'underline' | 'readOnly'): void {
+    this.setFormat({ [name]: this.allFormatted(name) ? undefined : true }, undefined, 'edit')
+  }
+
+  private allFormatted(name: 'bold' | 'italic' | 'underline' | 'readOnly'): boolean {
+    const a = this.active
+    return !!a && !!this.model.format(this.model.row(a.row), this.cols[a.col].key)?.[name]
+      && this.cellsIn(this.getSelection()).every(({ row, col }) => this.model.format(this.model.row(row), this.cols[col].key)?.[name])
+  }
+
+  /** アクティブなセルのコメントを書く欄を開く */
+  openComment(): void {
+    const a = this.active
+    if (!a || this.opts.readOnly || !this.opts.allowComment) return
+    this.commitEdit()
+    this.scrollTo(a.row, a.col)
+    const { x, y, h } = this.screenBox(a)
+    const old = this.getFormat(a.row, this.cols[a.col].key).comment ?? ''
+    const popup = this.openPopup()
+    popup.el.classList.add('msm-note')
+    fillNote(popup, old ? this.t.editComment : this.t.comment, this.t.save, old, (text) =>
+      this.changeFormats([{ ...a, make: (f) => ({ ...f, comment: text || undefined }) }], 'edit'))
+    popup.show(x, y + h + 2, h + 4)
+  }
+
+  /** セルの画面上の位置 */
+  private screenBox(p: Pos): { x: number; y: number; w: number; h: number } {
+    const g = this.geometry()
+    const area = this.areaOf(p)
+    const v = this.view.getBoundingClientRect()
+    const left = this.colAxis.offset(area.left)
+    const top = this.rowAxis.offset(area.top)
+    return {
+      x: v.left + g.sideW + left - (p.col < g.fixedCols ? 0 : this.scrollX),
+      y: v.top + g.headH + top - (p.row < g.fixedRows ? 0 : this.scrollY),
+      w: this.colAxis.offset(area.right + 1) - left,
+      h: this.rowAxis.offset(area.bottom + 1) - top,
+    }
+  }
+
+  private tip: { el: HTMLElement; at: number } | null = null
+
+  private showTip(p: Pos | null): void {
+    const o = p && this.origin(p)
+    const text = o && this.model.format(this.model.row(o.row), this.cols[o.col].key)?.comment
+    const at = o && text ? o.row * COLS + o.col : -1
+    if (at === (this.tip?.at ?? -1)) return
+    this.tip?.el.remove()
+    this.tip = null
+    if (!o || !text) return
+    const el = document.createElement('div')
+    el.className = 'msm-tip'
+    el.textContent = text
+    this.root.append(el)
+    const { x, y, w } = this.screenBox(o)
+    el.style.left = `${x + w + 6 + el.offsetWidth > innerWidth ? Math.max(4, x - el.offsetWidth - 6) : x + w + 6}px`
+    el.style.top = `${Math.min(y, innerHeight - el.offsetHeight - 4)}px`
+    this.tip = { el, at }
+  }
+
   /** 指定したセル（省略時は選択中のセル）の編集を始める。編集できないセルなら false */
   startEdit(row?: number, key?: Key): boolean {
     this.commitEdit()
@@ -422,6 +551,7 @@ export class Grid {
     this.copied = null
     if (!this.opts.columns) this.setupColumns()
     this.resetMerges()
+    this.resetFormats()
     this.refreshView()
   }
 
@@ -436,6 +566,7 @@ export class Grid {
     }
     this.commitEdit()
     const { data, ...rest } = options
+    const formats = 'formats' in rest
     const next: Record<string, unknown> = { ...this.opts, ...rest }
     for (const k of Object.keys(rest)) {
       if (next[k] === undefined) next[k] = (defaults as Record<string, unknown>)[k]
@@ -455,6 +586,7 @@ export class Grid {
         this.clearHistory()
         this.resetMerges()
       }
+      if (formats) this.resetFormats()
       this.refreshView()
     }
   }
@@ -769,6 +901,7 @@ export class Grid {
     this.abort.abort()
     this.observer.disconnect()
     cancelAnimationFrame(this.frame)
+    this.tip?.el.remove()
     this.scroller.remove()
     this.root.classList.remove('msm', 'msm-focus')
   }
@@ -891,8 +1024,11 @@ export class Grid {
       if (!col) return []
       const values = f.values && new Set(f.values)
       const part = f.contains?.toLowerCase()
+      const tests = (f.conditions ?? []).map((c) => compileCondition(c, col))
       return [(row: Row) => {
-        const text = this.displayText(readCell(row, key), col)
+        const value = readCell(row, key)
+        const text = this.displayText(value, col)
+        if (tests.length && !(f.match === 'any' ? tests.some((t) => t(value, text)) : tests.every((t) => t(value, text)))) return false
         return (!values || values.has(text)) && (!part || text.toLowerCase().includes(part))
       }]
     })
@@ -1077,6 +1213,7 @@ export class Grid {
   }
 
   private onScroll(): void {
+    this.showTip(null)
     const { scrollTop, scrollLeft, scrollHeight, clientHeight } = this.scroller
     this.scrollX = scrollLeft
     if (scrollTop !== this.expectedTop) {
@@ -1237,6 +1374,7 @@ export class Grid {
   }
 
   private errorOf(value: unknown, ctx: CellContext): string {
+    if (ctx.column.required && isEmpty(value)) return this.t.required
     if (!cellTypes[ctx.column.type ?? 'text'].validate(value, ctx.column)) return this.t.invalid
     const result = ctx.column.validator?.(value, ctx) ?? true
     return result === true ? '' : result || this.t.invalid
@@ -1244,6 +1382,7 @@ export class Grid {
 
   private isReadOnly(row: number, col: number, meta?: CellMeta): boolean {
     if (this.opts.readOnly || this.cols[col].readOnly) return true
+    if (this.model.format(this.model.row(row), this.cols[col].key)?.readOnly) return true
     return !!(meta ?? this.opts.cells?.(this.context(row, col)))?.readOnly
   }
 
@@ -1254,9 +1393,15 @@ export class Grid {
     const value = readCell(ctx.rowData, this.cols[col].key)
     const meta = this.opts.cells?.(ctx) ?? {}
     const error = this.errorOf(value, ctx)
-    const align = column.align ?? cellTypes[type].align ?? 'left'
+    const own = this.model.format(ctx.rowData, this.cols[col].key)
+    const format: CellFormat = meta.format ? { ...meta.format, ...own } : (own ?? {})
+    const align = format.align ?? column.align ?? cellTypes[type].align ?? 'left'
     let cls = `msm-cell msm-${align}`
-    if (type === 'select') cls += ' msm-select'
+    if (column.wrap) cls += ' msm-wrap'
+    if (format.comment) cls += ' msm-commented'
+    if (format.className) cls += ` ${format.className}`
+    applyFormat(el, format)
+    if (type === 'select' || type === 'multiselect') cls += ' msm-select'
     if (this.isReadOnly(row, col, meta)) cls += ' msm-readonly'
     if (error) {
       cls += ' msm-invalid'
@@ -1269,14 +1414,29 @@ export class Grid {
       el.textContent = ''
       const text = column.renderer(el, value, ctx)
       if (typeof text === 'string') el.textContent = text
-    } else if (type === 'checkbox' && (isEmpty(value) || typeof value === 'boolean')) {
+    } else if (isEmpty(value) && column.placeholder && type !== 'checkbox') {
+      el.textContent = column.placeholder
+      el.classList.add('msm-placeholder')
+    } else if (type === 'link' && safeUrl(value)) {
+      const a = document.createElement('a')
+      a.href = safeUrl(value)!
+      a.target = '_blank'
+      a.rel = 'noopener noreferrer'
+      a.tabIndex = -1
+      a.textContent = this.displayText(value, column)
+      el.replaceChildren(a)
+    } else if (type === 'checkbox' && !(error && !isEmpty(value))) {
       el.textContent = ''
       const box = document.createElement('span')
-      box.className = value ? 'msm-check msm-on' : 'msm-check'
+      box.className = this.isChecked(value, column) ? 'msm-check msm-on' : 'msm-check'
       el.append(box)
     } else {
       el.textContent = this.displayText(value, column)
     }
+  }
+
+  private isChecked(value: unknown, column: Column): boolean {
+    return value === (column.checkedValue ?? true)
   }
 
   private paintFoot(el: HTMLElement, col: number): void {
@@ -1348,6 +1508,14 @@ export class Grid {
       const at = this.baseKeys.slice(m.left, m.right + 1).map((k) => this.colIndex(k))
       return at[0] >= 0 && at.length === m.right - m.left + 1 && at.every((c, i) => c === at[0] + i) ? [{ ...m, left: at[0], right: at[at.length - 1] }] : []
     })
+  }
+
+  private resetFormats(): void {
+    this.model.clearFormats()
+    for (const { sourceRow, key, format } of this.opts.formats ?? []) {
+      const row = this.model.rows[sourceRow]
+      if (row) this.model.setFormat(row, key, format)
+    }
   }
 
   private rangeCache = { merges: NO_MERGES, ranges: new WeakMap<Selection, Range>() }
@@ -1504,7 +1672,7 @@ export class Grid {
       if (source !== 'api' && source !== 'merge' && this.isHidden(row, col)) continue
       const { key } = this.cols[col]
       const oldValue = this.getValue(row, key)
-      if (Object.is(oldValue, value) || (isEmpty(oldValue) && isEmpty(value))) continue
+      if (sameValue(oldValue, value)) continue
       changes.push({ row, sourceRow: this.model.source(row), key, oldValue, newValue: value, col })
     }
     const refused = changes.length > 0 && this.opts.beforeChange?.(changes, source) === false
@@ -1580,6 +1748,7 @@ export class Grid {
     }
     let structural = false
     let stale = false
+    const formatted: FormattedCell[] = []
     for (const op of ops) {
       if (op.type === 'set') {
         sets.push({ row: op.source, sourceRow: op.source, key: op.key, oldValue: op.from, newValue: op.to })
@@ -1587,8 +1756,12 @@ export class Grid {
         continue
       }
       flush()
-      structural = true
+      if (op.type !== 'format') structural = true
       this.model.apply(op)
+      if (op.type === 'format') {
+        formatted.push({ sourceRow: op.source, key: op.key, format: op.to ?? {} })
+        continue
+      }
       if (op.type === 'merge') {
         events.push(() => this.emit('mergesChange', op.to.map((m) => ({ ...m })), source))
         continue
@@ -1607,6 +1780,7 @@ export class Grid {
       events.push(() => this.emit('rowsChange', { type: op.type, sourceRows: op.items.map((i) => i.source), source }))
     }
     flush()
+    if (formatted.length) events.push(() => this.emit('formatChange', formatted, source))
     this.summaries = null
     if (stale) this.refreshView()
     else if (structural) this.layout()
@@ -1730,21 +1904,26 @@ export class Grid {
     for (const s of this.selections) {
       const r = this.rangeOf(s)
       for (let row = r.top; row <= r.bottom; row++) {
-        for (let col = r.left; col <= r.right; col++) cells.push({ row, col, value: this.cols[col].type === 'checkbox' ? false : null })
+        for (let col = r.left; col <= r.right; col++) cells.push({ row, col, value: this.cols[col].type === 'checkbox' ? (this.cols[col].uncheckedValue ?? false) : null })
       }
     }
     this.change(cells, source)
   }
 
+  private toggled(row: number, col: number): unknown {
+    const c = this.cols[col]
+    return this.isChecked(this.getValue(row, c.key), c) ? (c.uncheckedValue ?? false) : (c.checkedValue ?? true)
+  }
+
   private toggle(row: number, col: number): void {
-    this.change([{ row, col, value: !this.getValue(row, this.cols[col].key) }], 'edit')
+    this.change([{ row, col, value: this.toggled(row, col) }], 'edit')
   }
 
   // ---------------------------------------------------------------- 編集
 
   private isTypable(p: Pos): boolean {
     const { type, editor } = this.cols[p.col]
-    return type !== 'checkbox' && !editor && !this.isReadOnly(p.row, p.col)
+    return type !== 'checkbox' && type !== 'multiselect' && !editor && !this.isReadOnly(p.row, p.col)
   }
 
   /** 入力欄を選択中のセルに合わせる。編集中は触らない */
@@ -1794,14 +1973,19 @@ export class Grid {
     const a = this.active
     if (!a || this.editing) return
     const column = this.cols[a.col]
-    if (column.editor ? this.isReadOnly(a.row, a.col) : !this.isTypable(a)) return
+    const custom = column.editor ?? (column.type === 'multiselect' ? this.multiselectEditor : undefined)
+    if (custom ? this.isReadOnly(a.row, a.col) : !this.isTypable(a)) return
     if (this.opts.beforeEdit?.(this.context(a.row, a.col)) === false) {
       this.input.value = ''
       return
     }
     this.scrollTo(a.row, a.col)
-    if (column.editor) return this.openEditor(a, column.editor)
-    const initial = valueToText(this.getValue(a.row, column.key))
+    if (custom) return this.openEditor(a, custom)
+    const value = this.getValue(a.row, column.key)
+    const initial = column.type === 'select' ? this.displayText(value, column) : valueToText(value)
+    if (column.maxLength === undefined) this.input.removeAttribute('maxlength')
+    else this.input.maxLength = column.maxLength
+    this.input.classList.toggle('msm-secret', column.type === 'password')
     this.editing = { ...a, mode, initial }
     this.root.classList.add('msm-editing')
     if (mode === 'edit') {
@@ -1822,21 +2006,34 @@ export class Grid {
 
   private customEditor = false
 
+  private multiselectEditor = (host: HTMLElement, ctx: EditorContext): void => {
+    const now = Array.isArray(ctx.value) ? ctx.value : isEmpty(ctx.value) ? [] : [ctx.value]
+    fillChecks(host, staticOptions(ctx.column), now, (v) => ctx.setValue(v.length ? v : null))
+  }
+
   private openEditor(p: Pos, open: NonNullable<Column['editor']>): void {
-    const g = this.geometry()
-    const area = this.areaOf(p)
-    const v = this.view.getBoundingClientRect()
-    const x = v.left + g.sideW + this.colAxis.offset(area.left) - (p.col < g.fixedCols ? 0 : this.scrollX)
-    const y = v.top + g.headH + this.rowAxis.offset(area.bottom + 1) - (p.row < g.fixedRows ? 0 : this.scrollY)
+    const { x, y, h } = this.screenBox(p)
     const ctx = this.cellEvent(p.row, p.col)
     let cleanup: (() => void) | void
     let committed = false
+    let pending: { value: unknown } | null = null
     const popup = this.openPopup(() => {
       this.customEditor = false
       cleanup?.()
+      if (pending && !committed) {
+        committed = true
+        this.change([{ row: p.row, col: p.col, value: pending.value }], 'edit')
+      }
       this.emit('editEnd', this.cellEvent(p.row, p.col), committed)
     })
     popup.el.classList.add('msm-editor')
+    popup.el.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') pending = null
+      if (e.key !== 'Enter' || !pending || e.isComposing) return
+      e.preventDefault()
+      popup.close(true)
+      this.advance(1, 0)
+    }, true)
     this.customEditor = true
     cleanup = open(popup.el, {
       ...ctx,
@@ -1845,9 +2042,13 @@ export class Grid {
         this.change([{ row: p.row, col: p.col, value }], 'edit')
         popup.close(true)
       },
-      cancel: () => popup.close(true),
+      setValue: (value) => (pending = { value }),
+      cancel: () => {
+        pending = null
+        popup.close(true)
+      },
     })
-    popup.show(x, y + 2, y - v.top - g.headH)
+    popup.show(x, y + h + 2, h + 4)
     this.emit('editStart', ctx)
   }
 
@@ -1869,14 +2070,23 @@ export class Grid {
     if (e.row < this.rowCount) this.emit('editEnd', this.cellEvent(e.row, e.col), false)
   }
 
-  private commitEdit(picked?: string): void {
+  /** 編集中の値を、選択範囲のすべてのセルに入れる */
+  private commitToAll(picked?: { value: unknown }): void {
+    const text = this.input.value
+    const { row, col } = this.editing!
+    this.endEdit()
+    this.change(this.cellsIn(this.getSelection()).map((c) => ({ ...c, value: picked ? picked.value : this.parseText(text, this.cols[c.col]) })), 'edit')
+    this.emit('editEnd', this.cellEvent(row, col), true)
+  }
+
+  private commitEdit(picked?: { value: unknown }): void {
     const e = this.editing
     if (!e) return
-    const text = picked ?? this.input.value
+    const text = this.input.value
     this.endEdit()
-    if (text === e.initial) return this.emit('editEnd', this.cellEvent(e.row, e.col), true)
+    if (!picked && text === e.initial) return this.emit('editEnd', this.cellEvent(e.row, e.col), true)
     const column = this.cols[e.col]
-    this.change([{ row: e.row, col: e.col, value: this.parseText(text, column) }], 'edit')
+    this.change([{ row: e.row, col: e.col, value: picked ? picked.value : this.parseText(text, column) }], 'edit')
     this.emit('editEnd', this.cellEvent(e.row, e.col), true)
   }
 
@@ -1884,7 +2094,7 @@ export class Grid {
     if (!this.calendar) return
     const value = cellTypes.date.parse(this.input.value, {})
     drawCalendar(this.calendar.el, String(value ?? ''), this.opts.locale, (iso) => {
-      this.commitEdit(iso)
+      this.commitEdit({ value: iso })
       this.focus()
     })
   }
@@ -1892,24 +2102,49 @@ export class Grid {
   private openPicker(column: Column, filtered: boolean): void {
     const popup = new Popup(this.root, () => {})
     popup.el.classList.add('msm-options')
-    this.picker = { popup, items: [], index: -1 }
+    this.picker = { popup, items: [], index: -1, ask: 0 }
     this.updatePicker(column, filtered)
   }
 
   private updatePicker(column: Column, filtered: boolean): void {
     const p = this.picker
     if (!p) return
-    const all = column.options ?? []
-    const q = this.input.value.toLowerCase()
-    const hits = filtered && q ? all.filter((o) => o.toLowerCase().includes(q)) : all
+    const query = filtered ? this.input.value : ''
+    if (typeof column.options !== 'function') {
+      const q = query.toLowerCase()
+      const all = staticOptions(column)
+      return this.showOptions(column, q ? all.filter((o) => o.label.toLowerCase().includes(q)) : all, filtered)
+    }
+    const load = column.options
+    const e = this.editing!
+    clearTimeout(p.ask)
+    p.items = []
+    p.popup.el.replaceChildren(Object.assign(document.createElement('div'), { className: 'msm-wait', textContent: this.t.loading }))
+    p.popup.el.hidden = false
+    // 打つたびに問い合わせず、手が止まってから 1 回だけ呼ぶ
+    const ask = (p.ask = setTimeout(async () => {
+      let found: Option[] = []
+      try {
+        found = (await load(query, this.context(e.row, e.col))).map(toOption)
+      } catch (error) {
+        reportError(error)
+      }
+      // 待っている間に打ち直したり閉じたりしていたら、古い結果は捨てる
+      if (this.picker === p && p.ask === ask) this.showOptions(column, found, filtered)
+    }, filtered ? 200 : 0) as unknown as number)
+  }
+
+  private showOptions(column: Column, hits: Option[], filtered: boolean): void {
+    const p = this.picker!
+    const q = this.input.value
     p.items = hits
     // 自由入力の列では、打った文字をそのまま確定できるよう候補を選んでおかない
-    p.index = filtered ? (q && hits.length && column.strict !== false ? 0 : -1) : hits.indexOf(this.input.value)
+    p.index = filtered ? (q && hits.length && column.strict !== false ? 0 : -1) : hits.findIndex((o) => o.label === q)
     p.popup.el.replaceChildren(
       ...hits.map((o, i) => {
         const b = document.createElement('div')
         b.className = 'msm-item'
-        b.textContent = o || this.t.blank
+        b.textContent = o.label || this.t.blank
         b.addEventListener('mousedown', (e) => {
           e.preventDefault()
           e.stopPropagation()
@@ -1921,6 +2156,7 @@ export class Grid {
     )
     p.popup.el.hidden = !hits.length
     this.markPicker()
+    this.placeInput()
   }
 
   private markPicker(): void {
@@ -1940,7 +2176,7 @@ export class Grid {
     let rows: string[][] = []
     for (let row = r.top; row <= r.bottom; row++) {
       const line: string[] = []
-      for (let col = r.left; col <= r.right; col++) line.push(valueToText(this.getValue(row, this.cols[col].key)))
+      for (let col = r.left; col <= r.right; col++) line.push(this.copyText(row, col))
       rows.push(line)
     }
     const custom = this.opts.beforeCopy?.(rows, r)
@@ -1957,8 +2193,23 @@ export class Grid {
       this.clearSelection('cut')
     }
     this.copied = r
+    this.copiedFormats = this.model.hasFormats && !custom ? { text: toDelimited(rows), cells: this.formatsIn(r) } : null
     this.schedule()
     this.emit('copy', rows, r, cut)
+  }
+
+  private copiedFormats: { text: string; cells: (CellFormat | undefined)[][] } | null = null
+
+  private formatsIn(r: Range): (CellFormat | undefined)[][] {
+    return Array.from({ length: r.bottom - r.top + 1 }, (_, i) =>
+      this.cols.slice(r.left, r.right + 1).map((c) => this.model.format(this.model.row(r.top + i), c.key)))
+  }
+
+  private copyText(row: number, col: number): string {
+    const c = this.cols[col]
+    const value = this.getValue(row, c.key)
+    if (c.type === 'password') return ''
+    return c.type === 'select' || c.type === 'multiselect' ? this.displayText(value, c) : valueToText(value)
   }
 
   private paste(e: ClipboardEvent): void {
@@ -2016,7 +2267,16 @@ export class Grid {
         cells.push({ row: r.top + i, col: r.left + j, value: this.parseText(cell, column) })
       }
     }
-    this.change(cells, 'paste', before)
+    // 同じグリッドからのコピーなら、書式も一緒に貼る（コメントは除く）
+    const formats = this.copiedFormats?.text === text.replace(/\r?\n/g, '\r\n') && !custom && this.opts.allowFormat ? this.copiedFormats.cells : null
+    this.batch(() => {
+      this.change(cells, 'paste', before)
+      if (!formats) return
+      this.changeFormats(cells.map(({ row, col }) => {
+        const { comment, ...style } = formats[(row - r.top) % h]?.[(col - r.left) % w] ?? {}
+        return { row, col, make: (old) => ({ ...style, ...(old?.comment && { comment: old.comment }) }) }
+      }), 'paste')
+    })
     this.emit('paste', data, { top: r.top, left: r.left, bottom: Math.min(this.rowCount, r.top + height) - 1, right: r.left + width - 1 })
     const anchor = { row: r.top, col: r.left }
     this.setSelections([{ anchor, active: anchor, head: this.bound({ row: r.top + height - 1, col: r.left + width - 1 }), kind: 'cells' }])
@@ -2111,10 +2371,13 @@ export class Grid {
     })
     on(this.view, 'pointermove', (e) => {
       if (this.endDrag) return
+      const hover = this.locate(e)
+      this.showTip(hover.inside && !hover.inHead && !hover.inSide && !hover.inFoot && !this.popup ? hover : null)
       const edge = this.edgeAt(e)
       this.view.style.cursor = edge ? (edge.axis === 'col' ? 'col-resize' : 'row-resize') : ''
     })
     on(this.view, 'click', (e) => this.reportClick(e))
+    on(this.view, 'pointerleave', () => this.showTip(null))
     on(this.view, 'dblclick', (e) => this.doubleClick(e))
     on(this.view, 'contextmenu', (e) => this.openContextMenu(e))
     on(this.root, 'keydown', (e) => {
@@ -2158,6 +2421,10 @@ export class Grid {
   private onKey(e: KeyboardEvent): void {
     // 変換中のキーは日本語入力のもの。確定の Enter でセルを確定させない（229 は Safari 向け）
     if (e.isComposing || e.keyCode === 229) return
+    if (this.opts.beforeKeyDown?.(e) === false) {
+      e.preventDefault()
+      return
+    }
     const ctrl = isMac ? e.metaKey : e.ctrlKey
     if (this.editing) {
       if (!this.editKey(e, ctrl)) return
@@ -2186,6 +2453,10 @@ export class Grid {
         this.cancelEdit()
         return true
       case 'Enter':
+        if (ctrl && this.cellsIn(this.getSelection()).length > 1) {
+          this.commitToAll(p?.items[p.index])
+          return true
+        }
         if (e.altKey || ctrl) {
           this.input.setRangeText('\n', this.input.selectionStart, this.input.selectionEnd, 'end')
           return true
@@ -2197,6 +2468,10 @@ export class Grid {
         this.commitEdit(p?.items[p.index])
         this.advance(0, e.shiftKey ? -1 : 1)
         return true
+    }
+    if (e.key === 'PageUp' || e.key === 'PageDown') {
+      this.commitEdit()
+      return this.selectKey(e, false)
     }
     if (dir && this.editing?.mode === 'type' && !e.shiftKey && !ctrl) {
       this.commitEdit()
@@ -2225,7 +2500,12 @@ export class Grid {
     switch (e.key) {
       case 'ArrowUp': this.move(-1, 0, e.shiftKey, ctrl); return true
       case 'ArrowDown':
-        if (e.altKey && ['select', 'date'].includes(this.cols[a.col].type ?? '')) this.beginEdit('edit')
+        if (e.altKey && e.shiftKey && this.opts.columnMenu) {
+          this.scrollTo(a.row, a.col)
+          const b = this.screenBox({ row: a.row, col: a.col })
+          const v = this.view.getBoundingClientRect()
+          this.openColumnMenu(a.col, new DOMRect(b.x, v.top, b.w, g.headH))
+        } else if (e.altKey && ['select', 'multiselect', 'date'].includes(this.cols[a.col].type ?? '')) this.beginEdit('edit')
         else this.move(1, 0, e.shiftKey, ctrl)
         return true
       case 'ArrowLeft': this.move(0, -1, e.shiftKey, ctrl); return true
@@ -2249,22 +2529,47 @@ export class Grid {
         return true
       case 'F2': this.beginEdit('edit'); return true
       case 'Delete':
-      case 'Backspace': this.clearSelection('clear'); return true
+      case 'Backspace':
+        if (ctrl && e.key === 'Backspace') this.scrollTo(a.row, a.col)
+        else this.clearSelection('clear'); return true
       case 'Escape':
         if (!this.copied) return false
         this.copied = null
         this.schedule()
         return true
-      case ' ':
-        if (this.cols[a.col].type !== 'checkbox' || ctrl) return false
-        this.toggle(a.row, a.col)
+      case ' ': {
+        const r = this.rangeOf(this.selections[this.selections.length - 1])
+        if (e.ctrlKey && e.shiftKey) this.selectAll()
+        else if (e.ctrlKey) this.setSelections([this.colsSelection(r.left, r.right)])
+        else if (e.shiftKey) this.setSelections([this.rowsSelection(r.top, r.bottom)])
+        else if (this.cols[a.col].type === 'checkbox') this.toggle(a.row, a.col)
+        else return false
         return true
+      }
+      case 'F10':
+      case 'ContextMenu': {
+        if (e.key === 'F10' && !e.shiftKey) return false
+        this.scrollTo(a.row, a.col)
+        const b = this.screenBox(a)
+        this.showContextMenu(b.x + 8, b.y + b.h, true)
+        return true
+      }
+    }
+    if (ctrl && e.altKey && e.code === 'KeyM') {
+      this.openComment()
+      return true
     }
     if (!ctrl || e.altKey) return false
     // 日本語配列では Shift+; が +
     if (e.key === '+' || e.key === '-') return this.resizeTable(e.key === '+')
     switch (e.key.toLowerCase()) {
       case 'a': this.selectAll(); return true
+      case 'b':
+      case 'i':
+      case 'u':
+        if (!this.opts.allowFormat || this.opts.readOnly) return false
+        this.toggleFormat(e.key.toLowerCase() === 'b' ? 'bold' : e.key.toLowerCase() === 'i' ? 'italic' : 'underline')
+        return true
       case 'd': this.duplicate(true); return true
       case 'f':
         if (!this.opts.search) return false
@@ -2320,7 +2625,7 @@ export class Grid {
     const target = e.target as HTMLElement
     const p = this.locate(e)
     const menu = target.closest<HTMLElement>('.msm-menu')
-    if (e.button === 0 && menu) return this.openColumnMenu(p.col, menu)
+    if (e.button === 0 && menu) return this.openColumnMenu(p.col, menu.getBoundingClientRect())
     this.commitEdit()
     if (e.button === 0) {
       const edge = this.edgeAt(e)
@@ -2380,7 +2685,7 @@ export class Grid {
     const hit = this.locate(e)
     const p = hit.inHead || hit.inSide || !hit.inside ? hit : { ...hit, ...this.origin(hit) }
     const menu = (e.target as HTMLElement).closest<HTMLElement>('.msm-menu')
-    if (menu) return this.openColumnMenu(p.col, menu)
+    if (menu) return this.openColumnMenu(p.col, menu.getBoundingClientRect())
     if (!p.inside || p.inFoot) return
     const a = this.active
     this.commitEdit()
@@ -2565,7 +2870,12 @@ export class Grid {
   private openContextMenu(e: MouseEvent): void {
     if (!this.opts.contextMenu || e.target === this.input) return
     e.preventDefault()
-    if (!this.selections.length && this.rowCount) return
+    this.showContextMenu(e.clientX, e.clientY)
+  }
+
+  private showContextMenu(x: number, y: number, byKeyboard = false): void {
+    if (!this.opts.contextMenu || (!this.selections.length && this.rowCount)) return
+    this.showTip(null)
     const { t } = this
     const key = isMac ? '⌘' : 'Ctrl+'
     const { kind } = this.selections[this.selections.length - 1] ?? { kind: 'rows' }
@@ -2577,49 +2887,96 @@ export class Grid {
       document.execCommand(name)
     }
     const items: (MenuItem | null)[] = [
-      { label: t.undo, hint: `${key}Z`, disabled: !this.undoStack.length, run: () => this.undo() },
-      { label: t.redo, hint: isMac ? '⇧⌘Z' : 'Ctrl+Y', disabled: !this.redoStack.length, run: () => this.redo() },
+      { id: 'undo', label: t.undo, hint: `${key}Z`, disabled: !this.undoStack.length, run: () => this.undo() },
+      { id: 'redo', label: t.redo, hint: isMac ? '⇧⌘Z' : 'Ctrl+Y', disabled: !this.redoStack.length, run: () => this.redo() },
       null,
-      { label: t.cut, hint: `${key}X`, disabled: locked || none, run: exec('cut') },
-      { label: t.copy, hint: `${key}C`, disabled: none, run: exec('copy') },
-      { label: t.clear, hint: 'Delete', disabled: locked || none, run: () => this.clearSelection('clear') },
+      { id: 'cut', label: t.cut, hint: `${key}X`, disabled: locked || none, run: exec('cut') },
+      { id: 'copy', label: t.copy, hint: `${key}C`, disabled: none, run: exec('copy') },
+      { id: 'clear', label: t.clear, hint: 'Delete', disabled: locked || none, run: () => this.clearSelection('clear') },
     ]
     if (!locked && kind !== 'cols' && (o.allowInsertRow || o.allowRemoveRow)) {
       items.push(null)
       if (o.allowInsertRow) {
-        items.push({ label: t.insertAbove, run: () => this.insertBesideRows(false) }, { label: t.insertBelow, run: () => this.insertBesideRows(true) })
+        items.push({ id: 'insertAbove', label: t.insertAbove, run: () => this.insertBesideRows(false) }, { id: 'insertBelow', label: t.insertBelow, run: () => this.insertBesideRows(true) })
       }
       if (o.allowRemoveRow) {
-        items.push({ label: t.removeRows, hint: kind === 'rows' ? `${key}-` : '', disabled: none, run: () => this.removeVisual(this.selectedRows(), 'edit') })
+        items.push({ id: 'removeRows', label: t.removeRows, hint: kind === 'rows' ? `${key}-` : '', disabled: none, run: () => this.removeVisual(this.selectedRows(), 'edit') })
       }
     }
     if (!locked && !none && kind !== 'rows' && (o.allowInsertColumn || o.allowRemoveColumn)) {
       items.push(null)
       if (o.allowInsertColumn) {
-        items.push({ label: t.insertLeft, run: () => this.insertBesideCols(false) }, { label: t.insertRight, run: () => this.insertBesideCols(true) })
+        items.push({ id: 'insertLeft', label: t.insertLeft, run: () => this.insertBesideCols(false) }, { id: 'insertRight', label: t.insertRight, run: () => this.insertBesideCols(true) })
       }
       if (o.allowRemoveColumn) {
-        items.push({ label: t.removeCols, hint: kind === 'cols' ? `${key}-` : '', disabled: !this.canRemoveCols, run: () => this.dropColumns(this.selectedCols(), 'edit') })
+        items.push({ id: 'removeColumns', label: t.removeCols, hint: kind === 'cols' ? `${key}-` : '', disabled: !this.canRemoveCols, run: () => this.dropColumns(this.selectedCols(), 'edit') })
       }
     }
     if (!locked && !none && o.allowMerge) {
       const r = this.rangeOf(this.selections[this.selections.length - 1])
       const off = !!this.model.view || this.selections.length > 1
       items.push(null,
-        { label: t.merge, hint: `${key}M`, disabled: off || isOneCell(r) || this.merges.some((m) => sameRange(m, r)), run: () => this.merge(r) },
-        { label: t.unmerge, disabled: off || !this.merges.some((m) => intersects(m, r)), run: () => this.unmerge(r) })
+        { id: 'merge', label: t.merge, hint: `${key}M`, disabled: off || isOneCell(r) || this.merges.some((m) => sameRange(m, r)), run: () => this.merge(r) },
+        { id: 'unmerge', label: t.unmerge, disabled: off || !this.merges.some((m) => intersects(m, r)), run: () => this.unmerge(r) })
     }
+    if (!locked && !none && o.allowFormat) items.push(null, ...this.formatItems())
+    const at = this.active
+    if (!locked && at && o.allowComment) {
+      const has = !!this.getFormat(at.row, this.cols[at.col].key).comment
+      items.push(null, { id: 'comment', label: has ? t.editComment : t.comment, hint: isMac ? '⌥⌘M' : 'Ctrl+Alt+M', run: () => this.openComment() })
+      if (has) items.push({ id: 'removeComment', label: t.removeComment, run: () => this.changeFormats(this.cellsIn(this.getSelection()).map((c) => ({ ...c, make: (f) => ({ ...f, comment: undefined }) })), 'edit') })
+    }
+    const custom = typeof o.contextMenu === 'function' ? o.contextMenu(items, this.getActiveCell()) : items
+    if (!custom.length) return
     const popup = this.openPopup()
-    fillMenu(popup, items)
-    popup.show(e.clientX, e.clientY)
+    fillMenu(popup, custom)
+    popup.show(x, y)
+    if (byKeyboard) popup.el.querySelector<HTMLElement>('.msm-item:enabled')?.focus()
   }
 
-  private openColumnMenu(col: number, button: HTMLElement): void {
+  private formatItems(): MenuItem[] {
+    const { t } = this
+    const key = isMac ? '⌘' : 'Ctrl+'
+    const now = this.active ? this.getFormat(this.active.row, this.cols[this.active.col].key) : {}
+    const set = (f: CellFormat) => () => this.setFormat(f, undefined, 'edit')
+    const c = t.colors
+    const none = { value: undefined, label: t.none }
+    const palette = (all: [string, string][]) => [none, ...all.map(([value, label]) => ({ value, label }))]
+    return [
+      {
+        id: 'format', label: t.format, items: [
+          { id: 'bold', label: t.bold, hint: `${key}B`, checked: now.bold, run: () => this.toggleFormat('bold') },
+          { id: 'italic', label: t.italic, hint: `${key}I`, checked: now.italic, run: () => this.toggleFormat('italic') },
+          { id: 'underline', label: t.underline, hint: `${key}U`, checked: now.underline, run: () => this.toggleFormat('underline') },
+          { id: 'readOnly', label: t.lockCells, checked: now.readOnly, run: () => this.toggleFormat('readOnly') },
+          { id: 'clearFormat', label: t.clearFormat, run: () => this.clearFormat() },
+        ],
+      },
+      {
+        id: 'align', label: t.align, items: [
+          ...(['left', 'center', 'right'] as const).map((v) => ({ id: v, label: t[v], checked: now.align === v, run: set({ align: v }) })),
+          null,
+          ...(['top', 'middle', 'bottom'] as const).map((v) => ({ id: v, label: t[v], checked: now.valign === v, run: set({ valign: v }) })),
+        ],
+      },
+      { id: 'color', label: t.color, items: [{ label: t.color, colors: palette([['#d32f2f', c.red], ['#c25e00', c.orange], ['#2e7d32', c.green], ['#1a5fd0', c.blue], ['#7b1fa2', c.purple], ['#757575', c.gray]]), run: (v) => set({ color: v })() }] },
+      { id: 'background', label: t.background, items: [{ label: t.background, colors: palette([['#f8c9c4', c.red], ['#ffd8a8', c.orange], ['#fff1a8', c.yellow], ['#cdebc5', c.green], ['#c9defb', c.blue], ['#e3d0f5', c.purple], ['#dfe2e6', c.gray]]), run: (v) => set({ background: v })() }] },
+      {
+        id: 'border', label: t.border, items: [
+          { id: 'borderOuter', label: t.borderOuter, run: () => this.setBorder('outer') },
+          { id: 'borderAll', label: t.borderAll, run: () => this.setBorder('all', '1px solid currentColor') },
+          { id: 'borderBottom', label: t.borderBottom, run: () => this.setBorder('bottom') },
+          { id: 'borderNone', label: t.none, run: () => this.setBorder('none') },
+        ],
+      },
+    ]
+  }
+
+  private openColumnMenu(col: number, box: DOMRect): void {
     this.commitEdit()
     const { t } = this
     const column = this.cols[col]
     const { key } = column
-    const box = button.getBoundingClientRect()
     const mine = this.sorts.find((s) => s.key === key)
     const order = mine?.order ?? null
     const others = this.sorts.filter((s) => s.key !== key)
@@ -2628,31 +2985,34 @@ export class Grid {
     const selected = this.cols.slice(span.left, span.right + 1).map((c) => c.key)
     const popup = this.openPopup()
     popup.el.classList.add('msm-filter')
-    fillMenu(popup, [
-      { label: t.sortAsc, checked: order === 'asc', run: () => this.setSort({ key, order: 'asc' }) },
-      { label: t.sortDesc, checked: order === 'desc', run: () => this.setSort({ key, order: 'desc' }) },
+    const items: (MenuItem | null)[] = [
+      { id: 'sortAsc', label: t.sortAsc, checked: order === 'asc', run: () => this.setSort({ key, order: 'asc' }) },
+      { id: 'sortDesc', label: t.sortDesc, checked: order === 'desc', run: () => this.setSort({ key, order: 'desc' }) },
       ...(others.length ? [
-        { label: t.thenAsc, run: () => this.setSort([...others, { key, order: 'asc' }]) },
-        { label: t.thenDesc, run: () => this.setSort([...others, { key, order: 'desc' }]) },
+        { id: 'thenAsc', label: t.thenAsc, run: () => this.setSort([...others, { key, order: 'asc' }]) },
+        { id: 'thenDesc', label: t.thenDesc, run: () => this.setSort([...others, { key, order: 'desc' }]) },
       ] : []),
-      { label: t.sortNone, disabled: !order, run: () => this.setSort(others.length ? others : null) },
+      { id: 'sortNone', label: t.sortNone, disabled: !order, run: () => this.setSort(others.length ? others : null) },
       null,
       ...(this.opts.allowColumnLayout ? [
-        ...(this.opts.readOnly || column.readOnly || !this.opts.allowRenameColumn ? [] : [{ label: t.rename, run: () => this.startRename(col) }]),
-        { label: t.hide, run: () => this.hideColumns(selected) },
-        ...(this.hidden.size ? [{ label: t.showHidden, hint: String(this.hidden.size), run: () => this.showColumns() }] : []),
-        ...(this.opts.fixedCols === col + 1 ? [] : [{ label: t.freeze, run: () => this.freezeColumns(col + 1) }]),
-        ...(this.opts.fixedCols ? [{ label: t.unfreeze, run: () => this.freezeColumns(0) }] : []),
+        ...(this.opts.readOnly || column.readOnly || !this.opts.allowRenameColumn ? [] : [{ id: 'rename', label: t.rename, run: () => this.startRename(col) }]),
+        { id: 'hide', label: t.hide, run: () => this.hideColumns(selected) },
+        ...(this.hidden.size ? [{ id: 'showHidden', label: t.showHidden, hint: String(this.hidden.size), run: () => this.showColumns() }] : []),
+        ...(this.opts.fixedCols === col + 1 ? [] : [{ id: 'freeze', label: t.freeze, run: () => this.freezeColumns(col + 1) }]),
+        ...(this.opts.fixedCols ? [{ id: 'unfreeze', label: t.unfreeze, run: () => this.freezeColumns(0) }] : []),
         null,
       ] : []),
-    ])
+    ]
+    fillMenu(popup, typeof this.opts.columnMenu === 'function' ? this.opts.columnMenu(items, key) : items)
     const values = new Set<string>()
     for (const r of this.model.rows) values.add(this.displayText(readCell(r, key), column))
     const sorted = [...values].sort(new Intl.Collator(this.opts.locale, { numeric: true }).compare)
     const current = this.filters.get(key)
     const part = current?.contains?.toLowerCase()
     const checked = new Set(sorted.filter((v) => (!current?.values || current.values.includes(v)) && (!part || v.toLowerCase().includes(part))))
-    fillFilter(popup, t, sorted, checked, (picked) => this.setFilter(key, picked && { values: picked }))
+    const [condition] = current?.conditions ?? []
+    fillFilter(popup, t, sorted, checked, operatorsFor(column), condition, (picked, c) =>
+      this.setFilter(key, picked || c ? { ...(picked && { values: picked }), ...(c && { conditions: [c] }) } : null))
     popup.show(box.left, box.bottom + 2, box.height + 4)
   }
 }
@@ -2667,6 +3027,24 @@ function icon(name: 'up' | 'down' | 'menu' | 'filter', className = ''): SVGEleme
   path.setAttribute('d', paths[name])
   svg.append(path)
   return svg
+}
+
+function applyFormat(el: HTMLElement, f: CellFormat): void {
+  const s = el.style
+  if (f.bold) s.fontWeight = '700'
+  if (f.italic) s.fontStyle = 'italic'
+  if (f.underline) s.textDecoration = 'underline'
+  if (f.background) {
+    s.background = f.background
+    // 背景は明るい色が前提なので、暗いテーマでも文字を読めるようにする
+    s.color = '#1b1e24'
+  }
+  if (f.color) s.color = f.color
+  if (f.valign) s.alignContent = f.valign === 'top' ? 'start' : f.valign === 'bottom' ? 'end' : 'center'
+  if (f.border?.top) s.borderTop = f.border.top
+  if (f.border?.right) s.borderRight = f.border.right
+  if (f.border?.bottom) s.borderBottom = f.border.bottom
+  if (f.border?.left) s.borderLeft = f.border.left
 }
 
 /** 0 → A、26 → AA */

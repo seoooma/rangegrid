@@ -16,14 +16,28 @@ export interface Column {
   /** 行オブジェクトのキー、または配列の添字。省略時は列番号 */
   key?: Key
   title?: string
-  type?: 'text' | 'numeric' | 'checkbox' | 'select' | 'date'
+  /** time は HH:MM、datetime は YYYY-MM-DD HH:MM の文字列、multiselect は文字列の配列を値に持つ */
+  type?: 'text' | 'numeric' | 'checkbox' | 'select' | 'multiselect' | 'date' | 'time' | 'datetime' | 'password' | 'link'
   width?: number
   readOnly?: boolean
   align?: 'left' | 'center' | 'right'
   /** type: 'numeric' の表示形式。例 { style: 'currency', currency: 'JPY' } */
   format?: Intl.NumberFormatOptions
-  /** type: 'select' の選択肢 */
-  options?: string[]
+  /**
+   * type: 'select' / 'multiselect' の選択肢。value と label を分けると、label を表示して value を保存する。
+   * 関数にすると、打った文字を受け取って候補を返せる（Promise も可。select だけ）
+   */
+  options?: (string | Option)[] | ((query: string, ctx: CellContext) => (string | Option)[] | Promise<(string | Option)[]>)
+  /** type: 'checkbox' で true / false の代わりに保存する値 */
+  checkedValue?: unknown
+  uncheckedValue?: unknown
+  /** 空のときに薄く出す文字 */
+  placeholder?: string
+  maxLength?: number
+  /** 空をエラーにする */
+  required?: boolean
+  /** 長い文字を折り返す */
+  wrap?: boolean
   /** type: 'select' で false にすると、選択肢にない値も入力できる（候補つきの自由入力） */
   strict?: boolean
   /** 列見出しの上に置くグループ名。隣り合う同じ名前がまとまる。配列にすると多段になる */
@@ -46,9 +60,60 @@ export interface Column {
   renderer?: (el: HTMLElement, value: unknown, ctx: CellContext) => string | void
 }
 
+export interface Option {
+  value: string | number
+  label: string
+}
+
+/** セルごとの書式とコメント。行に付いているので、並べ替えや行の移動でも一緒に動く */
+export interface CellFormat {
+  align?: 'left' | 'center' | 'right'
+  valign?: 'top' | 'middle' | 'bottom'
+  bold?: boolean
+  italic?: boolean
+  underline?: boolean
+  color?: string
+  background?: string
+  /** 各辺の CSS。例 '2px solid #333' */
+  border?: { top?: string; right?: string; bottom?: string; left?: string }
+  comment?: string
+  readOnly?: boolean
+  className?: string
+}
+
+export interface FormattedCell {
+  sourceRow: number
+  key: Key
+  format: CellFormat
+}
+
+/** 右クリックメニューと列メニューの項目。null は区切り線 */
+export interface MenuItem {
+  /** 標準の項目を見分ける名前 */
+  id?: string
+  label: string
+  hint?: string
+  disabled?: boolean
+  checked?: boolean
+  /** 押すと下に開く項目 */
+  items?: (MenuItem | null)[]
+  /** 項目の代わりに色の見本を並べる */
+  colors?: { value: string | undefined; label: string }[]
+  run?: (value?: string) => void
+}
+
+export interface Condition {
+  op: 'empty' | 'notEmpty' | 'eq' | 'neq' | 'contains' | 'notContains' | 'startsWith' | 'endsWith' | 'gt' | 'gte' | 'lt' | 'lte' | 'between'
+  value?: unknown
+  /** between の上限 */
+  value2?: unknown
+}
+
 export interface CellMeta {
   readOnly?: boolean
   className?: string
+  /** 書式。画面から付けた書式のほうが優先される */
+  format?: CellFormat
 }
 
 export interface Change {
@@ -90,6 +155,9 @@ export interface Filter {
   values?: string[]
   /** 表示文字列がこれを含む行だけ残す */
   contains?: string
+  /** すべて（match: 'any' なら、どれか）を満たす行だけ残す */
+  conditions?: Condition[]
+  match?: 'all' | 'any'
 }
 
 /** 利用者が変えた列の見た目。JSON にして保存し、次に開いたとき setColumnState で戻せる */
@@ -111,6 +179,8 @@ export interface InvalidCell {
 /** セルの上に開く独自エディターに渡すもの */
 export interface EditorContext extends CellContext {
   value: unknown
+  /** 値を入れておく。外側を押して閉じたときに、この値で確定する */
+  setValue: (value: unknown) => void
   /** 値を入れて閉じる */
   commit: (value: unknown) => void
   cancel: () => void
@@ -155,6 +225,8 @@ export interface GridEvents {
   columnsChange: [state: ColumnState]
   /** 結合が変わった。いまの結合をすべて渡す */
   mergesChange: [merges: Range[], source: ChangeSource]
+  /** 書式かコメントが変わった */
+  formatChange: [cells: FormattedCell[], source: ChangeSource]
   /** 選択が変わった */
   select: [ranges: Range[]]
   sort: [sort: Sort[]]
@@ -189,10 +261,15 @@ export interface GridOptions extends EventOptions {
   fixedRows?: number
   fixedCols?: number
   readOnly?: boolean
-  /** 右クリックメニュー */
-  contextMenu?: boolean
+  /** 右クリックメニュー。関数にすると、標準の項目を受け取って並べ替えや追加ができる */
+  contextMenu?: boolean | ((items: (MenuItem | null)[], cell: CellEvent | null) => (MenuItem | null)[])
   /** 列見出しの並べ替え・絞り込みメニュー */
-  columnMenu?: boolean
+  columnMenu?: boolean | ((items: (MenuItem | null)[], key: Key) => (MenuItem | null)[])
+  /** 利用者による書式とコメント（右クリックメニュー、Ctrl+B / I / U、Ctrl+Alt+M） */
+  allowFormat?: boolean
+  allowComment?: boolean
+  /** 最初から付けておく書式とコメント。setData のたびに適用し直す */
+  formats?: FormattedCell[]
   /** 行の追加（貼り付けでの自動追加を含む）と削除 */
   allowInsertRow?: boolean
   allowRemoveRow?: boolean
@@ -227,6 +304,8 @@ export interface GridOptions extends EventOptions {
   // 直前に呼ばれ、false を返すと取り消せるもの
   /** newValue の書き換えもできる */
   beforeChange?: (changes: Change[], source: ChangeSource) => boolean | void
+  /** キー操作の前。false を返すと、グリッドは何もしない */
+  beforeKeyDown?: (event: KeyboardEvent) => boolean | void
   beforeEdit?: (ctx: CellContext) => boolean | void
   /** 別の表を返すと、その内容をコピーする */
   beforeCopy?: (data: string[][], range: Range) => string[][] | false | void
