@@ -1,3 +1,5 @@
+'use client'
+
 import { createElement, forwardRef, useEffect, useImperativeHandle, useLayoutEffect, useRef, type CSSProperties } from 'react'
 import { Grid } from './grid'
 import type { GridOptions } from './types'

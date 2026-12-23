@@ -4,8 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>表計算グリッドの試作</title>
-<meta name="claude:search" content="Excelのように使えるデータグリッドの操作デモ。受注一覧の表で、範囲選択、コピーと貼り付け、オートフィル、並べ替え、絞り込み、元に戻すを試せる。最大100万行まで切り替えられる。Spreadsheet-like editable data grid demo, similar to Handsontable.">
-<link rel="stylesheet" href="masume.css">
+<meta name="claude:search" content="Excelのように使えるデータグリッドの操作デモ。受注一覧、数式入りの見積書、親子の行がある工程表、ページ分けの4つの表で、範囲選択、コピーと貼り付け、セル結合、並べ替え、絞り込み、Excelファイルの保存と読み込みを試せる。最大100万行まで切り替えられる。Spreadsheet-like editable data grid demo, similar to Handsontable.">
+<link rel="stylesheet" href="style.css">
 <style>
 :root{color-scheme:light dark;--bg:light-dark(#fff,#0f1114);--ink:light-dark(#14161a,#e9ebef);--sub:light-dark(#565c66,#a6adb8);--line:light-dark(#d8dbe0,#343840);--blue:light-dark(#1a5fd0,#7aa9ff)}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
@@ -16,7 +16,9 @@ header{padding-top:18px}
 h1{font-size:32px;line-height:1.1;margin:0}
 header p{margin:6px 0 12px;color:var(--sub);max-width:60ch}
 .bar{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:10px;align-items:center}
-.bar button,.bar select{min-height:44px;padding:0 16px;font:inherit;color:inherit;background:none;border:1px solid var(--line);border-radius:6px;cursor:pointer}
+.bar button,.bar select,.file{min-height:44px;padding:0 16px;font:inherit;color:inherit;background:none;border:1px solid var(--line);border-radius:6px;cursor:pointer}
+.file{display:inline-flex;align-items:center;position:relative}.file input{position:absolute;inset:0;opacity:0;cursor:pointer}.file:focus-within{outline:2px solid var(--blue);outline-offset:2px}
+[aria-pressed=true]{background:var(--blue)!important;color:light-dark(#fff,#0f1114)!important;border-color:var(--blue)!important}
 .bar button:disabled{opacity:.45;cursor:default}
 .bar select option{color:#14161a;background:#fff}
 .bar :focus-visible{outline:2px solid var(--blue);outline-offset:2px}
@@ -34,7 +36,13 @@ header p{margin:6px 0 12px;color:var(--sub);max-width:60ch}
 <body>
 <header>
   <h1>表計算グリッドの試作</h1>
-  <p>範囲を選んで Ctrl+C、別のセルで Ctrl+V。Excel との間でも貼り付けられます。データは架空の受注一覧です。</p>
+  <p>範囲を選んで Ctrl+C、別のセルで Ctrl+V。Excel との間でも貼り付けられます。データはすべて架空です。</p>
+  <div class="bar" id="samples" role="group" aria-label="表の種類">
+    <button type="button" data-sample="orders" aria-pressed="true">受注一覧</button>
+    <button type="button" data-sample="estimate" aria-pressed="false">見積書（数式）</button>
+    <button type="button" data-sample="tasks" aria-pressed="false">工程表（親子の行）</button>
+    <button type="button" data-sample="pages" aria-pressed="false">ページ分け</button>
+  </div>
   <div class="bar">
     <button id="undo" type="button">元に戻す</button>
     <button id="redo" type="button">やり直す</button>
@@ -42,6 +50,8 @@ header p{margin:6px 0 12px;color:var(--sub);max-width:60ch}
     <button id="addrow" type="button">行を追加</button>
     <button id="addcol" type="button">列を追加</button>
     <button id="find" type="button">検索</button>
+    <button id="save" type="button">Excelに保存</button>
+    <label class="file">Excelを開く<input id="open" type="file" accept=".xlsx"></label>
     <select id="rows" aria-label="行数">
       <option value="1000">1,000行</option><option value="100000" selected>10万行</option><option value="1000000">100万行</option>
     </select>
@@ -70,11 +80,18 @@ header p{margin:6px 0 12px;color:var(--sub);max-width:60ch}
     <div><dt>集計行</dt><dd>最下行は数量の合計と単価の平均です。絞り込むと、残った行だけで計算します。</dd></div>
     <div><dt>列幅と行高</dt><dd>見出しの境目をドラッグ。ダブルクリックで中身に合わせます。</dd></div>
     <div><dt>行と列の追加・削除</dt><dd>右クリックのメニューから。見出しで全体を選べば Ctrl と +、- でもできます。どれも元に戻せます。</dd></div>
+    <div><dt>行の移動と非表示</dt><dd>行番号をクリックで選び、もう一度つかんで動かします。右クリックで隠す、固定するも選べます。</dd></div>
+    <div><dt>セルの移動</dt><dd>選択範囲の枠をつかんで動かします。Ctrl を押しながらだと複製します。</dd></div>
+    <div><dt>数式</dt><dd>「見積書」の表で、=SUM(D1:D4) のように打てます。行や列を増減しても参照が付いてきます。</dd></div>
+    <div><dt>親子の行</dt><dd>「工程表」の表で、作業名の左の印を押すと開閉します。右クリックで子の行を足せます。</dd></div>
+    <div><dt>書式とコメント</dt><dd>右クリックから、文字の色、背景、罫線、コメントを付けられます。Ctrl+B でも太字になります。</dd></div>
+    <div><dt>Excelファイル</dt><dd>「Excelに保存」で、書式や結合、数式も含めて .xlsx にします。手元の .xlsx も開けます。</dd></div>
     <div><dt>列名の変更</dt><dd>列見出しをダブルクリックします。薄い文字の列は読み取り専用なので、改名も削除もできません。</dd></div>
   </dl>
 </section>
 <script type="module">
-import { Grid } from './masume.js'
+import { Grid } from './index.js'
+import { download, readXlsx, sheetToOptions, writeXlsx } from './xlsx.js'
 
 const customers = ['青葉商店', '港南製作所', 'みどり工業', '北斗電機', 'さくら食品', '東雲物産', '白樺木材', '湊フーズ']
 const products = ['六角ボルト M8', 'ステンレス板 2mm', '樹脂ケース 小', '配線ダクト', '軸受 6204', '梱包材セット', 'アルミフレーム', '制御基板 A']
@@ -98,40 +115,79 @@ const yen = { style: 'currency', currency: 'JPY' }
 const theme = () => document.documentElement.dataset.theme || 'auto'
 const text = (v) => v === null || v === '' ? '空白' : String(v)
 
-const grid = new Grid($('grid'), {
-  data: make(100000),
-  fixedCols: 1,
-  merges: [{ top: 11, left: 8, bottom: 13, right: 8 }],
-  theme: theme(),
+const orderColumns = [
+  { key: 'id', title: '受注番号', width: 110, readOnly: true },
+  { key: 'customer', group: '注文', title: '得意先', type: 'select', options: customers, width: 140 },
+  { key: 'product', group: '注文', title: '品名', type: 'select', options: products, strict: false, width: 170 },
+  { key: 'qty', group: '注文', summary: 'sum', title: '数量', type: 'numeric', format: { useGrouping: true }, width: 100, validator: (v) => v === null || v > 0 || '数量は1以上にしてください' },
+  { key: 'price', group: '注文', summary: 'avg', title: '単価', type: 'numeric', format: yen, width: 110 },
+  { key: 'due', group: '進行', title: '納期', type: 'date', width: 120 },
+  { key: 'status', group: '進行', title: '状態', type: 'select', options: states, width: 110 },
+  { key: 'paid', group: '進行', title: '入金', type: 'checkbox', width: 80 },
+  { key: 'note', title: '備考', width: 220 },
+]
+const estimate = () => ({
+  formulas: true, minSpareRows: 1, stretchCols: 'last',
   columns: [
-    { key: 'id', title: '受注番号', width: 110, readOnly: true },
-    { key: 'customer', group: '注文', title: '得意先', type: 'select', options: customers, width: 140 },
-    { key: 'product', group: '注文', title: '品名', type: 'select', options: products, strict: false, width: 170 },
-    { key: 'qty', group: '注文', summary: 'sum', title: '数量', type: 'numeric', format: { useGrouping: true }, width: 100, validator: (v) => v === null || v > 0 || '数量は1以上にしてください' },
-    { key: 'price', group: '注文', summary: 'avg', title: '単価', type: 'numeric', format: yen, width: 110 },
-    { key: 'due', group: '進行', title: '納期', type: 'date', width: 120 },
-    { key: 'status', group: '進行', title: '状態', type: 'select', options: states, width: 110 },
-    { key: 'paid', group: '進行', title: '入金', type: 'checkbox', width: 80 },
-    { key: 'note', title: '備考', width: 220 },
+    { key: 'name', title: '項目', width: 220, wrap: true },
+    { key: 'qty', title: '数量', type: 'numeric', width: 90 },
+    { key: 'unit', title: '単価', type: 'numeric', format: yen, width: 120 },
+    { key: 'sum', title: '金額', type: 'numeric', format: yen, width: 130 },
+    { key: 'note', title: '摘要', width: 260 },
   ],
-  onChange(changes, source) {
-    const names = { edit: '編集', paste: '貼り付け', cut: '切り取り', clear: '消去', fill: 'オートフィル', merge: '結合', undo: '元に戻す', redo: 'やり直す', api: 'API' }
-    const c = changes[0]
-    $('log').textContent = `${names[source]}: ${changes.length.toLocaleString()}セル。最初の変更は ${c.sourceRow + 1}行目 ${c.key}、${text(c.oldValue)} → ${text(c.newValue)}`
-  },
-  onSelect(ranges) {
-    const r = ranges.at(-1)
-    if (!r) return
-    const h = r.bottom - r.top + 1, w = r.right - r.left + 1
-    let sum = 0, n = 0
-    if (h * w <= 200000) for (let i = r.top; i <= r.bottom; i++) for (const [j, k] of [[3, 'qty'], [4, 'price']]) {
-      const v = j >= r.left && j <= r.right && grid.getValue(i, k)
-      if (typeof v === 'number') { sum += v; n++ }
-    }
-    $('sum').textContent = `${h.toLocaleString()}行 × ${w}列` + (n > 1 ? `　合計 ${sum.toLocaleString()}` : '')
-  },
+  autoRowHeight: true,
+  data: [
+    { name: '設計費', qty: 1, unit: 180000, sum: '=B1*C1', note: 'この行の数量か単価を変えると、下の合計も変わります' },
+    { name: '制御盤の製作\n（部材費を含む）', qty: 2, unit: 245000, sum: '=B2*C2', note: null },
+    { name: '現地での据え付け', qty: 3, unit: 38000, sum: '=B3*C3', note: '3日間' },
+    { name: '運搬', qty: 1, unit: 26000, sum: '=B4*C4', note: null },
+    { name: '小計', qty: null, unit: null, sum: '=SUM(D1:D4)', note: null },
+    { name: '消費税', qty: 0.1, unit: null, sum: '=ROUNDDOWN(D5*B6,0)', note: null },
+    { name: '合計', qty: null, unit: null, sum: '=D5+D6', note: '=IF(D7>=1000000,"100万円以上のため要承認","承認不要")' },
+  ],
+  formats: ['name', 'qty', 'unit', 'sum', 'note'].map((key) => ({ sourceRow: 6, key, format: { bold: true, background: '#fff1a8' } })),
 })
-window.grid = grid
+const tasks = () => ({
+  tree: { id: 'id', parent: 'parent' }, rowCheck: true, foldGroups: true, stretchCols: 'last',
+  columns: [
+    { key: 'name', title: '作業', width: 240 },
+    { key: 'owner', group: '予定', title: '担当', type: 'multiselect', options: ['佐藤', '鈴木', '高橋', '田中'], width: 150 },
+    { key: 'from', group: '予定', title: '開始', type: 'date', width: 120 },
+    { key: 'days', group: '予定', title: '日数', type: 'numeric', width: 80 },
+    { key: 'end', group: '予定', title: '終了', type: 'date', width: 120, compute: (r) => r.from && r.days ? new Date(Date.parse(r.from) + (r.days - 1) * 864e5).toISOString().slice(0, 10) : null },
+    { key: 'done', title: '進み', type: 'numeric', format: { style: 'percent' }, width: 90 },
+  ],
+  data: [
+    ['1', null, '設計', ['佐藤'], '2027-01-12', 10, 1], ['1a', '1', '要件の確認', ['佐藤'], '2027-01-12', 4, 1], ['1b', '1', '画面の設計', ['佐藤', '鈴木'], '2027-01-18', 4, 1],
+    ['2', null, '開発', ['高橋'], '2027-01-25', 30, 0.4], ['2a', '2', '一覧画面', ['高橋'], '2027-01-25', 12, 0.8], ['2b', '2', '帳票', ['田中'], '2027-02-08', 15, 0.1], ['2b1', '2b', '請求書', ['田中'], '2027-02-08', 8, 0.2], ['2b2', '2b', '納品書', ['田中'], '2027-02-16', 7, 0],
+    ['3', null, '試験', ['鈴木'], '2027-02-24', 8, 0], ['4', null, '公開', ['佐藤'], '2027-03-08', 1, 0],
+  ].map(([id, parent, name, owner, from, days, done]) => ({ id, parent, name, owner, from, days, done })),
+})
+let grid
+const common = () => ({
+  theme: theme(),
+  onChange: changed,
+  onSelect: selected,
+})
+const samples = {
+  orders: () => ({ ...common(), data: make(+$('rows').value), fixedCols: 1, merges: [{ top: 11, left: 8, bottom: 13, right: 8 }], columns: orderColumns }),
+  estimate: () => ({ ...common(), ...estimate() }),
+  tasks: () => ({ ...common(), ...tasks() }),
+  pages: () => ({ ...common(), data: make(2500), columns: orderColumns, pagination: { pageSize: 50, pageSizes: [20, 50, 200] }, rowCheck: true, fixedColsEnd: 1 }),
+}
+function changed(changes, source) {
+  const names = { edit: '編集', paste: '貼り付け', cut: '切り取り', clear: '消去', fill: 'オートフィル', merge: '結合', undo: '元に戻す', redo: 'やり直す', move: '移動', auto: '空き行の追加', api: 'API' }
+  const c = changes[0]
+  $('log').textContent = `${names[source]}: ${changes.length.toLocaleString()}セル。最初の変更は ${c.sourceRow + 1}行目 ${c.key}、${text(c.oldValue)} → ${text(c.newValue)}`
+}
+function selected(ranges) {
+  const r = ranges.at(-1)
+  if (!r) return
+  const h = r.bottom - r.top + 1, w = r.right - r.left + 1
+  let sum = 0, n = 0
+  if (h * w <= 200000) for (const v of grid.getRange(r).flat()) if (typeof v === 'number') { sum += v; n++ }
+  $('sum').textContent = `${h.toLocaleString()}行 × ${w}列` + (n > 1 ? `　合計 ${sum.toLocaleString()}` : '')
+}
 const show = (name, detail) => {
   const li = document.createElement('li')
   li.textContent = `${name}  ${detail}`
@@ -139,26 +195,63 @@ const show = (name, detail) => {
   while ($('events').children.length > 40) $('events').lastChild.remove()
 }
 const at = (c) => `${c.sourceRow + 1}行目 ${c.column.key} = ${text(c.value)}`
-grid.on('change', (changes, source) => show('change', `${source}、${changes.length.toLocaleString()}セル`))
-grid.on('invalid', (cells) => show('invalid', `${cells[0].sourceRow + 1}行目 ${cells[0].key}: ${cells[0].message}`))
-grid.on('select', (r) => r.length && show('select', JSON.stringify(r.at(-1))))
-grid.on('cellClick', (c) => show('cellClick', at(c)))
-grid.on('editStart', (c) => show('editStart', at(c)))
-grid.on('editEnd', (c, committed) => show('editEnd', `${at(c)}、${committed ? '確定' : '取り消し'}`))
-grid.on('copy', (d) => show('copy', `${d.length}行 × ${d[0].length}列`))
-grid.on('paste', (d) => show('paste', `${d.length}行 × ${d[0].length}列`))
-grid.on('sort', (s) => show('sort', JSON.stringify(s)))
-grid.on('filter', (f) => show('filter', f.map(([k]) => k).join(', ') || '解除'))
-grid.on('rowsChange', (c) => show('rowsChange', `${c.type}、${c.sourceRows.length}行`))
-grid.on('fieldsChange', (c) => show('fieldsChange', `${c.type}、${c.key}`))
 const buttons = ({ canUndo, canRedo }) => { $('undo').disabled = !canUndo; $('redo').disabled = !canRedo }
-grid.on('history', buttons)
-buttons(grid)
+function open(options, first = { top: 0, left: 0 }) {
+  grid?.destroy()
+  grid = window.grid = new Grid($('grid'), options)
+  grid.on('change', (changes, source) => show('change', `${source}、${changes.length.toLocaleString()}セル`))
+  grid.on('invalid', (cells) => show('invalid', `${cells[0].sourceRow + 1}行目 ${cells[0].key}: ${cells[0].message}`))
+  grid.on('select', (r) => r.length && show('select', JSON.stringify(r.at(-1))))
+  grid.on('cellClick', (c) => show('cellClick', at(c)))
+  grid.on('editStart', (c) => show('editStart', at(c)))
+  grid.on('editEnd', (c, committed) => show('editEnd', `${at(c)}、${committed ? '確定' : '取り消し'}`))
+  grid.on('copy', (d) => show('copy', `${d.length}行 × ${d[0].length}列`))
+  grid.on('paste', (d) => show('paste', `${d.length}行 × ${d[0].length}列`))
+  grid.on('sort', (s) => show('sort', JSON.stringify(s)))
+  grid.on('filter', (f) => show('filter', f.map(([k]) => k).join(', ') || '解除'))
+  grid.on('rowsChange', (c) => show('rowsChange', `${c.type}、${c.sourceRows.length}行`))
+  grid.on('fieldsChange', (c) => show('fieldsChange', `${c.type}、${c.key}`))
+  grid.on('rowsMove', (m) => show('rowsMove', `${m.from + 1}行目から${m.count}行を${m.to + 1}行目へ`))
+  grid.on('checkedRowsChange', (r) => show('checkedRowsChange', `${r.length}行`))
+  grid.on('page', (p) => show('page', `${p.page} / ${p.pageCount}`))
+  grid.on('collapse', (ids) => show('collapse', `${ids.length}か所をたたんでいます`))
+  grid.on('history', buttons)
+  buttons(grid)
+  grid.select(first)
+}
+const pressed = (name) => {
+  for (const b of document.querySelectorAll('[data-sample]')) b.setAttribute('aria-pressed', String(b.dataset.sample === name))
+  $('rows').disabled = name !== 'orders'
+}
+for (const b of document.querySelectorAll('[data-sample]')) b.onclick = () => { pressed(b.dataset.sample); open(samples[b.dataset.sample]()) }
+open(samples.orders(), { top: 2, left: 2, bottom: 6, right: 4 })
 $('diff').onclick = () => {
   const { added, updated, removed } = grid.getChanges()
   $('diffout').textContent = `追加 ${added.length}行、更新 ${updated.length}行、削除 ${removed.length}行`
 }
-grid.select({ top: 2, left: 2, bottom: 6, right: 4 })
+$('save').onclick = async () => {
+  if (grid.getRowOrder().length > 100000) return void ($('log').textContent = '100万行の表は大きすぎるため、10万行以下に切り替えてから保存してください。')
+  grid.setLoading('Excel ファイルを作っています…')
+  await new Promise((r) => setTimeout(r, 30))
+  try {
+    const data = await writeXlsx(grid, { sheetName: 'データ' })
+    const box = await window.claude?.use('downloads')
+    if (box) await box.save({ filename: 'grid.xlsx', data })
+    else download(data, 'grid.xlsx')
+    $('log').textContent = 'grid.xlsx を書き出しました。'
+  } catch (e) { $('log').textContent = `保存できませんでした: ${e.message ?? e}` } finally { grid.setLoading(false) }
+}
+$('open').onchange = async (e) => {
+  const [file] = e.target.files
+  e.target.value = ''
+  if (!file) return
+  try {
+    const [sheet] = await readXlsx(file, { formulas: true })
+    pressed('')
+    open({ ...common(), ...sheetToOptions(sheet, { header: true }) })
+    $('log').textContent = `${file.name} の「${sheet.name}」を開きました。1行目を列名にしています。`
+  } catch (err) { $('log').textContent = `開けませんでした: ${err.message}` }
+}
 $('undo').onclick = () => { grid.undo(); grid.focus() }
 $('redo').onclick = () => { grid.redo(); grid.focus() }
 // 選択範囲のすぐ後ろに足す

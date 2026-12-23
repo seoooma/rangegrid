@@ -5,14 +5,17 @@ import { parseTsv, toDelimited } from './clipboard'
 import { compileCondition, operatorsFor } from './conditions'
 import { createFiller } from './fill'
 import { FindBar } from './findBar'
-import { labels } from './labels'
+import { columnName, FormulaEngine, fromSerial, isFormula, mapSpan, rewriteRefs, shiftFormula } from './formula'
+import { labels, type Labels } from './labels'
 import { cleanMerges, covers, expand, intersects, isOneCell, readHtmlMerges, sameRange, shiftMergeColumns, shiftMerges, toHtmlTable } from './merges'
-import { Pane, type Span } from './pane'
+import { Pager } from './pager'
+import { Pane, type Band, type Span } from './pane'
 import { fillChecks, fillFilter, fillMenu, fillNote, fillPrompt, Popup } from './popup'
-import { invert, readCell, RowModel, type Op, type RowItem } from './rowModel'
+import { invert, movedTo, readCell, writeCell, RowModel, type Op, type RowItem } from './rowModel'
 import { summarize } from './summary'
+import { arrangeTree, type TreeInfo } from './tree'
 import type {
-  CellContext, CellEvent, CellFormat, CellMeta, Change, ChangeSource, Column, ColumnState, DataChanges, EditorContext, Filter, FormattedCell, GridEvents, GridOptions, GridState, InvalidCell, Key, MenuItem, Option, Range, Row, Sort,
+  CellContext, CellEvent, CellFormat, CellMeta, Change, ChangeSource, Column, ColumnState, CsvOptions, DataChanges, EditorContext, Filter, FormattedCell, GridEvents, GridOptions, GridState, InvalidCell, Key, MenuItem, Option, PageState, Range, Row, Sort,
 } from './types'
 
 interface Pos {
@@ -38,14 +41,18 @@ interface CellInput {
 /** lettered は、見出しを位置に応じて A, B, C… と付ける列 */
 type FullColumn = Column & { key: Key; title: string; lettered?: boolean }
 
+const COLS = 1 << 14
+
 const defaults = {
   colHeaders: true,
-  rowHeaders: true,
+  rowHeaders: true as NonNullable<GridOptions['rowHeaders']>,
   rowHeight: 28,
   colWidth: 110,
   headerHeight: 30,
   fixedRows: 0,
   fixedCols: 0,
+  fixedRowsBottom: 0,
+  fixedColsEnd: 0,
   readOnly: false,
   contextMenu: true as NonNullable<GridOptions['contextMenu']>,
   columnMenu: true as NonNullable<GridOptions['columnMenu']>,
@@ -58,6 +65,22 @@ const defaults = {
   allowRenameColumn: true,
   allowMerge: true,
   allowColumnLayout: true,
+  allowRowLayout: true,
+  allowMoveCells: true,
+  fillHandle: true as NonNullable<GridOptions['fillHandle']>,
+  selectionMode: 'multiple' as 'single' | 'range' | 'multiple',
+  outsideClickDeselects: false,
+  rowCheck: false,
+  autoRowHeight: false,
+  remoteData: false,
+  loading: false as boolean | string,
+  foldGroups: false,
+  formulas: false,
+  pagination: false as NonNullable<GridOptions['pagination']>,
+  minSpareRows: 0,
+  minRows: 0,
+  maxRows: Infinity,
+  maxCols: COLS - 1,
   search: true,
   allowInvalid: true,
   enterKey: 'edit' as 'edit' | 'move',
@@ -71,8 +94,8 @@ const MAX_SCROLL = 15_000_000
 const ORIGIN_STEP = 100_000
 const HISTORY_LIMIT = 200
 const RESIZE_ZONE = 5
+const BORDER_ZONE = 3
 const FIND_LIMIT = 10_000
-const COLS = 1 << 14
 const isMac = typeof navigator !== 'undefined' && /Mac|iP(hone|ad)/.test(navigator.platform)
 
 const clamp = (v: number, min: number, max: number) => Math.max(min, Math.min(v, max))
@@ -83,6 +106,11 @@ const boxOf = (s: Selection): Range => ({
   right: Math.max(s.anchor.col, s.head.col),
 })
 const NO_MERGES: Range[] = []
+
+const ROW_BANDS = ['head', 'top', 'main', 'bottom', 'foot'] as const
+const COL_BANDS = ['side', 'left', 'main', 'right'] as const
+type RowBand = (typeof ROW_BANDS)[number]
+type ColBand = (typeof COL_BANDS)[number]
 
 export class Grid {
   private opts: GridOptions & typeof defaults
@@ -106,8 +134,8 @@ export class Grid {
   private view = document.createElement('div')
   /** 常にフォーカスを持つ入力欄。日本語入力を1文字目から受け取れるよう、編集前から選択セルに重ねておく */
   private input = document.createElement('textarea')
-  private panes: Record<'main' | 'top' | 'left' | 'corner' | 'colhead' | 'colheadFixed' | 'rowhead' | 'rowheadFixed' | 'origin' | 'foot' | 'footFixed' | 'footSide', Pane>
-  private marks: Record<'main' | 'top' | 'left' | 'corner', HTMLElement>
+  /** 上から見出し・固定行・本体・下端の固定行・集計、左から行番号・固定列・本体・右端の固定列に分けて描く */
+  private panes: { pane: Pane; row: RowBand; col: ColBand; marks: HTMLElement | null }[]
 
   private scrollX = 0
   private scrollY = 0
@@ -147,40 +175,26 @@ export class Grid {
     this.input.autocomplete = 'off'
     this.input.setAttribute('autocapitalize', 'off')
 
-    const cell = (el: HTMLElement, r: number, c: number) => this.paintCell(el, r, c)
-    const colhead = (el: HTMLElement, r: number, c: number) => this.paintColHead(el, r, c)
-    const foot = (el: HTMLElement, _: number, c: number) => this.paintFoot(el, c)
-    const rowhead = (el: HTMLElement, r: number) => this.paintRowHead(el, r)
-    this.panes = {
-      main: new Pane('main', cell),
-      top: new Pane('top', cell),
-      left: new Pane('left', cell),
-      corner: new Pane('corner', cell),
-      colhead: new Pane('colhead', colhead),
-      colheadFixed: new Pane('colhead', colhead),
-      rowhead: new Pane('rowhead', rowhead),
-      rowheadFixed: new Pane('rowhead', rowhead),
-      origin: new Pane('origin', (el) => (el.className = 'msm-head')),
-      foot: new Pane('foot', foot),
-      footFixed: new Pane('foot', foot),
-      footSide: new Pane('foot', (el) => {
-        el.className = 'msm-head msm-rownum'
-        el.textContent = this.t.summary
-      }),
+    const painter = (row: RowBand, col: ColBand): [string, (el: HTMLElement, r: number, c: number) => void] => {
+      if (row === 'head') return col === 'side' ? ['origin', (el) => this.paintOrigin(el)] : ['colhead', (el, r, c) => this.paintColHead(el, r, c)]
+      if (row === 'foot') return ['foot', col === 'side' ? (el) => this.paintFootSide(el) : (el, _, c) => this.paintFoot(el, c)]
+      if (col === 'side') return ['rowhead', (el, r) => this.paintRowHead(el, r)]
+      return [row === 'main' && col === 'main' ? 'main' : 'fixed', (el, r, c) => this.paintCell(el, r, c)]
     }
-    const mark = (pane: Pane) => {
-      const el = document.createElement('div')
-      el.className = 'msm-marks'
-      pane.layer.append(el)
-      return el
-    }
-    this.marks = {
-      main: mark(this.panes.main),
-      top: mark(this.panes.top),
-      left: mark(this.panes.left),
-      corner: mark(this.panes.corner),
-    }
-    this.view.append(...Object.values(this.panes).map((p) => p.el), this.input)
+    this.panes = ROW_BANDS.flatMap((row) => COL_BANDS.map((col) => {
+      const [name, paint] = painter(row, col)
+      const pane = new Pane(name, paint)
+      pane.el.dataset.row = row
+      pane.el.dataset.col = col
+      let marks: HTMLElement | null = null
+      if (row !== 'head' && row !== 'foot' && col !== 'side') {
+        marks = document.createElement('div')
+        marks.className = 'msm-marks'
+        pane.layer.append(marks)
+      }
+      return { pane, row, col, marks }
+    }))
+    this.view.append(...this.panes.map((p) => p.pane.el), this.input)
     this.sizer.append(this.view)
     this.scroller.append(this.sizer)
     root.append(this.scroller)
@@ -190,7 +204,8 @@ export class Grid {
     this.fillInitialRows()
     this.resetMerges()
     this.resetFormats()
-    this.layout()
+    if (this.opts.tree?.collapsed) this.collapsed = this.branchIds()
+    this.refreshView()
     if (this.opts.initialState) this.setState(this.opts.initialState)
     this.clearHistory()
     this.quiet = false
@@ -274,12 +289,15 @@ export class Grid {
 
   /** 追加、更新、削除された行だけを返す。サーバーへの差分保存に使う */
   getChanges(): DataChanges {
-    return this.model.changes()
+    const changes = this.model.changes()
+    // 自動で足した空の行は、入力があるまで数えない
+    if (this.opts.minSpareRows || this.opts.minRows) changes.added = changes.added.filter((r) => !this.isEmptyRow(r))
+    return changes
   }
 
   /** いまの内容を保存済みとして、差分の起点にする */
   markSaved(): void {
-    this.model.markSaved()
+    this.model.markSaved((r) => this.opts.minSpareRows + this.opts.minRows > 0 && this.isEmptyRow(r))
   }
 
   /** 1 行分のコピー */
@@ -347,7 +365,10 @@ export class Grid {
 
   /** 並べ替え、絞り込み、列の見た目、選択をまとめて返す。JSON にして保存できる */
   getState(): GridState {
-    return { columns: this.getColumnState(), sort: this.getSort(), filters: this.getFilters(), selection: this.getSelection().at(-1) }
+    return {
+      columns: this.getColumnState(), sort: this.getSort(), filters: this.getFilters(), selection: this.getSelection().at(-1),
+      hiddenRows: this.getHiddenRows(), checkedRows: this.getCheckedRows().map((r) => r.sourceRow), rowHeights: [...this.model.heights], ...(this.opts.pagination && { page: this.page }), ...(this.opts.tree && { collapsedRows: [...this.collapsed] }),
+    }
   }
 
   /** getState の結果を戻す。含まれない項目は変えない */
@@ -361,7 +382,13 @@ export class Grid {
       this.sorts = [...state.sort]
       this.emit('sort', this.getSort())
     }
-    if (state.filters || state.sort) this.refreshView()
+    if (state.rowHeights) this.model.heights = new Map(state.rowHeights)
+    if (state.hiddenRows) this.model.hidden = this.rowsAt(state.hiddenRows)
+    if (state.checkedRows) this.setCheckedRows(state.checkedRows)
+    if (state.collapsedRows) this.collapsed = new Set(state.collapsedRows)
+    if (state.filters || state.sort || state.collapsedRows) this.refreshView()
+    else if (state.rowHeights || state.hiddenRows) this.layout()
+    if (state.page) this.setPage(state.page)
     if (state.selection) this.select(state.selection)
   }
 
@@ -481,13 +508,11 @@ export class Grid {
     const g = this.geometry()
     const area = this.areaOf(p)
     const v = this.view.getBoundingClientRect()
-    const left = this.colAxis.offset(area.left)
-    const top = this.rowAxis.offset(area.top)
     return {
-      x: v.left + g.sideW + left - (p.col < g.fixedCols ? 0 : this.scrollX),
-      y: v.top + g.headH + top - (p.row < g.fixedRows ? 0 : this.scrollY),
-      w: this.colAxis.offset(area.right + 1) - left,
-      h: this.rowAxis.offset(area.bottom + 1) - top,
+      x: v.left + this.screenX(area.left, g),
+      y: v.top + this.screenY(area.top, g),
+      w: this.colAxis.offset(area.right + 1) - this.colAxis.offset(area.left),
+      h: this.rowAxis.offset(area.bottom + 1) - this.rowAxis.offset(area.top),
     }
   }
 
@@ -532,6 +557,7 @@ export class Grid {
 
   /** cells や renderer が参照する外の値が変わったときに、描き直す */
   refresh(): void {
+    this.staleFormulas()
     this.summaries = null
     this.schedule(true, true)
   }
@@ -546,10 +572,12 @@ export class Grid {
     this.cancelEdit()
     this.opts.data = data
     this.model.load(data)
+    this.staleFormulas()
     this.clearHistory()
     this.selections = []
     this.copied = null
     if (!this.opts.columns) this.setupColumns()
+    this.fillInitialRows()
     this.resetMerges()
     this.resetFormats()
     this.refreshView()
@@ -566,6 +594,11 @@ export class Grid {
     }
     this.commitEdit()
     const { data, ...rest } = options
+    if ('pagination' in rest) {
+      this.pager?.el.remove()
+      this.pager = null
+      if (typeof rest.pagination === 'object' && rest.pagination.pageSize) this.pageSize = rest.pagination.pageSize
+    }
     const formats = 'formats' in rest
     const next: Record<string, unknown> = { ...this.opts, ...rest }
     for (const k of Object.keys(rest)) {
@@ -601,6 +634,7 @@ export class Grid {
 
   /** at の位置に列を挿入する。省略時は右端。行が配列なら、データもその位置に 1 つ増える */
   insertColumns(at = this.colCount, count = 1): void {
+    count = Math.min(count, this.opts.maxCols - this.colCount)
     if (count < 1 || at < 0 || at > this.colCount || this.opts.readOnly) return
     this.commitEdit()
     const sample = this.model.rows[0]
@@ -635,12 +669,23 @@ export class Grid {
     ops.push({ type: 'columns', from: this.cols, to: cols, fromFixed: fixedCols, toFixed: at < fixedCols ? fixedCols + count : fixedCols })
     const { merges } = this.model
     if (merges.length) ops.push({ type: 'merge', from: merges, to: shiftMergeColumns(merges, 'insert', Array.from({ length: count }, (_, i) => at + i)) })
+    if (this.opts.formulas) {
+      const before = this.cols
+      const moved = new Map(before.map((c, i) => [c.key, cols[i < at ? i : i + count].key]))
+      ops.push(...this.refit((r) => r, (c) => (c < at ? c : c + count), (k) => moved.get(k)!))
+    }
     this.run(ops, 'api')
   }
 
   /** at から count 列を、データごと削除する。見えている列が 1 つも残らない場合は何もせず false を返す */
   removeColumns(at: number, count = 1): boolean {
     return this.dropColumns(Array.from({ length: count }, (_, i) => at + i), 'api')
+  }
+
+  /** 画面に出ている列名。title のない列は A、B、C… */
+  getColumnTitle(key: Key): string {
+    const i = this.colIndex(key)
+    return i < 0 ? '' : this.titleOf(i)
   }
 
   renameColumn(key: Key, title: string): void {
@@ -682,13 +727,14 @@ export class Grid {
   }
 
   getColumnState(): ColumnState {
-    return { order: this.cols.map((c) => c.key), hidden: [...this.hidden], widths: [...this.widths], fixedCols: this.opts.fixedCols }
+    return { order: this.cols.map((c) => c.key), hidden: [...this.hidden], widths: [...this.widths], fixedCols: this.opts.fixedCols, ...(this.folds.size && { folded: [...this.folds].map((f) => f.split('\n')) }) }
   }
 
   /** getColumnState の結果を戻す。保存後に増えた列は末尾に付き、なくなった列は無視する */
   setColumnState(state: Partial<ColumnState>): void {
     this.commitEdit()
     if (state.hidden) this.hidden = new Set(state.hidden)
+    if (state.folded) this.folds = new Set(state.folded.map((f) => f.join('\n')))
     if (state.widths) this.widths = new Map(state.widths)
     if (state.fixedCols !== undefined) this.opts.fixedCols = state.fixedCols
     if (state.order) {
@@ -733,8 +779,85 @@ export class Grid {
     this.findBar.focus()
   }
 
+  /** 数式や計算列は、計算した値を返す */
   getValue(row: number, key: Key): unknown {
+    return row >= 0 && row < this.rowCount ? this.read(this.model.row(row), key) : undefined
+  }
+
+  /** 計算する前の値。数式のセルなら '=A1*2' のような文字 */
+  getRawValue(row: number, key: Key): unknown {
     return row >= 0 && row < this.rowCount ? readCell(this.model.row(row), key) : undefined
+  }
+
+  private computed = new Map<Key, FullColumn>()
+  private engine: FormulaEngine | null = null
+  private rowNumbers: Map<Row, number> | null = null
+
+  /** 画面に出す値。計算列と数式は計算する */
+  private read(row: Row, key: Key): unknown {
+    const column = this.computed.size ? this.computed.get(key) : undefined
+    if (column) {
+      try {
+        return column.compute!(row)
+      } catch (e) {
+        reportError(e)
+        return null
+      }
+    }
+    const raw = readCell(row, key)
+    if (!this.opts.formulas || !isFormula(raw)) return raw
+    this.engine ??= this.newEngine()
+    this.rowNumbers ??= new Map(this.model.rows.map((r, s) => [r, s]))
+    const col = this.colIndex(key)
+    const value = col < 0 ? raw : this.engine.value(this.rowNumbers.get(row)!, col)
+    const type = this.cols[col]?.type
+    return typeof value === 'number' && (type === 'date' || type === 'time' || type === 'datetime') ? fromSerial(value, type) : value
+  }
+
+  private newEngine(): FormulaEngine {
+    const grid = this
+    return new FormulaEngine({
+      get rowCount() {
+        return grid.model.rows.length
+      },
+      get colCount() {
+        return grid.colCount
+      },
+      raw: (r, c) => {
+        const { key, compute } = this.cols[c]
+        return compute ? this.read(this.model.rows[r], key) : readCell(this.model.rows[r], key)
+      },
+    })
+  }
+
+  /** 値か行列の並びが変わったので、数式を計算し直す */
+  private staleFormulas(): void {
+    this.engine?.clear()
+    this.rowNumbers = null
+  }
+
+  /**
+   * 行や列の増減・移動に合わせて、数式の参照を直す。
+   * toRow と toCol は、消えた番号に -1 を返す。keyOf は変更後の列の key を返す。
+   */
+  private refit(toRow: (r: number) => number, toCol: (c: number) => number, keyOf: (key: Key) => Key = (k) => k): Op[] {
+    if (!this.opts.formulas) return []
+    const ops: Op[] = []
+    this.model.rows.forEach((row, s) => {
+      const source = toRow(s)
+      if (source < 0) return
+      this.cols.forEach((c, i) => {
+        const from = readCell(row, c.key)
+        if (!isFormula(from) || toCol(i) < 0) return
+        const to = rewriteRefs(from, (r) => {
+          const y = mapSpan(r.top, r.bottom, toRow)
+          const x = mapSpan(r.left, r.right, toCol)
+          return y && x && { top: y[0], bottom: y[1], left: x[0], right: x[1] }
+        })
+        if (to !== from) ops.push({ type: 'set', source, key: keyOf(c.key), from, to })
+      })
+    })
+    return ops
   }
 
   setValue(row: number, key: Key, value: unknown): void {
@@ -748,11 +871,195 @@ export class Grid {
 
   /** row の位置に行を挿入する。省略時は末尾 */
   insertRows(row = this.rowCount, rows: Row[] = [this.newRow()]): void {
-    if (rows.length) this.run([this.insertOp(row, rows)], 'api')
+    const given = rows.slice(0, Math.max(0, this.opts.maxRows - this.model.rows.length))
+    if (given.length) this.run([this.insertOp(row, given)], 'api')
   }
 
   removeRows(row: number, count = 1): void {
     this.removeVisual(Array.from({ length: count }, (_, i) => row + i), 'api')
+  }
+
+  /**
+   * 行をまとめて to の位置（移動前の番号）の手前へ動かす。元データの並びも変わる。
+   * 並べ替え・絞り込み中や、結合が分断される場合は何もせず false を返す。
+   */
+  moveRows(from: number, count: number, to: number): boolean {
+    this.commitEdit()
+    if (this.model.view || this.opts.readOnly || count < 1 || from < 0 || from + count > this.rowCount || to < 0 || to > this.rowCount || (to >= from && to <= from + count)) return false
+    const at = to > from ? to - count : to
+    const { merges } = this.model
+    const moved = merges.map((m) => ({ ...m, top: movedTo(m.top, from, count, at), bottom: movedTo(m.bottom, from, count, at) }))
+    if (merges.some((m, i) => {
+      for (let r = m.top; r <= m.bottom; r++) if (movedTo(r, from, count, at) !== moved[i].top + r - m.top) return true
+      return false
+    })) return false
+    if (this.opts.beforeRowsMove?.(from, count, at) === false) return false
+    const ops: Op[] = [{ type: 'move', from, count, to: at }, ...this.refit((r) => movedTo(r, from, count, at), (c) => c)]
+    if (merges.length) ops.push({ type: 'merge', from: merges, to: moved })
+    this.run(ops, 'move')
+    return true
+  }
+
+  hideRows(rows: number[]): void {
+    this.commitEdit()
+    for (const r of rows) if (r >= 0 && r < this.rowCount) this.model.hidden.add(this.model.row(r))
+    this.rowsHidden()
+  }
+
+  /** sourceRows（元データの行番号）を省略すると、隠した行をすべて表示する */
+  showRows(sourceRows?: number[]): void {
+    this.commitEdit()
+    if (sourceRows) for (const row of this.rowsAt(sourceRows)) this.model.hidden.delete(row)
+    else this.model.hidden.clear()
+    this.rowsHidden()
+  }
+
+  /** 隠した行の、元データでの行番号 */
+  getHiddenRows(): number[] {
+    return this.indexesOf(this.model.hidden)
+  }
+
+  private rowsHidden(): void {
+    this.layout()
+    this.rescan()
+    this.emit('hiddenRowsChange', this.getHiddenRows())
+  }
+
+  get fixedRows(): number {
+    return this.opts.fixedRows
+  }
+
+  freezeRows(count: number): void {
+    this.commitEdit()
+    this.opts.fixedRows = count
+    this.layout()
+  }
+
+  /** null で既定の高さに戻す */
+  setRowHeight(row: number, height: number | null): void {
+    if (row < 0 || row >= this.rowCount) return
+    const s = this.model.source(row)
+    if (height === null) this.model.heights.delete(s)
+    else this.model.heights.set(s, Math.max(18, height))
+    this.layout()
+    this.emit('rowResize', s, height === null ? null : this.model.heights.get(s)!)
+  }
+
+  setColumnWidth(key: Key, width: number): void {
+    this.widths.set(key, Math.max(this.cols[this.colIndex(key)]?.minWidth ?? 30, width))
+    this.columnsChanged()
+  }
+
+  /** チェックを付けた行（rowCheck）。並べ替えや絞り込みで見えない行も含む */
+  getCheckedRows(): { sourceRow: number; data: Row }[] {
+    const all = this.getSourceCopy
+    return this.indexesOf(this.model.checked).map((sourceRow) => ({ sourceRow, data: all(this.model.rows[sourceRow]) }))
+  }
+
+  setCheckedRows(sourceRows: number[]): void {
+    this.model.checked = this.rowsAt(sourceRows)
+    this.checksChanged()
+  }
+
+  private getSourceCopy = (r: Row): Row => (Array.isArray(r) ? r.slice() : { ...r })
+
+  private checksChanged(): void {
+    this.allChecked = null
+    this.schedule(true, true)
+    this.emit('checkedRowsChange', this.indexesOf(this.model.checked))
+  }
+
+  private allChecked: 'all' | 'some' | 'none' | null = null
+
+  /** 見えている行のチェックの状態。見出しのチェックに使う */
+  private checkState(): 'all' | 'some' | 'none' {
+    const { checked } = this.model
+    if (!checked.size || !this.rowCount) return 'none'
+    let on = 0
+    let all = 0
+    for (let r = 0; r < this.rowCount; r++) {
+      if (!this.rowAxis.size(r)) continue
+      all++
+      if (checked.has(this.model.row(r))) on++
+    }
+    return !on ? 'none' : on === all ? 'all' : 'some'
+  }
+
+  private checkRows(rows: number[], on?: boolean): void {
+    const { checked } = this.model
+    const add = on ?? !rows.every((r) => checked.has(this.model.row(r)))
+    for (const r of rows) {
+      if (add) checked.add(this.model.row(r))
+      else checked.delete(this.model.row(r))
+    }
+    this.checksChanged()
+  }
+
+  private rowsAt(sourceRows: number[]): Set<Row> {
+    return new Set(sourceRows.flatMap((s) => this.model.rows[s] ?? []) as Row[])
+  }
+
+  private indexesOf(rows: Set<Row>): number[] {
+    const out: number[] = []
+    if (rows.size) this.model.rows.forEach((r, s) => rows.has(r) && out.push(s))
+    return out
+  }
+
+  /**
+   * 範囲の値、書式、結合を、左上が (row, col) になる位置へ動かす。copy なら元も残す。
+   * 表からはみ出す、読み取り専用のセルがかかる、移動先の結合が分断される場合は何もせず false を返す。
+   */
+  moveCells(from: Range, row: number, col: number, copy = false): boolean {
+    this.commitEdit()
+    const [dr, dc] = [row - from.top, col - from.left]
+    const to = { top: row, left: col, bottom: from.bottom + dr, right: from.right + dc }
+    if (this.opts.readOnly || (!dr && !dc) || row < 0 || col < 0 || to.bottom >= this.rowCount || to.right >= this.colCount) return false
+    const { merges } = this
+    const joined = merges.filter((m) => intersects(m, from))
+    const rest = merges.filter((m) => !joined.includes(m))
+    if (rest.some((m) => intersects(m, to)) || (copy && joined.some((m) => intersects(m, to)))) return false
+    const cells: CellInput[] = []
+    const looks: { row: number; col: number; format: CellFormat | undefined }[] = []
+    for (let r = from.top; r <= from.bottom; r++) {
+      for (let c = from.left; c <= from.right; c++) {
+        if (this.isReadOnly(r + dr, c + dc) || (!copy && this.isReadOnly(r, c))) return false
+        const value = this.getRawValue(r, this.cols[c].key)
+        const same = (this.cols[c].type ?? 'text') === (this.cols[c + dc].type ?? 'text')
+        cells.push({ row: r + dr, col: c + dc, value: same || isEmpty(value) ? value : this.parseText(this.copyText(r, c), this.cols[c + dc]) })
+        looks.push({ row: r + dr, col: c + dc, format: this.model.format(this.model.row(r), this.cols[c].key) })
+        if (!copy && !covers(to, r, c)) {
+          cells.push({ row: r, col: c, value: null })
+          looks.push({ row: r, col: c, format: undefined })
+        }
+      }
+    }
+    const before: Op[] = joined.length
+      ? [{ type: 'merge', from: merges, to: [...rest, ...(copy ? joined : []), ...joined.map((m) => ({ top: m.top + dr, left: m.left + dc, bottom: m.bottom + dr, right: m.right + dc }))] }]
+      : []
+    if (this.opts.formulas) {
+      if (copy) {
+        for (const c of cells) if (isFormula(c.value)) c.value = shiftFormula(c.value, this.model.source(row) - this.model.source(from.top), dc)
+      } else if (!this.model.view) cells.push(...this.followMoved(from, dr, dc, new Set(cells.map((c) => c.row * COLS + c.col))))
+    }
+    this.batch(() => {
+      this.change(cells, 'move', before)
+      if (this.model.hasFormats) this.changeFormats(looks.map((l) => ({ ...l, make: () => ({ ...l.format }) })), 'move')
+    })
+    this.select(to)
+    return true
+  }
+
+  /** 動かすセルだけを指している、ほかの数式の参照を付いていかせる */
+  private followMoved(from: Range, dr: number, dc: number, skip: Set<number>): CellInput[] {
+    const out: CellInput[] = []
+    this.model.rows.forEach((data, row) => this.cols.forEach((c, col) => {
+      const text = readCell(data, c.key)
+      if (!isFormula(text) || skip.has(row * COLS + col)) return
+      const value = rewriteRefs(text, (r) => (r.top >= from.top && r.bottom <= from.bottom && r.left >= from.left && r.right <= from.right
+        ? { top: r.top + dr, bottom: r.bottom + dr, left: r.left + dc, right: r.right + dc } : r))
+      if (value !== text) out.push({ row, col, value })
+    }))
+    return out
   }
 
   /** いまの結合。行は元データの行番号 */
@@ -774,7 +1081,7 @@ export class Grid {
     let first: unknown = null
     for (let row = r.top; row <= r.bottom; row++) {
       for (let col = r.left; col <= r.right; col++) {
-        const value = this.getValue(row, this.cols[col].key)
+        const value = this.getRawValue(row, this.cols[col].key)
         if (isEmpty(value)) continue
         if (isEmpty(first)) first = value
         if (row === r.top && col === r.left) continue
@@ -782,7 +1089,7 @@ export class Grid {
         cells.push({ row, col, value: null })
       }
     }
-    if (cells.length && !Object.is(first, this.getValue(r.top, this.cols[r.left].key))) {
+    if (cells.length && !Object.is(first, this.getRawValue(r.top, this.cols[r.left].key))) {
       if (this.isReadOnly(r.top, r.left)) return false
       cells.push({ row: r.top, col: r.left, value: first })
     }
@@ -820,8 +1127,13 @@ export class Grid {
   setSort(sort: Sort | Sort[] | null): void {
     this.commitEdit()
     this.sorts = sort ? [sort].flat() : []
+    this.page = 1
     this.refreshView()
     this.emit('sort', this.getSort())
+  }
+
+  private askSort(sort: Sort | Sort[] | null): void {
+    if (this.opts.beforeSort?.(sort ? [sort].flat() : []) !== false) this.setSort(sort)
   }
 
   /** null で解除。複数列に設定すると、すべてを満たす行だけが残る */
@@ -829,6 +1141,7 @@ export class Grid {
     this.commitEdit()
     if (filter) this.filters.set(key, filter)
     else this.filters.delete(key)
+    this.page = 1
     this.refreshView()
     this.emit('filter', this.getFilters())
   }
@@ -842,6 +1155,23 @@ export class Grid {
     this.scrollTo(range.top, range.left)
   }
 
+  selectRows(from: number, to = from): void {
+    if (!this.rowCount || !this.colCount) return
+    this.commitEdit()
+    this.setSelections([this.rowsSelection(this.bound({ row: from, col: 0 }).row, this.bound({ row: to, col: 0 }).row)])
+  }
+
+  selectColumns(from: number, to = from): void {
+    if (!this.rowCount || !this.colCount) return
+    this.commitEdit()
+    this.setSelections([this.colsSelection(this.bound({ row: 0, col: from }).col, this.bound({ row: 0, col: to }).col)])
+  }
+
+  deselect(): void {
+    this.commitEdit()
+    this.setSelections([])
+  }
+
   getSelection(): Range[] {
     return this.selections.map((s) => this.rangeOf(s))
   }
@@ -853,19 +1183,50 @@ export class Grid {
   /** セルが見える位置まで、必要な分だけスクロールする */
   scrollTo(row: number, col: number): void {
     const g = this.geometry()
-    if (row >= g.fixedRows && row < this.rowCount) {
+    if (row >= g.fixedRows && row < g.rowTail) {
       const top = this.rowAxis.offset(row)
       const bottom = top + this.rowAxis.size(row)
       if (top < this.scrollY + g.frozenH) this.moveY(top - g.frozenH)
-      else if (bottom > this.scrollY + this.size.h - g.headH - g.footH) this.moveY(Math.min(bottom - this.size.h + g.headH + g.footH, top - g.frozenH))
+      else if (bottom > this.scrollY + g.bodyH - g.tailH) this.moveY(Math.min(bottom - g.bodyH + g.tailH, top - g.frozenH))
     }
-    if (col >= g.fixedCols && col < this.colCount) {
+    if (col >= g.fixedCols && col < g.colTail) {
       const left = this.colAxis.offset(col)
       const right = left + this.colAxis.size(col)
       if (left < this.scrollX + g.frozenW) this.moveX(left - g.frozenW)
-      else if (right > this.scrollX + this.size.w - g.sideW) this.moveX(Math.min(right - this.size.w + g.sideW, left - g.frozenW))
+      else if (right > this.scrollX + g.bodyW - g.tailW) this.moveX(Math.min(right - g.bodyW + g.tailW, left - g.frozenW))
     }
     this.render()
+  }
+
+  /** そのセルのエラーの文。正しければ空文字 */
+  getError(row: number, key: Key): string {
+    const col = this.colIndex(key)
+    return col < 0 || row < 0 || row >= this.rowCount ? '' : this.errorOf(this.getValue(row, key), this.context(row, col))
+  }
+
+  /** 画面に出ているセルの位置と大きさ（ウィンドウの左上から）。自前の吹き出しなどを出すときに使う */
+  getCellRect(row: number, key: Key): { x: number; y: number; width: number; height: number } | null {
+    const col = this.colIndex(key)
+    if (col < 0 || row < 0 || row >= this.rowCount) return null
+    const { x, y, w, h } = this.screenBox({ row, col })
+    return { x, y, width: w, height: h }
+  }
+
+  /** 見えている行の中身に合わせて列幅を決める。keys を省略するとすべての列 */
+  fitColumns(keys: Key[] = this.cols.map((c) => c.key)): void {
+    for (const k of keys) {
+      const col = this.colIndex(k)
+      if (col >= 0 && this.colAxis.size(col)) this.widths.set(k, this.idealWidth(col))
+    }
+    this.columnsChanged()
+  }
+
+  /** 末尾にデータを足す。スクロールに合わせた読み足し用で、「元に戻す」にも変更の差分にも入らない */
+  appendData(rows: Row[]): void {
+    this.commitEdit()
+    this.model.append(rows)
+    this.staleFormulas()
+    this.refreshView()
   }
 
   /** 正しくない値を全行から探す（絞り込みで隠れた行も含み、その row は -1） */
@@ -876,7 +1237,7 @@ export class Grid {
       const row = visual ? (visual.get(sourceRow) ?? -1) : sourceRow
       this.cols.forEach((column, col) => {
         if (this.model.merges.some((m) => covers(m, sourceRow, col) && (m.top !== sourceRow || m.left !== col))) return
-        const value = readCell(rowData, column.key)
+        const value = this.read(rowData, column.key)
         const message = this.errorOf(value, { row, sourceRow, col, column, rowData })
         if (message) out.push({ row, sourceRow, key: column.key, value, message })
       })
@@ -884,11 +1245,41 @@ export class Grid {
     return out
   }
 
+  /** 並べ替えと絞り込みを当てた全行。ページに分けていても全ページ分 */
+  private sourceRows(): Row[] {
+    const view = this.whole()
+    return view ? view.map((s) => this.model.rows[s]) : this.model.rows
+  }
+
+  /** 並べ替えと絞り込みを当てた順の、元データの行番号。ページに分けていても全ページ分 */
+  getRowOrder(): number[] {
+    return this.whole()?.slice() ?? this.model.rows.map((_, s) => s)
+  }
+
+  /** 絞り込みなどで見えていない行も含む行数 */
+  getSourceRowCount(): number {
+    return this.model.rows.length
+  }
+
+  /** 元データの行番号で 1 セルを読む。いまのページや絞り込みで見えていない行も読める */
+  getSourceCell(sourceRow: number, key: Key): { value: unknown; text: string; format: CellFormat; formula?: string } | undefined {
+    const row = this.model.rows[sourceRow]
+    const col = this.colIndex(key)
+    if (!row || col < 0) return undefined
+    const value = this.read(row, key)
+    const raw = readCell(row, key)
+    return { value, text: this.displayText(value, this.cols[col]), format: { ...this.model.format(row, key) }, ...(this.opts.formulas && isFormula(raw) && { formula: raw }) }
+  }
+
   /** 画面と同じ並びの CSV（隠した列は含まない）。Excel で開くファイルにするときは先頭に \uFEFF を付ける */
-  toCsv(): string {
+  toCsv({ separator = ',', headers = true, sanitize = false }: CsvOptions = {}): string {
     const cols = this.cols.filter((c) => !this.hidden.has(c.key))
-    const body = Array.from({ length: this.rowCount }, (_, r) => cols.map((c) => valueToText(this.getValue(r, c.key))))
-    return toDelimited([cols.map((c) => this.titleOf(this.cols.indexOf(c))), ...body], ',')
+    const text = (v: unknown) => {
+      const s = valueToText(v)
+      return sanitize && typeof v === 'string' && /^[=+\-@\t\r]/.test(s) ? `'${s}` : s
+    }
+    const body = this.sourceRows().map((r) => cols.map((c) => text(this.read(r, c.key))))
+    return toDelimited(headers ? [cols.map((c) => text(this.titleOf(this.cols.indexOf(c)))), ...body] : body, separator)
   }
 
   destroy(): void {
@@ -902,20 +1293,27 @@ export class Grid {
     this.observer.disconnect()
     cancelAnimationFrame(this.frame)
     this.tip?.el.remove()
+    this.pager?.el.remove()
+    this.cover?.remove()
     this.scroller.remove()
     this.root.classList.remove('msm', 'msm-focus')
   }
 
   // ---------------------------------------------------------------- 列・行・寸法
 
-  private get t() {
-    return labels[this.opts.locale]
+  private words: { locale: string; own: Partial<Labels> | undefined; all: Labels } | null = null
+
+  private get t(): Labels {
+    const { locale, labels: own } = this.opts
+    if (this.words?.locale !== locale || this.words.own !== own) this.words = { locale, own, all: { ...labels[locale], ...own } }
+    return this.words.all
   }
 
   /** 移動する前の列の順。設定の merges の列番号はこちらを指す */
   private baseKeys: Key[] = []
 
   private setupColumns(): void {
+    this.staleFormulas()
     const first = this.model.rows[0]
     const given: Column[] = this.opts.columns ?? (first ? Object.keys(first).map((k) => ({ key: Array.isArray(first) ? Number(k) : k })) : [])
     this.cols = given.map((c, i) => {
@@ -924,6 +1322,11 @@ export class Grid {
     })
     this.baseKeys = this.cols.map((c) => c.key)
     this.hidden = new Set(this.cols.filter((c) => c.hidden).map((c) => c.key))
+    this.indexComputed()
+  }
+
+  private indexComputed(): void {
+    this.computed = new Map(this.cols.filter((c) => c.compute).map((c) => [c.key, c]))
   }
 
   private columnsChanged(): void {
@@ -944,18 +1347,25 @@ export class Grid {
       return false
     })
     if (broken) return false
-    const ops: Op[] = [this.columnsOp(to)]
+    const ops: Op[] = [this.columnsOp(to), ...this.refit((r) => r, (c) => at.get(from[c])!)]
     if (merges.length) ops.push({ type: 'merge', from: merges, to: moved })
     this.run(ops, source)
     return true
   }
 
-  /** col から dir の向きに、隠れていない最初の列を探す。なければ逆向き */
+  /** i から dir の向きに、隠れていない最初の行（列）を探す。なければ逆向き */
+  private shown(axis: Axis, i: number, dir: number): number {
+    for (let n = i; n >= 0 && n < axis.count; n += dir) if (axis.size(n) > 0) return n
+    for (let n = i; n >= 0 && n < axis.count; n -= dir) if (axis.size(n) > 0) return n
+    return i
+  }
+
   private visibleCol(col: number, dir: number): number {
-    const shown = (c: number) => this.colAxis.size(c) > 0
-    for (let c = col; c >= 0 && c < this.colCount; c += dir) if (shown(c)) return c
-    for (let c = col; c >= 0 && c < this.colCount; c -= dir) if (shown(c)) return c
-    return col
+    return this.shown(this.colAxis, col, dir)
+  }
+
+  private visibleRow(row: number, dir: number): number {
+    return this.shown(this.rowAxis, row, dir)
   }
 
   private scan(from: number): void {
@@ -967,7 +1377,7 @@ export class Grid {
       if (row % 64 === 0 && performance.now() > until) break
       const data = this.model.row(row)
       for (let col = 0; col < this.colCount; col++) {
-        if (this.colAxis.size(col) > 0 && this.matches(readCell(data, this.cols[col].key), this.cols[col])) f.hits.push(row * COLS + col)
+        if (this.colAxis.size(col) > 0 && this.matches(this.read(data, this.cols[col].key), this.cols[col])) f.hits.push(row * COLS + col)
       }
     }
     f.done = row >= this.rowCount || f.hits.length >= FIND_LIMIT
@@ -1004,7 +1414,7 @@ export class Grid {
     if (this.opts.createRow) return this.opts.createRow()
     const sample = this.model.rows[0] ?? (typeof this.cols[0]?.key === 'number' ? [] : {})
     const row: Row = Array.isArray(sample) ? new Array(Math.max(sample.length, this.colCount)).fill(null) : {}
-    for (const c of this.cols) (row as Record<Key, unknown>)[c.key] = this.defaultOf(c)
+    for (const c of this.cols) if (!c.compute) writeCell(row, c.key, this.defaultOf(c))
     return row
   }
 
@@ -1013,11 +1423,246 @@ export class Grid {
   }
 
   private fillInitialRows(): void {
-    if (this.model.rows.length || !this.opts.initialRows) return
-    this.model.load(Array.from({ length: this.opts.initialRows }, () => this.newRow()))
+    if (!this.model.rows.length && this.opts.initialRows) this.model.load(Array.from({ length: this.opts.initialRows }, () => this.newRow()))
+    const op = this.spareOp()
+    if (!op) return
+    this.model.apply(op)
+  }
+
+  /** 何も入力していない行。既定値だけが入っている行も含む */
+  private isEmptyRow(row: Row): boolean {
+    return this.cols.every((c) => {
+      if (c.compute) return true
+      const v = readCell(row, c.key)
+      return isEmpty(v) || v === (c.uncheckedValue ?? false) || (typeof c.defaultValue !== 'function' && sameValue(v, c.defaultValue))
+    })
+  }
+
+  /** minRows と minSpareRows に足りない行を、末尾に足す操作 */
+  private spareOp(): Op | null {
+    const { minRows, minSpareRows, maxRows } = this.opts
+    const { rows } = this.model
+    let spare = 0
+    while (spare < minSpareRows && spare < rows.length && this.isEmptyRow(rows[rows.length - 1 - spare])) spare++
+    const missing = Math.min(Math.max(minRows - rows.length, minSpareRows - spare), maxRows - rows.length)
+    return missing > 0 ? { type: 'insert', items: Array.from({ length: missing }, (_, i) => ({ source: rows.length + i, visual: this.rowCount + i, row: this.newRow() })) } : null
+  }
+
+  private page = 1
+  private pageSize = 0
+  private pager: Pager | null = null
+  /** ページに分けたりたたんだりする前の全行。null は元データと同じ並び */
+  private wholeView: number[] | null = null
+  private wholeStale = false
+  private shownTotal = 0
+
+  /** 別のページの行や、たたんだ行も含む全行（元データの行番号） */
+  private whole(): number[] | null {
+    if (!this.opts.tree && (!this.opts.pagination || this.opts.remoteData)) return this.model.view
+    if (this.wholeStale) {
+      this.wholeView = this.computeView(true)
+      this.wholeStale = false
+    }
+    return this.wholeView
+  }
+
+  getPage(): PageState {
+    const { pagination: p, remoteData } = this.opts
+    const total = p && remoteData ? ((p !== true && p.total) || this.model.rows.length) : this.opts.tree ? this.shownTotal : (this.whole()?.length ?? this.model.rows.length)
+    const pageSize = p ? this.pageSize : Math.max(1, total)
+    return { page: this.page, pageCount: Math.max(1, Math.ceil(total / pageSize)), pageSize, total }
+  }
+
+  setPage(page: number): void {
+    this.commitEdit()
+    const to = clamp(Math.round(page), 1, this.getPage().pageCount)
+    if (!this.opts.pagination || to === this.page) return
+    this.page = to
+    this.turned()
+  }
+
+  setPageSize(size: number): void {
+    this.commitEdit()
+    if (!this.opts.pagination || size < 1 || size === this.pageSize) return
+    // いまの先頭の行が見えたままになるページへ移る
+    this.page = Math.floor(((this.page - 1) * this.pageSize) / size) + 1
+    this.pageSize = size
+    this.turned()
+  }
+
+  private turned(): void {
+    if (!this.opts.remoteData) this.refreshView()
+    this.moveY(0)
+    this.setSelections([])
+    this.updatePager()
+    this.emit('page', this.getPage())
+  }
+
+  /** ページ送りの帯を、いまの設定と行数に合わせる */
+  private updatePager(): void {
+    const p = this.opts.pagination
+    if (!p) {
+      this.pager?.el.remove()
+      this.pager = null
+    } else {
+      const given = p === true ? {} : p
+      this.pageSize ||= given.pageSize ?? 100
+      this.pager ??= new Pager(this.root, this.t, given.pageSizes ?? [], (n) => this.setPage(n), (n) => this.setPageSize(n))
+      this.pager.update(this.getPage())
+    }
+    this.scroller.style.bottom = p ? 'var(--msm-pager, 38px)' : ''
+  }
+
+  private treeInfo: TreeInfo | null = null
+  /** たたんだ行の id */
+  private collapsed = new Set<unknown>()
+
+  private treeId(sourceRow: number): unknown {
+    return this.opts.tree && this.model.rows[sourceRow] ? readCell(this.model.rows[sourceRow], this.opts.tree.id) : undefined
+  }
+
+  /** 親子の行を開け閉めする。行は画面上の番号。open を省略すると反対にする */
+  toggleRow(row: number, open?: boolean): void {
+    if (!this.opts.tree || row < 0 || row >= this.rowCount) return
+    const s = this.model.source(row)
+    const id = this.treeId(s)
+    const now = !this.collapsed.has(id)
+    if (!this.treeInfo?.branch[s] || open === now) return
+    this.commitEdit()
+    if (now) this.collapsed.add(id)
+    else this.collapsed.delete(id)
+    this.treeChanged()
+  }
+
+  expandAll(): void {
+    this.commitEdit()
+    this.collapsed.clear()
+    this.treeChanged()
+  }
+
+  collapseAll(): void {
+    this.commitEdit()
+    this.collapsed = this.branchIds()
+    this.treeChanged()
+  }
+
+  private branchIds(): Set<unknown> {
+    const { tree } = this.opts
+    if (!tree) return new Set()
+    const parents = new Set(this.model.rows.map((r) => readCell(r, tree.parent)))
+    return new Set(this.model.rows.map((r) => readCell(r, tree.id)).filter((id) => parents.has(id)))
+  }
+
+  private treeChanged(): void {
+    const at = this.active && this.model.source(this.active.row)
+    this.refreshView()
+    // 選んでいた行が動いても、同じ行を選んだままにする
+    const to = at === null ? -1 : this.toVisualRow(at)
+    if (to >= 0) this.setSelections([{ kind: 'cells', anchor: { row: to, col: this.active!.col }, active: { row: to, col: this.active!.col }, head: { row: to, col: this.active!.col } }])
+    this.emit('collapse', [...this.collapsed])
+  }
+
+  /** 開閉の印を出す列 */
+  private get treeCol(): number {
+    const { tree } = this.opts
+    if (!tree) return -1
+    const i = tree.column === undefined ? -1 : this.colIndex(tree.column)
+    return i >= 0 ? i : this.visibleCol(0, 1)
+  }
+
+  /** 指定した行と、その下にぶら下がる行をすべて返す（元データの行番号） */
+  private withDescendants(sources: number[]): number[] {
+    const { tree } = this.opts
+    if (!tree) return sources
+    const kids = new Map<unknown, number[]>()
+    this.model.rows.forEach((r, s) => {
+      const p = readCell(r, tree.parent)
+      if (isEmpty(p)) return
+      const list = kids.get(p)
+      if (list) list.push(s)
+      else kids.set(p, [s])
+    })
+    const out = new Set(sources)
+    for (const s of out) for (const k of kids.get(this.treeId(s)) ?? []) out.add(k)
+    return [...out]
+  }
+
+  private addChild(): void {
+    const { tree } = this.opts
+    const at = this.active
+    if (!tree || !at) return
+    const s = this.model.source(at.row)
+    const id = this.treeId(s)
+    const row = this.newRow()
+    writeCell(row, tree.parent, id)
+    this.collapsed.delete(id)
+    // 兄弟の末尾に入るよう、最後の子孫のうしろへ足す
+    const source = Math.max(...this.withDescendants([s])) + 1
+    this.run([{ type: 'insert', items: [{ source, visual: at.row + 1, row }] }], 'edit')
+    const to = this.toVisualRow(source)
+    if (to >= 0) this.selectOne(to, at.col)
+  }
+
+  private cover: HTMLElement | null = null
+
+  /** 読み込み中と、行がないときの表示 */
+  private updateCover(): void {
+    const { loading, emptyText } = this.opts
+    const text = loading ? (typeof loading === 'string' ? loading : this.t.loading)
+      : this.rowCount || emptyText === false ? ''
+      : (emptyText ?? (this.model.rows.length ? this.t.noMatch : this.t.empty))
+    this.root.setAttribute('aria-busy', String(!!loading))
+    if (!text) {
+      this.cover?.remove()
+      this.cover = null
+      return
+    }
+    if (!this.cover) {
+      this.cover = document.createElement('div')
+      this.cover.setAttribute('role', 'status')
+      this.root.append(this.cover)
+    }
+    this.cover.className = loading ? 'msm-cover msm-loading' : 'msm-cover'
+    this.cover.textContent = text
+  }
+
+  setLoading(loading: boolean | string): void {
+    if (loading) this.commitEdit()
+    this.opts.loading = loading
+    this.updateCover()
   }
 
   private refreshView(): void {
+    let view = this.computeView()
+    this.wholeView = view
+    this.wholeStale = !!this.opts.tree
+    this.shownTotal = view?.length ?? this.model.rows.length
+    if (this.opts.pagination && !this.opts.remoteData) {
+      const given = this.opts.pagination
+      this.pageSize ||= (given !== true && given.pageSize) || 100
+      const total = view?.length ?? this.model.rows.length
+      this.page = clamp(this.page, 1, Math.max(1, Math.ceil(total / this.pageSize)))
+      const from = (this.page - 1) * this.pageSize
+      view = view ? view.slice(from, from + this.pageSize) : Array.from({ length: Math.min(this.pageSize, total - from) }, (_, i) => from + i)
+    }
+    this.model.view = view
+    this.copied = null
+    this.summaries = null
+    this.layout()
+    this.rescan()
+  }
+
+  /** 並べ替えと絞り込みを当てた行の並び。どちらもなければ null */
+  private computeView(all = false): number[] | null {
+    const { rows } = this.model
+    const order = this.opts.remoteData ? null : this.computeOrder()
+    if (!this.opts.tree) return order
+    const { view, info } = arrangeTree(rows, order ?? rows.map((_, s) => s), this.opts.tree, all ? new Set() : this.collapsed)
+    this.treeInfo = info
+    return view
+  }
+
+  private computeOrder(): number[] | null {
     const { rows } = this.model
     const keep = [...this.filters].flatMap(([key, f]) => {
       const col = this.cols.find((c) => c.key === key)
@@ -1026,7 +1671,7 @@ export class Grid {
       const part = f.contains?.toLowerCase()
       const tests = (f.conditions ?? []).map((c) => compileCondition(c, col))
       return [(row: Row) => {
-        const value = readCell(row, key)
+        const value = this.read(row, key)
         const text = this.displayText(value, col)
         if (tests.length && !(f.match === 'any' ? tests.some((t) => t(value, text)) : tests.every((t) => t(value, text)))) return false
         return (!values || values.has(text)) && (!part || text.toLowerCase().includes(part))
@@ -1041,7 +1686,7 @@ export class Grid {
     if (sorts.length) {
       view ??= rows.map((_, s) => s)
       const collator = new Intl.Collator(this.opts.locale, { numeric: true })
-      const levels = sorts.map(({ key, order }) => ({ values: rows.map((r) => readCell(r, key)), sign: order === 'asc' ? 1 : -1 }))
+      const levels = sorts.map(({ key, order }) => ({ values: rows.map((r) => this.read(r, key)), sign: order === 'asc' ? 1 : -1 }))
       view.sort((a, b) => {
         for (const { values, sign } of levels) {
           const x = values[a]
@@ -1056,11 +1701,7 @@ export class Grid {
         return a - b
       })
     }
-    this.model.view = view
-    this.copied = null
-    this.summaries = null
-    this.layout()
-    this.rescan()
+    return view
   }
 
   /** 行列の数や大きさが変わったときに呼ぶ */
@@ -1068,15 +1709,16 @@ export class Grid {
     const o = this.opts
     this.root.dataset.theme = o.theme
     this.rowAxis = new Axis(0, o.rowHeight)
-    this.rowAxis.reset(this.rowCount, this.model.visualHeights())
+    this.rowAxis.reset(this.rowCount, this.heightsNow())
+    this.sideAxis = new Axis(1, o.rowHeaders ? (o.rowHeaderWidth ?? Math.max(46, String(this.model.rows.length).length * 9 + 18)) + (o.rowCheck ? 24 : 0) : o.rowCheck ? 34 : 0)
+    this.setupHeads()
     this.colAxis = new Axis(0, o.colWidth)
     this.colAxis.reset(this.colCount, new Map(this.cols.flatMap((c, i) => {
-      const w = this.hidden.has(c.key) ? 0 : (this.widths.get(c.key) ?? c.width)
+      const w = this.hidden.has(c.key) || this.foldedKeys.has(c.key) ? 0 : (this.widths.get(c.key) ?? c.width)
       return w === undefined ? [] : [[i, w] as const]
     })))
-    this.setupHeads()
+    this.stretch()
     this.footAxis = new Axis(1, o.rowHeight)
-    this.sideAxis = new Axis(1, o.rowHeaders ? Math.max(46, String(this.model.rows.length).length * 9 + 18) : 0)
 
     this.selections = this.rowCount && this.colCount
       ? this.selections.map((s) => ({
@@ -1087,9 +1729,10 @@ export class Grid {
         }))
       : []
 
-    const g = this.geometry()
-    this.sizer.style.width = `${g.sideW + this.colAxis.total}px`
-    this.sizer.style.height = `${Math.min(g.headH + this.rowAxis.total + g.footH, MAX_SCROLL)}px`
+    this.allChecked = null
+    this.updatePager()
+    this.updateCover()
+    this.fitSizer()
     this.size = { w: this.scroller.clientWidth, h: this.scroller.clientHeight }
     this.view.style.width = `${this.size.w}px`
     this.view.style.height = `${this.size.h}px`
@@ -1097,6 +1740,83 @@ export class Grid {
     this.moveY(this.scrollY)
     this.syncInput()
     this.render(true, true)
+  }
+
+  /** 横の余白を、列を広げて埋める */
+  private stretch(): void {
+    const mode = this.opts.stretchCols
+    if (!mode) return
+    const shown = this.cols.map((_, i) => i).filter((i) => this.colAxis.size(i) > 0)
+    const targets = mode === 'last' ? shown.slice(-1) : shown.filter((i) => !this.widths.has(this.cols[i].key))
+    // 縦のスクロールバーがあれば、その幅を除いた clientWidth になる
+    const room = this.scroller.clientWidth - this.sideAxis.total - this.colAxis.total
+    if (room <= 0 || !targets.length) return
+    const each = Math.floor(room / targets.length)
+    this.colAxis.resize(new Map(targets.map((i, n) => [i, this.colAxis.size(i) + each + (n === 0 ? room - each * targets.length : 0)])))
+  }
+
+  private fitSizer(): void {
+    const g = this.geometry()
+    this.sizer.style.width = `${g.sideW + this.colAxis.total}px`
+    this.sizer.style.height = `${Math.min(g.headH + this.rowAxis.total + g.footH, MAX_SCROLL)}px`
+  }
+
+  private wrapWidths = ''
+
+  private heightsNow(): Map<number, number> {
+    if (this.opts.autoRowHeight) {
+      // 列の幅が変わると折り返しも変わるので、測り直す
+      const widths = this.cols.map((c) => `${this.hidden.has(c.key) || this.foldedKeys.has(c.key) ? 0 : (this.widths.get(c.key) ?? c.width ?? '')}${c.wrap ? 'w' : ''}`).join()
+      if (widths !== this.wrapWidths) this.model.autoHeights = new WeakMap()
+      this.wrapWidths = widths
+    }
+    return this.model.visualHeights(this.opts.autoRowHeight)
+  }
+
+  private pen: CanvasRenderingContext2D | null = null
+
+  private textWidth(text: string): number {
+    if (!this.pen) {
+      this.pen = document.createElement('canvas').getContext('2d')!
+      const font = getComputedStyle(this.view)
+      this.pen.font = `${font.fontSize} ${font.fontFamily}`
+    }
+    return this.pen.measureText(text).width
+  }
+
+  /** まだ測っていない行の高さを、中身から決める。どこかの高さが変わったら true */
+  private measureRows(spans: Span[]): boolean {
+    const jobs: { row: number; els: HTMLElement[] }[] = []
+    for (const { from, to } of spans) {
+      for (let row = from; row <= to; row++) {
+        const data = this.model.row(row)
+        if (!this.rowAxis.size(row) || this.model.heights.has(this.model.source(row)) || this.model.autoHeights.has(data)) continue
+        const els: HTMLElement[] = []
+        this.cols.forEach((c, col) => {
+          const width = this.colAxis.size(col)
+          if (!width || c.renderer || c.type === 'checkbox' || c.type === 'password' || (this.merges.length && !isOneCell(this.areaOf({ row, col })))) return
+          const text = this.displayText(this.read(data, c.key), c)
+          if (!text.includes('\n') && (!c.wrap || this.textWidth(text) < width - 20)) return
+          const el = document.createElement('div')
+          el.className = `msm-cell${c.wrap ? ' msm-wrap' : ''}`
+          el.style.cssText = `width:${width}px;visibility:hidden`
+          el.textContent = text
+          els.push(el)
+        })
+        jobs.push({ row, els })
+      }
+    }
+    if (!jobs.length) return false
+    this.view.append(...jobs.flatMap((j) => j.els))
+    const sizes = jobs.map((j) => Math.max(this.opts.rowHeight, ...j.els.map((el) => el.offsetHeight + 8)))
+    const changed = new Map<number, number>()
+    jobs.forEach((j, i) => {
+      for (const el of j.els) el.remove()
+      this.model.autoHeights.set(this.model.row(j.row), sizes[i])
+      if (sizes[i] !== this.rowAxis.size(j.row)) changed.set(j.row, sizes[i])
+    })
+    if (changed.size) this.rowAxis.resize(changed)
+    return changed.size > 0
   }
 
   private titleOf(col: number): string {
@@ -1136,6 +1856,7 @@ export class Grid {
       ops.push({ type: 'set', source: m.top, key: newKey(key), from: readCell(rows[m.top], key), to: readCell(rows[m.top], this.cols[m.left].key) })
     }
     if (merges.length) ops.push({ type: 'merge', from: merges, to: shiftMergeColumns(merges, 'remove', gone) })
+    ops.push(...this.refit((r) => r, (c) => (gone.includes(c) ? -1 : c - gone.filter((x) => x < c).length), newKey))
     this.run(ops, source)
     return true
   }
@@ -1161,10 +1882,24 @@ export class Grid {
     return this.sorts.length + this.filters.size < before
   }
 
+  /** たたんだグループ。名前を上の段から改行でつないだもの */
+  private folds = new Set<string>()
+  private foldedKeys = new Set<Key>()
+
+  /** 見出しのグループをたたむ・開く（foldGroups）。path は上の段からの名前。fold を省略すると反対にする */
+  toggleGroup(path: string[], fold?: boolean): void {
+    const name = path.join('\n')
+    if (fold === this.folds.has(name)) return
+    this.commitEdit()
+    if (!this.folds.delete(name)) this.folds.add(name)
+    this.columnsChanged()
+  }
+
   private setupHeads(): void {
     this.groups = this.cols.map((c) => (c.group === undefined ? [] : [c.group].flat()))
     const depth = Math.max(0, ...this.groups.map((g) => g.length))
     this.headAxis = new Axis(depth + 1, this.opts.headerHeight)
+    this.foldedKeys.clear()
     const spans: Range[] = []
     for (let level = 0; level < depth; level++) {
       for (let c = 0; c < this.colCount; c++) {
@@ -1173,6 +1908,10 @@ export class Grid {
         let end = c
         while (end + 1 < this.colCount && this.groups[end + 1].length > level && this.groups[end + 1].slice(0, level + 1).join('\n') === name) end++
         spans.push({ top: level, bottom: level, left: c, right: end })
+        if (this.opts.foldGroups && this.folds.has(name)) {
+          const all = this.cols.slice(c, end + 1).filter((x) => !this.hidden.has(x.key))
+          for (const x of all.slice(1)) this.foldedKeys.add(x.key)
+        }
         c = end
       }
     }
@@ -1184,12 +1923,26 @@ export class Grid {
     const headH = this.opts.colHeaders ? this.headAxis.total : 0
     const footH = this.cols.some((c) => c.summary) ? this.footAxis.base : 0
     const sideW = this.sideAxis.base
-    // 狭い画面では、固定した行や列が表示領域を埋めないように減らす
-    let fixedCols = clamp(this.opts.fixedCols, 0, this.colCount)
-    let fixedRows = clamp(this.opts.fixedRows, 0, this.rowCount)
-    if (this.size.w) while (fixedCols && this.colAxis.offset(fixedCols) > (this.size.w - sideW) * 0.6) fixedCols--
-    if (this.size.h) while (fixedRows && this.rowAxis.offset(fixedRows) > (this.size.h - headH - footH) * 0.6) fixedRows--
-    return { headH, footH, sideW, fixedCols, fixedRows, frozenW: this.colAxis.offset(fixedCols), frozenH: this.rowAxis.offset(fixedRows) }
+    const bodyW = Math.max(0, Math.min(this.size.w - sideW, this.colAxis.total))
+    const bodyH = Math.max(0, Math.min(this.size.h - headH - footH, this.rowAxis.total))
+    const [fixedCols, colTail] = pinned(this.colAxis, this.opts.fixedCols, this.opts.fixedColsEnd, this.size.w - sideW)
+    const [fixedRows, rowTail] = pinned(this.rowAxis, this.opts.fixedRows, this.opts.fixedRowsBottom, this.size.h - headH - footH)
+    return {
+      headH, footH, sideW, bodyW, bodyH, fixedCols, fixedRows, colTail, rowTail,
+      frozenW: this.colAxis.offset(fixedCols), frozenH: this.rowAxis.offset(fixedRows),
+      tailW: this.colAxis.total - this.colAxis.offset(colTail), tailH: this.rowAxis.total - this.rowAxis.offset(rowTail),
+    }
+  }
+
+  /** 列の左端の、表示領域での位置 */
+  private screenX(col: number, g = this.geometry()): number {
+    const x = this.colAxis.offset(col)
+    return g.sideW + (col < g.fixedCols ? x : col >= g.colTail ? x - this.colAxis.total + g.bodyW : x - this.scrollX)
+  }
+
+  private screenY(row: number, g = this.geometry()): number {
+    const y = this.rowAxis.offset(row)
+    return g.headH + (row < g.fixedRows ? y : row >= g.rowTail ? y - this.rowAxis.total + g.bodyH : y - this.scrollY)
   }
 
   // ---------------------------------------------------------------- スクロール
@@ -1253,63 +2006,56 @@ export class Grid {
       this.originY = oy
       cells = heads = true
     }
-    const mainW = w - g.sideW - g.frozenW
-    const mainH = h - g.headH - g.frozenH - g.footH
-    const rows: Span = { from: Math.max(g.fixedRows, this.rowAxis.indexAt(this.scrollY + g.frozenH)), to: this.rowAxis.indexAt(this.scrollY + g.frozenH + mainH) }
-    const cols: Span = { from: Math.max(g.fixedCols, this.colAxis.indexAt(this.scrollX + g.frozenW)), to: this.colAxis.indexAt(this.scrollX + g.frozenW + mainW) }
-    if (!this.rowCount) rows.to = -1
-    if (!this.colCount) cols.to = -1
-    const topRows: Span = { from: 0, to: g.fixedRows - 1 }
-    const leftCols: Span = { from: 0, to: g.fixedCols - 1 }
+    const mainW = Math.max(0, g.bodyW - g.frozenW - g.tailW)
+    const mainH = Math.max(0, g.bodyH - g.frozenH - g.tailH)
+    const span = (axis: Axis, from: number, size: number, min: number, end: number): Span =>
+      size > 0 && end > min ? { from: Math.max(min, axis.indexAt(from)), to: Math.min(end - 1, axis.indexAt(from + size)) } : { from: 0, to: -1 }
+    const rows = span(this.rowAxis, this.scrollY + g.frozenH, mainH, g.fixedRows, g.rowTail)
+    const cols = span(this.colAxis, this.scrollX + g.frozenW, mainW, g.fixedCols, g.colTail)
+    if (this.opts.autoRowHeight) {
+      const { first } = this.seenRows
+      const before = this.rowAxis.offset(first)
+      if (this.measureRows([{ from: 0, to: g.fixedRows - 1 }, rows, { from: g.rowTail, to: this.rowCount - 1 }])) {
+        // 上へスクロールして現れた行が広がっても、見ていた行の位置を動かさない
+        const drift = first > rows.from && first <= rows.to ? this.rowAxis.offset(first) - before : 0
+        this.fitSizer()
+        this.moveY(this.scrollY + drift)
+        return this.render(true, true)
+      }
+    }
     const one: Span = { from: 0, to: 0 }
-    const dx = ox - this.scrollX - g.frozenW
-    const dy = oy - this.scrollY - g.frozenH
     const x0 = g.sideW + g.frozenW
     const y0 = g.headH + g.frozenH
-    const p = this.panes
-
-    p.main.place(x0, y0, mainW, mainH, dx, dy)
-    p.main.draw(rows, cols, this.rowAxis, this.colAxis, ox, oy, cells, this.merges)
-    p.top.place(x0, g.headH, mainW, g.frozenH, dx, 0)
-    p.top.draw(topRows, cols, this.rowAxis, this.colAxis, ox, 0, cells, this.merges)
-    // 行が少ないとき、固定列の区切り線を最終行より下へ伸ばさない
-    p.left.place(g.sideW, y0, g.frozenW, Math.min(mainH, this.rowAxis.total - g.frozenH), 0, dy)
-    p.left.draw(rows, leftCols, this.rowAxis, this.colAxis, 0, oy, cells, this.merges)
-    p.corner.place(g.sideW, g.headH, g.frozenW, g.frozenH, 0, 0)
-    p.corner.draw(topRows, leftCols, this.rowAxis, this.colAxis, 0, 0, cells, this.merges)
-    p.colhead.place(x0, 0, mainW, g.headH, dx, 0)
+    const tailX = this.colAxis.offset(g.colTail)
+    const tailY = this.rowAxis.offset(g.rowTail)
     const levels: Span = { from: 0, to: this.headAxis.count - 1 }
-    p.colhead.draw(levels, cols, this.headAxis, this.colAxis, ox, 0, heads, this.headSpans)
-    p.colheadFixed.place(g.sideW, 0, g.frozenW, g.headH, 0, 0)
-    p.colheadFixed.draw(levels, leftCols, this.headAxis, this.colAxis, 0, 0, heads, this.headSpans)
-    p.rowhead.place(0, y0, g.sideW, mainH, 0, dy)
-    p.rowhead.draw(rows, one, this.rowAxis, this.sideAxis, 0, oy, heads)
-    p.rowheadFixed.place(0, g.headH, g.sideW, g.frozenH, 0, 0)
-    p.rowheadFixed.draw(topRows, one, this.rowAxis, this.sideAxis, 0, 0, heads)
-    p.origin.place(0, 0, g.sideW, g.headH, 0, 0)
-    p.origin.draw(levels, one, this.headAxis, this.sideAxis, 0, 0, heads, [{ top: 0, bottom: levels.to, left: 0, right: 0 }])
-    const footY = Math.min(h - g.footH, g.headH + this.rowAxis.total)
-    p.foot.place(x0, footY, mainW, g.footH, dx, 0)
-    p.footFixed.place(g.sideW, footY, g.frozenW, g.footH, 0, 0)
-    p.footSide.place(0, footY, g.sideW, g.footH, 0, 0)
-    if (g.footH) {
-      const repaint = cells || heads || !this.summaries
-      p.foot.draw(one, cols, this.footAxis, this.colAxis, ox, 0, repaint)
-      p.footFixed.draw(one, leftCols, this.footAxis, this.colAxis, 0, 0, repaint)
-      p.footSide.draw(one, one, this.footAxis, this.sideAxis, 0, 0, repaint)
-    }
-
     // 選択枠は、見えている範囲の少し外までで切る（巨大な要素を作らない）
-    const seen: Range = {
-      left: this.scrollX + g.frozenW - 50, right: this.scrollX + g.frozenW + mainW + 50,
-      top: this.scrollY + g.frozenH - 50, bottom: this.scrollY + g.frozenH + mainH + 50,
+    const rowBands: Record<RowBand, Band> = {
+      head: { at: 0, size: g.headH, span: levels, axis: this.headAxis, shift: 0, origin: 0, clip: [0, 0] },
+      top: { at: g.headH, size: g.frozenH, span: { from: 0, to: g.fixedRows - 1 }, axis: this.rowAxis, shift: 0, origin: 0, clip: [-50, g.frozenH + 50] },
+      main: { at: y0, size: mainH, span: rows, axis: this.rowAxis, shift: oy - this.scrollY - g.frozenH, origin: oy, clip: [this.scrollY + g.frozenH - 50, this.scrollY + g.frozenH + mainH + 50] },
+      bottom: { at: g.headH + g.bodyH - g.tailH, size: g.tailH, span: { from: g.rowTail, to: this.rowCount - 1 }, axis: this.rowAxis, shift: 0, origin: tailY, clip: [tailY - 50, tailY + g.tailH + 50] },
+      foot: { at: Math.min(h - g.footH, g.headH + this.rowAxis.total), size: g.footH, span: one, axis: this.footAxis, shift: 0, origin: 0, clip: [0, 0] },
     }
-    const pinX = { left: -50, right: g.frozenW + 50 }
-    const pinY = { top: -50, bottom: g.frozenH + 50 }
-    this.drawMarks(this.marks.main, seen, ox, oy)
-    this.drawMarks(this.marks.top, { ...seen, ...pinY }, ox, 0)
-    this.drawMarks(this.marks.left, { ...seen, ...pinX }, 0, oy)
-    this.drawMarks(this.marks.corner, { ...pinX, ...pinY }, 0, 0)
+    const colBands: Record<ColBand, Band> = {
+      side: { at: 0, size: g.sideW, span: one, axis: this.sideAxis, shift: 0, origin: 0, clip: [0, 0] },
+      left: { at: g.sideW, size: g.frozenW, span: { from: 0, to: g.fixedCols - 1 }, axis: this.colAxis, shift: 0, origin: 0, clip: [-50, g.frozenW + 50] },
+      main: { at: x0, size: mainW, span: cols, axis: this.colAxis, shift: ox - this.scrollX - g.frozenW, origin: ox, clip: [this.scrollX + g.frozenW - 50, this.scrollX + g.frozenW + mainW + 50] },
+      right: { at: g.sideW + g.bodyW - g.tailW, size: g.tailW, span: { from: g.colTail, to: this.colCount - 1 }, axis: this.colAxis, shift: 0, origin: tailX, clip: [tailX - 50, tailX + g.tailW + 50] },
+    }
+    const side = [{ top: 0, bottom: levels.to, left: 0, right: 0 }]
+    for (const { pane, row, col, marks } of this.panes) {
+      const r = rowBands[row]
+      const c = colBands[col]
+      pane.place(r, c)
+      if (marks) {
+        pane.draw(r, c, cells, this.merges)
+        this.drawMarks(marks, r, c)
+      } else {
+        const repaint = row === 'foot' ? cells || heads || !this.summaries : heads
+        pane.draw(r, c, repaint, row === 'head' ? (col === 'side' ? side : this.headSpans) : NO_MERGES)
+      }
+    }
     this.placeInput(g)
     if (rows.from !== this.seenRows.first || rows.to !== this.seenRows.last) {
       this.seenRows = { first: rows.from, last: rows.to }
@@ -1324,8 +2070,10 @@ export class Grid {
     return { ...this.seenRows }
   }
 
-  private drawMarks(host: HTMLElement, clip: Range, ox: number, oy: number): void {
+  private drawMarks(host: HTMLElement, r: Band, c: Band): void {
     const boxes: HTMLElement[] = []
+    const [ox, oy] = [c.origin, r.origin]
+    const clip: Range = r.size && c.size ? { top: r.clip[0], bottom: r.clip[1], left: c.clip[0], right: c.clip[1] } : { top: 0, bottom: 0, left: 0, right: 0 }
     const box = (r: Range, className: string) => {
       const left = Math.max(this.colAxis.offset(r.left) - 1, clip.left)
       const top = Math.max(this.rowAxis.offset(r.top) - 1, clip.top)
@@ -1346,7 +2094,7 @@ export class Grid {
       const r = this.rangeOf(last)
       const x = this.colAxis.offset(r.right + 1)
       const y = this.rowAxis.offset(r.bottom + 1)
-      if (this.selections.length === 1 && !this.editing && !this.opts.readOnly && x <= clip.right && x >= clip.left && y <= clip.bottom && y >= clip.top) {
+      if (this.selections.length === 1 && !this.editing && !this.opts.readOnly && this.opts.fillHandle && x <= clip.right && x >= clip.left && y <= clip.bottom && y >= clip.top) {
         const el = document.createElement('div')
         el.className = 'msm-handle'
         // 端の行・列でも切れないように内側へ寄せる
@@ -1366,6 +2114,7 @@ export class Grid {
   }
 
   private parseText(text: string, column: Column): unknown {
+    if (this.opts.formulas && isFormula(text.trim())) return text.trim()
     return column.parser ? column.parser(text) : cellTypes[column.type ?? 'text'].parse(text, column)
   }
 
@@ -1381,7 +2130,7 @@ export class Grid {
   }
 
   private isReadOnly(row: number, col: number, meta?: CellMeta): boolean {
-    if (this.opts.readOnly || this.cols[col].readOnly) return true
+    if (this.opts.readOnly || this.cols[col].readOnly || this.cols[col].compute) return true
     if (this.model.format(this.model.row(row), this.cols[col].key)?.readOnly) return true
     return !!(meta ?? this.opts.cells?.(this.context(row, col)))?.readOnly
   }
@@ -1390,7 +2139,7 @@ export class Grid {
     const ctx = this.context(row, col)
     const { column } = ctx
     const type = column.type ?? 'text'
-    const value = readCell(ctx.rowData, this.cols[col].key)
+    const value = this.read(ctx.rowData, this.cols[col].key)
     const meta = this.opts.cells?.(ctx) ?? {}
     const error = this.errorOf(value, ctx)
     const own = this.model.format(ctx.rowData, this.cols[col].key)
@@ -1427,22 +2176,49 @@ export class Grid {
       el.replaceChildren(a)
     } else if (type === 'checkbox' && !(error && !isEmpty(value))) {
       el.textContent = ''
-      const box = document.createElement('span')
-      box.className = this.isChecked(value, column) ? 'msm-check msm-on' : 'msm-check'
-      el.append(box)
+      el.append(checkMark(this.isChecked(value, column)))
     } else {
       el.textContent = this.displayText(value, column)
     }
+    if (this.opts.tree && col === this.treeCol) this.paintTree(el, row)
+  }
+
+  private paintTree(el: HTMLElement, row: number): void {
+    const s = this.model.source(row)
+    const level = this.treeInfo?.level[s] ?? 0
+    el.style.paddingLeft = `${26 + level * 18}px`
+    if (!this.treeInfo?.branch[s]) return
+    const open = !this.collapsed.has(this.treeId(s))
+    const b = document.createElement('span')
+    b.className = `msm-toggle${open ? ' msm-open' : ''}`
+    b.title = open ? this.t.collapse : this.t.expand
+    b.style.left = `${6 + level * 18}px`
+    el.prepend(b)
   }
 
   private isChecked(value: unknown, column: Column): boolean {
     return value === (column.checkedValue ?? true)
   }
 
+  private paintOrigin(el: HTMLElement): void {
+    el.className = 'msm-head msm-rownum'
+    if (!this.opts.rowCheck) return el.replaceChildren()
+    this.allChecked ??= this.checkState()
+    const box = checkMark(this.allChecked === 'all')
+    box.classList.toggle('msm-part', this.allChecked === 'some')
+    box.title = this.t.checkAll
+    el.replaceChildren(box)
+  }
+
+  private paintFootSide(el: HTMLElement): void {
+    el.className = 'msm-head msm-rownum'
+    el.textContent = this.t.summary
+  }
+
   private paintFoot(el: HTMLElement, col: number): void {
     this.summaries ??= this.cols.map((c) => {
       if (!c.summary) return ''
-      const result = summarize(c.summary, Array.from({ length: this.rowCount }, (_, r) => readCell(this.model.row(r), c.key)))
+      const result = summarize(c.summary, this.sourceRows().map((r) => this.read(r, c.key)))
       return typeof result === 'number' && c.summary !== 'count' ? this.displayText(result, c) : valueToText(result)
     })
     const c = this.cols[col]
@@ -1455,6 +2231,14 @@ export class Grid {
     if (level < this.groups[col].length) {
       el.className = 'msm-head msm-group'
       el.textContent = this.groups[col][level]
+      const span = this.headSpans.find((r) => r.top === level && r.left === col)
+      if (this.opts.foldGroups && span && span.right > span.left) {
+        const closed = this.folds.has(this.groups[col].slice(0, level + 1).join('\n'))
+        const b = document.createElement('span')
+        b.className = `msm-fold${closed ? '' : ' msm-open'}`
+        b.title = closed ? this.t.expand : this.t.collapse
+        el.prepend(b)
+      }
       return
     }
     const hit = this.selections.some((s) => col >= this.rangeOf(s).left && col <= this.rangeOf(s).right)
@@ -1464,6 +2248,11 @@ export class Grid {
     const title = document.createElement('span')
     title.textContent = this.titleOf(col)
     el.replaceChildren(title)
+    if (this.opts.formulas && !c.lettered) {
+      const letter = document.createElement('small')
+      letter.textContent = columnName(col)
+      el.prepend(letter)
+    }
     const rank = this.sorts.findIndex((s) => s.key === c.key)
     if (rank >= 0) {
       el.append(icon(this.sorts[rank].order === 'asc' ? 'up' : 'down', 'msm-sorted'))
@@ -1484,7 +2273,13 @@ export class Grid {
     const hit = this.selections.some((s) => row >= this.rangeOf(s).top && row <= this.rangeOf(s).bottom)
     const full = this.selections.some((s) => s.kind === 'rows' && row >= this.rangeOf(s).top && row <= this.rangeOf(s).bottom)
     el.className = `msm-head msm-rownum${hit ? ' msm-hit' : ''}${full ? ' msm-full' : ''}`
-    el.textContent = String(this.model.source(row) + 1)
+    if (row + 1 < this.rowCount && !this.rowAxis.size(row + 1)) el.classList.add('msm-rowgap')
+    const { rowHeaders } = this.opts
+    const sourceRow = this.model.source(row)
+    const rowData = this.model.row(row)
+    const label = typeof rowHeaders === 'function' ? rowHeaders({ row, sourceRow, rowData }) : rowHeaders ? String(sourceRow + 1) : ''
+    if (!this.opts.rowCheck) el.textContent = label
+    else el.replaceChildren(checkMark(this.model.checked.has(rowData)), label)
   }
 
   // ---------------------------------------------------------------- 選択
@@ -1553,6 +2348,9 @@ export class Grid {
 
   private setSelections(next: Selection[]): void {
     const before = this.selections
+    const { selectionMode } = this.opts
+    if (selectionMode !== 'multiple') next = next.slice(-1)
+    if (selectionMode === 'single') next = next.map((s) => ({ kind: 'cells', anchor: s.head, active: s.head, head: s.head }))
     this.selections = next.map((s) => ({ ...s, active: this.origin(s.active) }))
     this.syncInput()
     this.schedule(false, true)
@@ -1565,6 +2363,7 @@ export class Grid {
     if (!this.rowCount || !this.colCount) return
     const p = this.bound({ row, col })
     p.col = this.visibleCol(p.col, 1)
+    p.row = this.visibleRow(p.row, 1)
     this.setSelections([{ anchor: p, active: p, head: p, kind: 'cells' }])
     this.scrollTo(p.row, p.col)
   }
@@ -1607,10 +2406,11 @@ export class Grid {
       const a = this.areaOf(s.active)
       const from = { row: dr > 0 ? a.bottom : a.top, col: dc > 0 ? a.right : a.left }
       const to = this.bound(far ? this.jump(from, dr, dc) : { row: from.row + dr, col: from.col + dc })
-      return this.go({ row: to.row, col: this.visibleCol(to.col, dc || 1) }, false)
+      return this.go({ row: this.visibleRow(to.row, dr || 1), col: this.visibleCol(to.col, dc || 1) }, false)
     }
     let to = this.bound(far ? this.jump(s.head, dr, dc) : { row: s.head.row + dr, col: s.head.col + dc })
     if (dc) to.col = this.visibleCol(to.col, dc)
+    if (dr) to.row = this.visibleRow(to.row, dr)
     // 結合の中を動くだけで範囲が変わらないうちは、続けて進める
     const now = this.rangeOf(s)
     while (this.merges.length && sameRange(this.rangeOf({ ...s, head: to }), now)) {
@@ -1638,6 +2438,7 @@ export class Grid {
       const a = this.areaOf(s.active)
       const to = { row: dr > 0 ? a.bottom + 1 : row + dr, col: dc > 0 ? a.right + 1 : col + dc }
       while (dc && to.col >= 0 && to.col < this.colCount && !this.colAxis.size(to.col)) to.col += dc
+      if (dr) to.row = this.visibleRow(clamp(to.row, 0, this.rowCount - 1), dr)
       if (to.col >= this.colCount && row + 1 < this.rowCount) return this.selectOne(row + 1, 0)
       if (to.col < 0 && row > 0) return this.selectOne(row - 1, this.colCount - 1)
       return this.selectOne(to.row, to.col)
@@ -1648,7 +2449,7 @@ export class Grid {
     let next: Pos
     const unseen = (p: Pos) => {
       const a = this.areaOf(p)
-      return this.isHidden(p.row, p.col) || this.colAxis.offset(a.right + 1) === this.colAxis.offset(a.left)
+      return this.isHidden(p.row, p.col) || this.colAxis.offset(a.right + 1) === this.colAxis.offset(a.left) || this.rowAxis.offset(a.bottom + 1) === this.rowAxis.offset(a.top)
     }
     let left = h * w
     do {
@@ -1670,8 +2471,9 @@ export class Grid {
       if (source !== 'api' && this.isReadOnly(row, col)) continue
       // 結合に隠れるセルへ値を入れると、見えないデータが残ってしまう
       if (source !== 'api' && source !== 'merge' && this.isHidden(row, col)) continue
-      const { key } = this.cols[col]
-      const oldValue = this.getValue(row, key)
+      const { key, compute } = this.cols[col]
+      if (compute) continue
+      const oldValue = this.getRawValue(row, key)
       if (sameValue(oldValue, value)) continue
       changes.push({ row, sourceRow: this.model.source(row), key, oldValue, newValue: value, col })
     }
@@ -1680,6 +2482,7 @@ export class Grid {
     const rejected: InvalidCell[] = []
     if (!this.opts.allowInvalid && source !== 'api' && source !== 'merge') {
       changes = changes.filter((c) => {
+        if (this.opts.formulas && isFormula(c.newValue)) return true
         const message = this.errorOf(c.newValue, this.context(c.row, c.col))
         if (message) rejected.push({ row: c.row, sourceRow: c.sourceRow, key: c.key, value: c.newValue, message })
         return !message
@@ -1701,15 +2504,28 @@ export class Grid {
       ops.push(op)
       if (op.type === 'merge') merges = op.to
       if (op.type !== 'insert' && op.type !== 'remove') continue
+      if (this.opts.formulas) {
+        const at = op.items.map((i) => i.source).sort((a, b) => a - b)
+        const gone = new Set(at)
+        ops.push(...this.refit((r) => {
+          if (op.type === 'insert') return at.reduce((n, p) => (p <= n ? n + 1 : n), r)
+          return gone.has(r) ? -1 : r - at.filter((p) => p < r).length
+        }, (c) => c))
+      }
       const to = shiftMerges(merges, op.type, op.items)
       if (to.length === merges.length && to.every((m, i) => sameRange(m, merges[i]))) continue
       if (op.type === 'remove' && !this.model.view) ops.push(...this.keepMergedValues(merges, op.items))
       ops.push({ type: 'merge', from: merges, to })
       merges = to
     }
-    if (this.group) this.group.ops.push(...ops)
+    if (this.group) for (const op of ops) this.group.ops.push(op)
     else this.record({ ops, selection: this.selections })
     this.perform(ops, source)
+    const spare = this.spareOp()
+    if (!spare) return
+    // 元に戻すときに一緒に消えるよう、いまの操作に含める
+    ;(this.group ?? this.undoStack[this.undoStack.length - 1]).ops.push(spare)
+    this.perform([spare], 'auto')
   }
 
   private record(command: Command): void {
@@ -1753,6 +2569,8 @@ export class Grid {
       if (op.type === 'set') {
         sets.push({ row: op.source, sourceRow: op.source, key: op.key, oldValue: op.from, newValue: op.to })
         this.model.apply(op)
+        if (this.opts.autoRowHeight) structural = true
+        if (this.opts.tree && (op.key === this.opts.tree.id || op.key === this.opts.tree.parent)) stale = true
         continue
       }
       flush()
@@ -1766,6 +2584,11 @@ export class Grid {
         events.push(() => this.emit('mergesChange', op.to.map((m) => ({ ...m })), source))
         continue
       }
+      if (op.type === 'move') {
+        const { from, count, to } = op
+        events.push(() => this.emit('rowsMove', { from, count, to, source }))
+        continue
+      }
       if (op.type === 'field') {
         if (this.remapKeys(op.action, op.key)) stale = true
         events.push(() => this.emit('fieldsChange', { type: op.action, key: op.key, source }))
@@ -1773,6 +2596,7 @@ export class Grid {
       }
       if (op.type === 'columns') {
         this.cols = op.to as FullColumn[]
+        this.indexComputed()
         this.opts.fixedCols = op.toFixed
         events.push(() => this.emit('columnsChange', this.getColumnState()))
         continue
@@ -1782,7 +2606,12 @@ export class Grid {
     flush()
     if (formatted.length) events.push(() => this.emit('formatChange', formatted, source))
     this.summaries = null
-    if (stale) this.refreshView()
+    this.allChecked = null
+    this.staleFormulas()
+    if (structural) this.wholeStale = true
+    // ページの行数がずれないように切り直す。並べ替えや絞り込みの間は、足した行がすぐ別のページへ移らないよう、次に開くまで待つ
+    if (this.opts.tree && ops.some((op) => op.type === 'insert' || op.type === 'remove' || op.type === 'move')) stale = true
+    if (stale || (structural && this.opts.pagination && !this.opts.remoteData && !this.sorts.length && !this.filters.size)) this.refreshView()
     else if (structural) this.layout()
     else this.schedule(true)
     this.syncInput()
@@ -1795,7 +2624,7 @@ export class Grid {
       const rowData = this.model.rows[op.source]
       if (col < 0 || !rowData) return []
       const row = op.source
-      const message = this.errorOf(op.to, { row, sourceRow: row, col, column: this.cols[col], rowData })
+      const message = this.errorOf(this.read(rowData, op.key), { row, sourceRow: row, col, column: this.cols[col], rowData })
       return message ? [{ row, sourceRow: row, key: op.key, value: op.to, message }] : []
     })
     if (!invalid.length) return
@@ -1822,18 +2651,18 @@ export class Grid {
     const { view } = this.model
     const at = clamp(row, 0, this.rowCount)
     // 並べ替え・絞り込み中は、画面で直前にある行のすぐ後ろへ入れる
-    const source = !view ? at : at < this.rowCount ? view[at] : this.model.rows.length
+    const source = !view ? at : at < this.rowCount ? view[at] : this.opts.pagination && at ? view[at - 1] + 1 : this.model.rows.length
     return { type: 'insert', items: rows.map((r, i) => ({ source: source + i, visual: at + i, row: r })) }
   }
 
   private removeVisual(rows: number[], source: ChangeSource): void {
     this.commitEdit()
-    const items: RowItem[] = rows
-      .filter((r) => r >= 0 && r < this.rowCount)
-      .map((visual) => {
-        const s = this.model.source(visual)
-        return { source: s, visual, row: this.model.rows[s], height: this.model.heights.get(s) }
-      })
+    let targets = rows.filter((r) => r >= 0 && r < this.rowCount).map((visual) => ({ visual, s: this.model.source(visual) }))
+    if (this.opts.tree) {
+      const visual = new Map(targets.map((x) => [x.s, x.visual]))
+      targets = this.withDescendants(targets.map((x) => x.s)).map((s) => ({ s, visual: visual.get(s) ?? this.toVisualRow(s) }))
+    }
+    const items: RowItem[] = targets.map(({ visual, s }) => ({ source: s, visual, row: this.model.rows[s], height: this.model.heights.get(s) }))
     if (!items.length || this.opts.beforeRowsRemove?.(items.map((i) => i.source), source) === false) return
     this.run([{ type: 'remove', items }], source)
   }
@@ -1848,7 +2677,14 @@ export class Grid {
     const rows = this.selectedRows()
     const at = !rows.length ? 0 : after ? rows[rows.length - 1] + 1 : rows[0]
     const n = Math.max(1, rows.length)
-    this.insertRows(at, Array.from({ length: n }, () => this.newRow()))
+    const { tree } = this.opts
+    const near = tree && rows.length ? this.model.row(after ? rows[rows.length - 1] : rows[0]) : null
+    this.insertRows(at, Array.from({ length: n }, () => {
+      const row = this.newRow()
+      if (tree && near) writeCell(row, tree.parent, readCell(near, tree.parent) ?? null)
+      return row
+    }))
+    if (tree) return
     this.setSelections([this.rowsSelection(at, at + n - 1)])
   }
 
@@ -1887,7 +2723,7 @@ export class Grid {
     const { key } = this.cols[col]
     const g = this.geometry()
     const v = this.view.getBoundingClientRect()
-    const x = v.left + g.sideW + this.colAxis.offset(col) - (col < g.fixedCols ? 0 : this.scrollX)
+    const x = v.left + this.screenX(col, g)
     const popup = this.openPopup()
     fillPrompt(popup, this.t.rename, this.titleOf(col), (title) => this.renameColumn(key, title))
     popup.show(Math.max(v.left, x), v.top + g.headH + 2)
@@ -1943,10 +2779,9 @@ export class Grid {
       s.cssText = 'left:0;top:0;width:1px;height:1px'
       return
     }
-    const fixedCol = a.col < g.fixedCols
-    const fixedRow = a.row < g.fixedRows
-    let x = g.sideW + this.colAxis.offset(a.col) - (fixedCol ? 0 : this.scrollX)
-    let y = g.headH + this.rowAxis.offset(a.row) - (fixedRow ? 0 : this.scrollY)
+    const pins = Number(a.col < g.fixedCols || a.col >= g.colTail) + Number(a.row < g.fixedRows || a.row >= g.rowTail)
+    let x = this.screenX(a.col, g)
+    let y = this.screenY(a.row, g)
     const area = this.areaOf(a)
     const w = this.colAxis.offset(area.right + 1) - this.colAxis.offset(area.left)
     const h = this.rowAxis.offset(area.bottom + 1) - this.rowAxis.offset(area.top)
@@ -1960,7 +2795,7 @@ export class Grid {
       ? `min-width:${w + 1}px;max-width:${maxW}px;min-height:${h + 1}px;max-height:${maxH}px`
       : `width:${w}px;height:${h}px`
     // 固定領域の下に潜り込むよう、重なり順を場所で変える
-    s.cssText = `left:${x - 1}px;top:${y - 1}px;${box};z-index:${fixedCol && fixedRow ? 5 : fixedCol || fixedRow ? 4 : 2}`
+    s.cssText = `left:${x - 1}px;top:${y - 1}px;${box};z-index:${[2, 4, 5][pins]}`
     const drop = this.picker?.popup ?? this.calendar
     if (drop && this.editing) {
       const v = this.view.getBoundingClientRect()
@@ -1971,7 +2806,7 @@ export class Grid {
   /** mode 'type' は文字を打ち始めた編集で、矢印キーで確定して隣へ動ける */
   private beginEdit(mode: 'type' | 'edit'): void {
     const a = this.active
-    if (!a || this.editing) return
+    if (!a || this.editing || this.opts.loading) return
     const column = this.cols[a.col]
     const custom = column.editor ?? (column.type === 'multiselect' ? this.multiselectEditor : undefined)
     if (custom ? this.isReadOnly(a.row, a.col) : !this.isTypable(a)) return
@@ -1981,7 +2816,8 @@ export class Grid {
     }
     this.scrollTo(a.row, a.col)
     if (custom) return this.openEditor(a, custom)
-    const value = this.getValue(a.row, column.key)
+    const raw = this.getRawValue(a.row, column.key)
+    const value = this.opts.formulas && isFormula(raw) ? raw : this.getValue(a.row, column.key)
     const initial = column.type === 'select' ? this.displayText(value, column) : valueToText(value)
     if (column.maxLength === undefined) this.input.removeAttribute('maxlength')
     else this.input.maxLength = column.maxLength
@@ -2168,6 +3004,8 @@ export class Grid {
 
   // ---------------------------------------------------------------- コピー、貼り付け、フィル
 
+  private withTitles = false
+
   private copy(e: ClipboardEvent, cut: boolean): void {
     const s = this.selections[this.selections.length - 1]
     if (this.editing || !s || !e.clipboardData) return
@@ -2179,26 +3017,35 @@ export class Grid {
       for (let col = r.left; col <= r.right; col++) line.push(this.copyText(row, col))
       rows.push(line)
     }
+    if (this.withTitles) rows.unshift(this.cols.slice(r.left, r.right + 1).map((_, i) => this.titleOf(r.left + i)))
     const custom = this.opts.beforeCopy?.(rows, r)
     if (custom === false) return
     if (custom) rows = custom
     e.clipboardData.setData('text/plain', toDelimited(rows))
-    const joined = custom ? [] : this.merges.filter((m) => intersects(m, r))
+    const joined = custom || this.withTitles ? [] : this.merges.filter((m) => intersects(m, r))
     if (joined.length) {
       const local = joined.map((m) => ({ top: Math.max(0, m.top - r.top), left: Math.max(0, m.left - r.left), bottom: Math.min(r.bottom, m.bottom) - r.top, right: Math.min(r.right, m.right) - r.left }))
       e.clipboardData.setData('text/html', toHtmlTable(rows, local))
     }
+    // 貼り付け先に合わせて参照をずらせるよう、数式は別に覚えておく
+    const formulas = this.opts.formulas ? rows.map((_, i) => this.cols.slice(r.left, r.right + 1).map((c) => {
+      const raw = this.getRawValue(r.top + i, c.key)
+      return isFormula(raw) ? raw : null
+    })) : null
     if (cut) {
       this.selections = [s]
       this.clearSelection('cut')
     }
     this.copied = r
-    this.copiedFormats = this.model.hasFormats && !custom ? { text: toDelimited(rows), cells: this.formatsIn(r) } : null
+    this.copiedFormats = this.model.hasFormats && !custom && !this.withTitles ? { text: toDelimited(rows), cells: this.formatsIn(r) } : null
+    this.copiedFormulas = formulas?.some((l) => l.some(Boolean)) && !custom && !this.withTitles ? { text: toDelimited(rows), row: this.model.source(r.top), col: r.left, cells: formulas, cut } : null
     this.schedule()
     this.emit('copy', rows, r, cut)
   }
 
   private copiedFormats: { text: string; cells: (CellFormat | undefined)[][] } | null = null
+
+  private copiedFormulas: { text: string; row: number; col: number; cells: (string | null)[][]; cut: boolean } | null = null
 
   private formatsIn(r: Range): (CellFormat | undefined)[][] {
     return Array.from({ length: r.bottom - r.top + 1 }, (_, i) =>
@@ -2237,7 +3084,9 @@ export class Grid {
     const tile = across % w === 0 && down % h === 0
     const height = tile ? down : h
     const width = Math.min(tile ? across : w, this.colCount - r.left)
-    const missing = r.top + height - this.rowCount
+    // 途中のページで行を足すと次のページの行の間に割り込むので、はみ出す分は貼らない
+    const { page, pageCount } = this.getPage()
+    const missing = page < pageCount ? 0 : Math.min(r.top + height - this.rowCount, this.opts.maxRows - this.model.rows.length)
     const before: Op[] = missing > 0 && this.opts.allowInsertRow && !this.opts.readOnly
       ? [this.insertOp(this.rowCount, Array.from({ length: missing }, () => this.newRow()))]
       : []
@@ -2258,13 +3107,19 @@ export class Grid {
       }
     }
     const cells: CellInput[] = []
+    const known = this.copiedFormulas && !custom && this.copiedFormulas.text === text.replace(/\r?\n/g, '\r\n') ? this.copiedFormulas : null
+    const top = r.top < this.rowCount ? this.model.source(r.top) : r.top
     for (let i = 0; i < height; i++) {
       const line = data[i % h]
       for (let j = 0; j < width; j++) {
         const cell = line[j % w]
         if (cell === undefined) continue
         const column = this.cols[r.left + j]
-        cells.push({ row: r.top + i, col: r.left + j, value: this.parseText(cell, column) })
+        const formula = known?.cells[i % h]?.[j % w]
+        const value = !formula ? this.parseText(cell, column)
+          : known!.cut ? formula
+          : shiftFormula(formula, top + i - (i % h) - known!.row, r.left + j - (j % w) - known!.col)
+        cells.push({ row: r.top + i, col: r.left + j, value })
       }
     }
     // 同じグリッドからのコピーなら、書式も一緒に貼る（コメントは除く）
@@ -2309,12 +3164,19 @@ export class Grid {
     for (let line = lines[0]; line <= lines[1]; line++) {
       const at = (i: number) => (vertical ? { row: i, col: line } : { row: line, col: i })
       const source: unknown[] = []
-      for (let i = start; i <= end; i++) source.push(this.getValue(at(i).row, this.cols[at(i).col].key))
+      for (let i = start; i <= end; i++) source.push(this.getRawValue(at(i).row, this.cols[at(i).col].key))
       const type = vertical ? this.cols[line].type : undefined
-      const next = createFiller(source, !joined.length && type !== 'select' && type !== 'checkbox')
+      const hasFormula = this.opts.formulas && source.some(isFormula)
+      const next = createFiller(source, !joined.length && type !== 'select' && type !== 'checkbox' && !hasFormula)
       for (let i = first; i <= last; i++) {
-        if (i < start) cells.push({ ...at(i), value: next(i - start) })
-        else if (i > end) cells.push({ ...at(i), value: next(i - end) })
+        if (i >= start && i <= end) continue
+        let value = next(i < start ? i - start : i - end)
+        if (hasFormula && isFormula(value)) {
+          const n = source.length
+          const by = i - start - ((((i - start) % n) + n) % n)
+          value = shiftFormula(value, vertical ? by : 0, vertical ? 0 : by)
+        }
+        cells.push({ ...at(i), value })
       }
     }
     this.change(cells, 'fill', before)
@@ -2331,7 +3193,8 @@ export class Grid {
     for (let row = r.top; row <= r.bottom; row++) {
       for (let col = r.left; col <= r.right; col++) {
         if (down ? row === r.top : col === r.left) continue
-        cells.push({ row, col, value: this.getValue(down ? r.top : row, this.cols[down ? col : r.left].key) })
+        const value = this.getRawValue(down ? r.top : row, this.cols[down ? col : r.left].key)
+        cells.push({ row, col, value: this.opts.formulas && isFormula(value) ? shiftFormula(value, down ? row - r.top : 0, down ? 0 : col - r.left) : value })
       }
     }
     this.change(cells, 'fill')
@@ -2374,7 +3237,7 @@ export class Grid {
       const hover = this.locate(e)
       this.showTip(hover.inside && !hover.inHead && !hover.inSide && !hover.inFoot && !this.popup ? hover : null)
       const edge = this.edgeAt(e)
-      this.view.style.cursor = edge ? (edge.axis === 'col' ? 'col-resize' : 'row-resize') : ''
+      this.view.style.cursor = edge ? (edge.axis === 'col' ? 'col-resize' : 'row-resize') : (e.target as HTMLElement).classList.contains('msm-handle') ? '' : this.onBorder(e) ? 'move' : ''
     })
     on(this.view, 'click', (e) => this.reportClick(e))
     on(this.view, 'pointerleave', () => this.showTip(null))
@@ -2384,14 +3247,17 @@ export class Grid {
       if (e.target === this.input) this.onKey(e)
     })
     on(this.root, 'copy', (e) => e.target === this.input && this.copy(e, false))
-    on(this.root, 'cut', (e) => e.target === this.input && this.copy(e, true))
-    on(this.root, 'paste', (e) => e.target === this.input && this.paste(e))
+    on(this.root, 'cut', (e) => e.target === this.input && !this.opts.loading && this.copy(e, true))
+    on(this.root, 'paste', (e) => e.target === this.input && !this.opts.loading && this.paste(e))
     on(this.input, 'compositionstart', () => this.beginEdit('type'))
     on(this.input, 'input', () => {
       if (!this.editing) this.beginEdit('type')
       else if (this.picker) this.updatePicker(this.cols[this.editing.col], true)
       else this.updateCalendar()
     })
+    document.addEventListener('pointerdown', (e) => {
+      if (this.opts.outsideClickDeselects && !this.root.contains(e.target as Node)) this.deselect()
+    }, { signal: this.abort.signal })
     on(this.input, 'focus', () => {
       this.root.classList.add('msm-focus')
       if (!this.active) this.selectOne(0, 0)
@@ -2405,7 +3271,7 @@ export class Grid {
   }
 
   private reportClick(e: MouseEvent): void {
-    if (e.target === this.input || (e.target as HTMLElement).closest('.msm-menu, .msm-handle')) return
+    if (e.target === this.input || (e.target as HTMLElement).closest('.msm-menu, .msm-handle, .msm-toggle, .msm-fold')) return
     const p = this.locate(e)
     if (p.inSide || p.inFoot || !this.colCount || p.cx >= this.colAxis.total) return
     if (p.inHead) {
@@ -2419,6 +3285,7 @@ export class Grid {
   }
 
   private onKey(e: KeyboardEvent): void {
+    if (this.opts.loading && e.key !== 'Tab') return e.preventDefault()
     // 変換中のキーは日本語入力のもの。確定の Enter でセルを確定させない（229 は Safari 向け）
     if (e.isComposing || e.keyCode === 229) return
     if (this.opts.beforeKeyDown?.(e) === false) {
@@ -2508,12 +3375,17 @@ export class Grid {
         } else if (e.altKey && ['select', 'multiselect', 'date'].includes(this.cols[a.col].type ?? '')) this.beginEdit('edit')
         else this.move(1, 0, e.shiftKey, ctrl)
         return true
-      case 'ArrowLeft': this.move(0, -1, e.shiftKey, ctrl); return true
-      case 'ArrowRight': this.move(0, 1, e.shiftKey, ctrl); return true
+      case 'ArrowLeft':
+      case 'ArrowRight':
+        if (e.altKey && !ctrl) {
+          if (!this.opts.tree) return false
+          this.toggleRow(a.row, e.key === 'ArrowRight')
+        } else this.move(0, e.key === 'ArrowLeft' ? -1 : 1, e.shiftKey, ctrl)
+        return true
       case 'PageUp': this.go(this.bound({ row: from.row - page, col: from.col }), e.shiftKey); return true
       case 'PageDown': this.go(this.bound({ row: from.row + page, col: from.col }), e.shiftKey); return true
-      case 'Home': this.go({ row: ctrl ? 0 : from.row, col: this.visibleCol(0, 1) }, e.shiftKey); return true
-      case 'End': this.go({ row: ctrl ? this.rowCount - 1 : from.row, col: this.visibleCol(this.colCount - 1, -1) }, e.shiftKey); return true
+      case 'Home': this.go({ row: ctrl ? this.visibleRow(0, 1) : from.row, col: this.visibleCol(0, 1) }, e.shiftKey); return true
+      case 'End': this.go({ row: ctrl ? this.visibleRow(this.rowCount - 1, -1) : from.row, col: this.visibleCol(this.colCount - 1, -1) }, e.shiftKey); return true
       case 'Tab': {
         // 端のセルではブラウザに任せ、キーボードだけでグリッドの外へ出られるようにする
         const area = this.areaOf(a)
@@ -2542,6 +3414,7 @@ export class Grid {
         if (e.ctrlKey && e.shiftKey) this.selectAll()
         else if (e.ctrlKey) this.setSelections([this.colsSelection(r.left, r.right)])
         else if (e.shiftKey) this.setSelections([this.rowsSelection(r.top, r.bottom)])
+        else if (this.opts.rowCheck && this.selections.some((s) => s.kind === 'rows')) this.checkRows(this.selectedRows())
         else if (this.cols[a.col].type === 'checkbox') this.toggle(a.row, a.col)
         else return false
         return true
@@ -2593,8 +3466,8 @@ export class Grid {
     const g = this.geometry()
     const x = e.clientX - v.left - g.sideW
     const y = e.clientY - v.top - g.headH
-    const cx = x < g.frozenW ? Math.max(0, x) : x + this.scrollX
-    const cy = y < g.frozenH ? Math.max(0, y) : y + this.scrollY
+    const cx = x < g.frozenW ? Math.max(0, x) : x >= g.bodyW - g.tailW ? x - g.bodyW + this.colAxis.total : x + this.scrollX
+    const cy = y < g.frozenH ? Math.max(0, y) : y >= g.bodyH - g.tailH ? y - g.bodyH + this.rowAxis.total : y + this.scrollY
     return {
       x, y, cx, cy,
       row: this.rowAxis.indexAt(cy),
@@ -2617,7 +3490,7 @@ export class Grid {
     if (!axis.count) return null
     const name = p.inHead ? 'col' : 'row'
     if (Math.abs(axis.offset(i + 1) - at) <= RESIZE_ZONE) return { axis: name, index: i }
-    if (i > 0 && at - axis.offset(i) <= RESIZE_ZONE) return { axis: name, index: p.inHead ? this.visibleCol(i - 1, -1) : i - 1 }
+    if (i > 0 && at - axis.offset(i) <= RESIZE_ZONE) return { axis: name, index: p.inHead ? this.visibleCol(i - 1, -1) : this.visibleRow(i - 1, -1) }
     return null
   }
 
@@ -2631,6 +3504,10 @@ export class Grid {
       const edge = this.edgeAt(e)
       if (edge) return this.dragResize(e, edge.axis, edge.index)
       if (target.classList.contains('msm-handle')) return this.dragFill()
+      if (p.inSide && target.closest('.msm-check')) return this.pressCheck(e, p)
+      if (target.closest('.msm-toggle')) return this.toggleRow(p.row)
+      if (target.closest('.msm-fold')) return this.toggleGroup(this.groups[p.col].slice(0, p.level + 1))
+      if (!e.shiftKey && !(isMac ? e.metaKey : e.ctrlKey && e.altKey) && this.onBorder(e)) return this.dragCells(p)
     }
     if (!this.rowCount || !this.colCount || p.inFoot) return
     if (e.button === 2) {
@@ -2647,7 +3524,11 @@ export class Grid {
 
     if (p.inHead && e.button === 0 && !e.shiftKey && !e.ctrlKey && !e.metaKey && this.opts.allowColumnLayout) {
       const s = this.selections.find((x) => x.kind === 'cols' && covers(this.rangeOf(x), 0, p.col))
-      if (s) return this.dragColumns(this.rangeOf(s), p.col)
+      if (s) return this.dragOrder('col', this.rangeOf(s), p.col)
+    }
+    if (p.inSide && e.button === 0 && !e.shiftKey && !e.ctrlKey && !e.metaKey && this.opts.allowRowLayout && !this.opts.readOnly && !this.model.view) {
+      const s = this.selections.find((x) => x.kind === 'rows' && covers(this.rangeOf(x), p.row, 0))
+      if (s) return this.dragOrder('row', this.rangeOf(s), p.row)
     }
     const group = p.inHead && p.level < this.groups[p.col].length
       ? this.headSpans.find((r) => covers(r, p.level, p.col))
@@ -2686,9 +3567,13 @@ export class Grid {
     const p = hit.inHead || hit.inSide || !hit.inside ? hit : { ...hit, ...this.origin(hit) }
     const menu = (e.target as HTMLElement).closest<HTMLElement>('.msm-menu')
     if (menu) return this.openColumnMenu(p.col, menu.getBoundingClientRect())
+    const pressed = e.target as HTMLElement
+    if (pressed.closest('.msm-toggle')) return this.toggleRow(p.row)
+    if (pressed.closest('.msm-fold')) return this.toggleGroup(this.groups[p.col].slice(0, p.level + 1))
     if (!p.inside || p.inFoot) return
     const a = this.active
     this.commitEdit()
+    if (p.inSide && (e.target as HTMLElement).closest('.msm-check')) return this.pressCheck(e, p)
     if (p.inHead) return this.setSelections([this.colsSelection(p.col, p.col)])
     if (p.inSide) return this.setSelections([this.rowsSelection(p.row, p.row)])
     if ((e.target as HTMLElement).closest('.msm-check') && !this.isReadOnly(p.row, p.col)) {
@@ -2704,14 +3589,11 @@ export class Grid {
     if (e.target === this.input) return
     const target = e.target as HTMLElement
     if (target.classList.contains('msm-handle')) return this.fillDown()
-    if (target.closest('.msm-menu')) return
+    if (target.closest('.msm-menu, .msm-toggle, .msm-fold')) return
     const edge = this.edgeAt(e)
     if (edge) {
-      if (edge.axis === 'col') this.autoWidth(edge.index)
-      else {
-        this.model.heights.delete(this.model.source(edge.index))
-        this.layout()
-      }
+      if (edge.axis === 'col') this.fitColumns([this.cols[edge.index].key])
+      else this.setRowHeight(edge.index, null)
       return
     }
     const p = this.locate(e)
@@ -2768,11 +3650,69 @@ export class Grid {
     }, { signal })
   }
 
-  /** 選択済みの列見出しをつかんで動かす。動かさずに離したら、その列だけを選び直す */
-  private dragColumns(r: Range, pressed: number): void {
+  private lastCheck = -1
+
+  /** 行のチェック。Shift を押していれば、前に押した行からまとめて同じ状態にする */
+  private pressCheck(e: PointerEvent, p: { row: number; inHead: boolean }): void {
+    if (p.inHead) return this.checkRows(Array.from({ length: this.rowCount }, (_, i) => i).filter((r) => this.rowAxis.size(r) > 0))
+    const on = !this.model.checked.has(this.model.row(p.row))
+    const from = e.shiftKey && this.lastCheck >= 0 && this.lastCheck < this.rowCount ? this.lastCheck : p.row
+    this.lastCheck = p.row
+    const top = Math.min(from, p.row)
+    this.checkRows(Array.from({ length: Math.abs(from - p.row) + 1 }, (_, i) => top + i).filter((r) => this.rowAxis.size(r) > 0), on)
+  }
+
+  /** 選択範囲の枠の上にいるか */
+  private onBorder(e: MouseEvent): boolean {
+    const [s] = this.selections
+    if (!this.opts.allowMoveCells || this.opts.readOnly || this.selections.length !== 1 || s.kind !== 'cells' || this.editing) return false
+    const p = this.locate(e)
+    if (p.inHead || p.inSide || p.inFoot || !p.inside) return false
+    const g = this.geometry()
+    const v = this.view.getBoundingClientRect()
+    const r = this.rangeOf(s)
+    const [x, y] = [e.clientX - v.left, e.clientY - v.top]
+    const [left, top] = [this.screenX(r.left, g), this.screenY(r.top, g)]
+    const right = this.screenX(r.right, g) + this.colAxis.size(r.right)
+    const bottom = this.screenY(r.bottom, g) + this.rowAxis.size(r.bottom)
+    if (x < left - BORDER_ZONE || x > right + BORDER_ZONE || y < top - BORDER_ZONE || y > bottom + BORDER_ZONE) return false
+    return Math.min(Math.abs(x - left), Math.abs(x - right), Math.abs(y - top), Math.abs(y - bottom)) <= BORDER_ZONE
+  }
+
+  /** 枠をつかんで、範囲ごと別の場所へ動かす。Ctrl（Mac は Option）を押して離すと複製になる */
+  private dragCells(p: Pos): void {
+    const from = this.rangeOf(this.selections[0])
+    const grab = { row: clamp(p.row, from.top, from.bottom) - from.top, col: clamp(p.col, from.left, from.right) - from.left }
+    let copy = false
+    this.view.style.cursor = 'move'
+    this.drag((e) => {
+      const to = this.locate(e)
+      copy = isMac ? e.altKey : e.ctrlKey
+      const h = from.bottom - from.top
+      const w = from.right - from.left
+      const top = clamp(to.row - grab.row, 0, this.rowCount - 1 - h)
+      const left = clamp(to.col - grab.col, 0, this.colCount - 1 - w)
+      this.fillTarget = top === from.top && left === from.left ? null : { top, left, bottom: top + h, right: left + w }
+      this.schedule()
+    }, { x: true, y: true }, () => {
+      this.view.style.cursor = ''
+      const to = this.fillTarget
+      this.fillTarget = null
+      this.schedule()
+      // 動かさずに離したら、ふつうのクリックとして扱う
+      if (to) this.moveCells(from, to.top, to.left, copy)
+      else this.setSelections([{ anchor: { row: p.row, col: p.col }, active: { row: p.row, col: p.col }, head: { row: p.row, col: p.col }, kind: 'cells' }])
+    })
+  }
+
+  /** 選択済みの見出しをつかんで、行や列を動かす。動かさずに離したら、そこだけを選び直す */
+  private dragOrder(name: 'col' | 'row', r: Range, pressed: number): void {
+    const byCol = name === 'col'
+    const [first, last] = byCol ? [r.left, r.right] : [r.top, r.bottom]
+    const select = (from: number, to: number) => this.setSelections([byCol ? this.colsSelection(from, to) : this.rowsSelection(from, to)])
     let target = -1
     const line = document.createElement('div')
-    line.className = 'msm-drop'
+    line.className = byCol ? 'msm-drop' : 'msm-drop msm-droprow'
     this.view.append(line)
     this.view.style.cursor = 'grabbing'
     const finish = () => {
@@ -2781,19 +3721,22 @@ export class Grid {
     }
     this.drag((e) => {
       const p = this.locate(e)
-      const c = p.col
-      target = p.cx - this.colAxis.offset(c) > this.colAxis.size(c) / 2 ? c + 1 : c
       const g = this.geometry()
-      line.hidden = target >= r.left && target <= r.right + 1
-      const x = g.sideW + this.colAxis.offset(target) - (target < g.fixedCols || p.x < g.frozenW ? 0 : this.scrollX)
-      line.style.left = `${clamp(x - 1, g.sideW, this.size.w - 2)}px`
-    }, { x: true, y: false }, () => {
+      const axis = byCol ? this.colAxis : this.rowAxis
+      const [i, px] = byCol ? [p.col, p.cx] : [p.row, p.cy]
+      const after = px - axis.offset(i) > axis.size(i) / 2
+      target = after ? i + 1 : i
+      line.hidden = target >= first && target <= last + 1
+      const at = (byCol ? this.screenX(i, g) : this.screenY(i, g)) + (after ? axis.size(i) : 0)
+      if (byCol) line.style.left = `${clamp(at - 1, g.sideW, this.size.w - 2)}px`
+      else line.style.top = `${clamp(at - 1, g.headH, this.size.h - 2)}px`
+    }, { x: byCol, y: !byCol }, () => {
       finish()
-      if (target < 0) return this.setSelections([this.colsSelection(pressed, pressed)])
-      const n = r.right - r.left + 1
-      if (!this.moveColumns(r.left, n, target)) return
-      const at = target > r.left ? target - n : target
-      this.setSelections([this.colsSelection(at, at + n - 1)])
+      if (target < 0) return select(pressed, pressed)
+      const n = last - first + 1
+      if (!(byCol ? this.moveColumns(first, n, target) : this.moveRows(first, n, target))) return
+      const at = target > first ? target - n : target
+      select(at, at + n - 1)
     }, finish)
   }
 
@@ -2801,6 +3744,9 @@ export class Grid {
     const from = this.rangeOf(this.selections[0])
     this.drag((e) => {
       const p = this.locate(e)
+      const { fillHandle } = this.opts
+      if (fillHandle === 'vertical') p.col = from.right
+      if (fillHandle === 'horizontal') p.row = from.bottom
       const dy = p.row > from.bottom ? p.row - from.bottom : Math.min(0, p.row - from.top)
       const dx = p.col > from.right ? p.col - from.right : Math.min(0, p.col - from.left)
       // 縦横のうち、マス目で遠くまで動いた方向にだけ延ばす
@@ -2822,36 +3768,39 @@ export class Grid {
     const size = (axis === 'col' ? this.colAxis : this.rowAxis).size(index)
     this.drag((m) => {
       const next = Math.round(size + (axis === 'col' ? m.clientX : m.clientY) - start)
-      if (axis === 'row') this.model.heights.set(this.model.source(index), Math.max(18, next))
+      if (axis === 'row') {
+        const together = this.selections.filter((s) => s.kind === 'rows').map((s) => this.rangeOf(s))
+        const rows = together.some((r) => index >= r.top && index <= r.bottom) ? this.selectedRows() : [index]
+        for (const r of rows) this.model.heights.set(this.model.source(r), Math.max(18, next))
+      }
       else {
         // 選択中の列の境目を動かしたら、選択した列をまとめて同じ幅にする
         const together = this.selections.filter((s) => s.kind === 'cols').map((s) => this.rangeOf(s))
         const cols = together.some((r) => index >= r.left && index <= r.right)
           ? together.flatMap((r) => Array.from({ length: r.right - r.left + 1 }, (_, i) => r.left + i))
           : [index]
-        for (const c of cols) this.widths.set(this.cols[c].key, Math.max(30, next))
+        for (const c of cols) this.widths.set(this.cols[c].key, Math.max(this.cols[c].minWidth ?? 30, next))
       }
       this.layout()
-    }, { x: false, y: false }, () => axis === 'col' && this.emit('columnsChange', this.getColumnState()))
+    }, { x: false, y: false }, () => {
+      if (axis === 'col') this.emit('columnsChange', this.getColumnState())
+      else this.emit('rowResize', this.model.source(index), this.rowAxis.size(index))
+    })
   }
 
   /** 見えている行の中身に合わせて列幅を決める */
-  private autoWidth(col: number): void {
-    const ctx = document.createElement('canvas').getContext('2d')!
-    const font = getComputedStyle(this.view)
-    ctx.font = `${font.fontSize} ${font.fontFamily}`
+  private idealWidth(col: number): number {
     const column = this.cols[col]
     const first = this.rowAxis.indexAt(this.scrollY)
     const last = Math.min(this.rowCount, first + 200)
-    let w = ctx.measureText(this.titleOf(col)).width + 44
+    let w = this.textWidth(this.titleOf(col)) + 44
     for (let r = first; r < last; r++) {
       const area = this.areaOf({ row: r, col })
       if (area.left !== area.right) continue
       const text = this.displayText(this.getValue(r, column.key), column)
-      for (const line of text.split('\n')) w = Math.max(w, ctx.measureText(line).width + (column.type === 'select' ? 34 : 18))
+      for (const line of text.split('\n')) w = Math.max(w, this.textWidth(line) + (column.type === 'select' ? 34 : 18))
     }
-    this.widths.set(column.key, Math.ceil(clamp(w, 40, 600)))
-    this.columnsChanged()
+    return Math.ceil(clamp(w, column.minWidth ?? 40, 600))
   }
 
   // ---------------------------------------------------------------- メニュー
@@ -2892,6 +3841,13 @@ export class Grid {
       null,
       { id: 'cut', label: t.cut, hint: `${key}X`, disabled: locked || none, run: exec('cut') },
       { id: 'copy', label: t.copy, hint: `${key}C`, disabled: none, run: exec('copy') },
+      {
+        id: 'copyWithTitles', label: t.copyWithTitles, disabled: none, run: () => {
+          this.withTitles = true
+          exec('copy')()
+          this.withTitles = false
+        },
+      },
       { id: 'clear', label: t.clear, hint: 'Delete', disabled: locked || none, run: () => this.clearSelection('clear') },
     ]
     if (!locked && kind !== 'cols' && (o.allowInsertRow || o.allowRemoveRow)) {
@@ -2902,6 +3858,19 @@ export class Grid {
       if (o.allowRemoveRow) {
         items.push({ id: 'removeRows', label: t.removeRows, hint: kind === 'rows' ? `${key}-` : '', disabled: none, run: () => this.removeVisual(this.selectedRows(), 'edit') })
       }
+    }
+    if (o.allowRowLayout && kind === 'rows' && !none) {
+      const rows = this.selectedRows()
+      const last = rows[rows.length - 1]
+      items.push(null, { id: 'hideRows', label: t.hideRows, disabled: rows.length >= this.rowCount - this.model.hidden.size, run: () => this.hideRows(rows) })
+      if (this.model.hidden.size) items.push({ id: 'showRows', label: t.showRows, hint: String(this.model.hidden.size), run: () => this.showRows() })
+      if (o.fixedRows !== last + 1) items.push({ id: 'freezeRows', label: t.freezeRows, run: () => this.freezeRows(last + 1) })
+      if (o.fixedRows) items.push({ id: 'unfreezeRows', label: t.unfreezeRows, run: () => this.freezeRows(0) })
+    }
+    if (o.tree && !none) {
+      items.push(null)
+      if (!locked && o.allowInsertRow && !isEmpty(this.treeId(this.model.source(this.active!.row)))) items.push({ id: 'addChild', label: t.addChild, run: () => this.addChild() })
+      items.push({ id: 'expandAll', label: t.expandAll, run: () => this.expandAll() }, { id: 'collapseAll', label: t.collapseAll, run: () => this.collapseAll() })
     }
     if (!locked && !none && kind !== 'rows' && (o.allowInsertColumn || o.allowRemoveColumn)) {
       items.push(null)
@@ -2986,13 +3955,13 @@ export class Grid {
     const popup = this.openPopup()
     popup.el.classList.add('msm-filter')
     const items: (MenuItem | null)[] = [
-      { id: 'sortAsc', label: t.sortAsc, checked: order === 'asc', run: () => this.setSort({ key, order: 'asc' }) },
-      { id: 'sortDesc', label: t.sortDesc, checked: order === 'desc', run: () => this.setSort({ key, order: 'desc' }) },
+      { id: 'sortAsc', label: t.sortAsc, checked: order === 'asc', run: () => this.askSort({ key, order: 'asc' }) },
+      { id: 'sortDesc', label: t.sortDesc, checked: order === 'desc', run: () => this.askSort({ key, order: 'desc' }) },
       ...(others.length ? [
-        { id: 'thenAsc', label: t.thenAsc, run: () => this.setSort([...others, { key, order: 'asc' }]) },
-        { id: 'thenDesc', label: t.thenDesc, run: () => this.setSort([...others, { key, order: 'desc' }]) },
+        { id: 'thenAsc', label: t.thenAsc, run: () => this.askSort([...others, { key, order: 'asc' }]) },
+        { id: 'thenDesc', label: t.thenDesc, run: () => this.askSort([...others, { key, order: 'desc' }]) },
       ] : []),
-      { id: 'sortNone', label: t.sortNone, disabled: !order, run: () => this.setSort(others.length ? others : null) },
+      { id: 'sortNone', label: t.sortNone, disabled: !order, run: () => this.askSort(others.length ? others : null) },
       null,
       ...(this.opts.allowColumnLayout ? [
         ...(this.opts.readOnly || column.readOnly || !this.opts.allowRenameColumn ? [] : [{ id: 'rename', label: t.rename, run: () => this.startRename(col) }]),
@@ -3005,14 +3974,16 @@ export class Grid {
     ]
     fillMenu(popup, typeof this.opts.columnMenu === 'function' ? this.opts.columnMenu(items, key) : items)
     const values = new Set<string>()
-    for (const r of this.model.rows) values.add(this.displayText(readCell(r, key), column))
+    for (const r of this.model.rows) values.add(this.displayText(this.read(r, key), column))
     const sorted = [...values].sort(new Intl.Collator(this.opts.locale, { numeric: true }).compare)
     const current = this.filters.get(key)
     const part = current?.contains?.toLowerCase()
     const checked = new Set(sorted.filter((v) => (!current?.values || current.values.includes(v)) && (!part || v.toLowerCase().includes(part))))
     const [condition] = current?.conditions ?? []
-    fillFilter(popup, t, sorted, checked, operatorsFor(column), condition, (picked, c) =>
-      this.setFilter(key, picked || c ? { ...(picked && { values: picked }), ...(c && { conditions: [c] }) } : null))
+    fillFilter(popup, t, sorted, checked, operatorsFor(column), condition, (picked, c) => {
+      const next = picked || c ? { ...(picked && { values: picked }), ...(c && { conditions: [c] }) } : null
+      if (this.opts.beforeFilter?.(key, next) !== false) this.setFilter(key, next)
+    })
     popup.show(box.left, box.bottom + 2, box.height + 4)
   }
 }
@@ -3027,6 +3998,12 @@ function icon(name: 'up' | 'down' | 'menu' | 'filter', className = ''): SVGEleme
   path.setAttribute('d', paths[name])
   svg.append(path)
   return svg
+}
+
+function checkMark(on: boolean): HTMLElement {
+  const box = document.createElement('span')
+  box.className = on ? 'msm-check msm-on' : 'msm-check'
+  return box
 }
 
 function applyFormat(el: HTMLElement, f: CellFormat): void {
@@ -3047,13 +4024,17 @@ function applyFormat(el: HTMLElement, f: CellFormat): void {
   if (f.border?.left) s.borderLeft = f.border.left
 }
 
-/** 0 → A、26 → AA */
-function columnName(i: number): string {
-  let s = ''
-  for (let n = i + 1; n > 0; n = Math.floor((n - 1) / 26)) s = String.fromCharCode(65 + ((n - 1) % 26)) + s
-  return s
-}
-
 function stripUndefined<T extends object>(o: T): T {
   return Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined)) as T
+}
+
+/** 両端に固定する数を、[手前の固定の終わり, 奥の固定の始まり] で返す。狭い画面では、固定で表示領域が埋まらないように減らす */
+function pinned(axis: Axis, head: number, tail: number, room: number): [number, number] {
+  let from = clamp(head, 0, axis.count)
+  let to = Math.max(from, axis.count - Math.max(0, tail))
+  if (room > 0) {
+    while (to < axis.count && axis.total - axis.offset(to) + axis.offset(from) > room * 0.6) to++
+    while (from && axis.offset(from) > room * 0.6) from--
+  }
+  return [from, to]
 }
