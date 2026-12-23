@@ -29,16 +29,16 @@ export function drawCalendar(host: HTMLElement, value: string, locale: string, p
       return b
     }
     const head = document.createElement('div')
-    head.className = 'msm-month'
+    head.className = 'rg-month'
     const title = document.createElement('strong')
     title.textContent = text({ year: 'numeric', month: 'long' }, first)
     const step = (n: number) => {
       const d = new Date(Date.UTC(year, month + n, 1))
-      return button(n < 0 ? '‹' : '›', 'msm-step', () => show(d.getUTCFullYear(), d.getUTCMonth()), text({ year: 'numeric', month: 'long' }, d))
+      return button(n < 0 ? '‹' : '›', 'rg-step', () => show(d.getUTCFullYear(), d.getUTCMonth()), text({ year: 'numeric', month: 'long' }, d))
     }
     head.append(step(-1), title, step(1))
     const days = document.createElement('div')
-    days.className = 'msm-days'
+    days.className = 'rg-days'
     const from = Date.UTC(year, month, 1 - first.getUTCDay())
     for (let i = 0; i < 7; i++) {
       const s = document.createElement('span')
@@ -48,7 +48,7 @@ export function drawCalendar(host: HTMLElement, value: string, locale: string, p
     for (let i = 0; i < 42; i++) {
       const d = new Date(from + i * DAY)
       const iso = formatIsoDate(d)
-      const cls = `msm-day${d.getUTCMonth() !== month ? ' msm-other' : ''}${iso === selected ? ' msm-current' : ''}${iso === today() ? ' msm-today' : ''}`
+      const cls = `rg-day${d.getUTCMonth() !== month ? ' rg-other' : ''}${iso === selected ? ' rg-current' : ''}${iso === today() ? ' rg-today' : ''}`
       days.append(button(String(d.getUTCDate()), cls, () => pick(iso), iso))
     }
     host.replaceChildren(head, days)

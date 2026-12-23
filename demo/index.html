@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>表計算グリッドの試作</title>
-<meta name="claude:search" content="Excelのように使えるデータグリッドの操作デモ。受注一覧、数式入りの見積書、親子の行がある工程表、ページ分けの4つの表で、範囲選択、コピーと貼り付け、セル結合、並べ替え、絞り込み、Excelファイルの保存と読み込みを試せる。最大100万行まで切り替えられる。Spreadsheet-like editable data grid demo, similar to Handsontable.">
+<title>rangegrid デモ</title>
+<meta name="claude:search" content="rangegrid のデモ。Excelのように使えるデータグリッドの操作デモ。受注一覧、数式入りの見積書、親子の行がある工程表、ページ分けの4つの表で、範囲選択、コピーと貼り付け、セル結合、並べ替え、絞り込み、Excelファイルの保存と読み込みを試せる。最大100万行まで切り替えられる。Spreadsheet-like editable data grid demo, similar to Handsontable.">
 <link rel="stylesheet" href="style.css">
 <style>
 :root{color-scheme:light dark;--bg:light-dark(#fff,#0f1114);--ink:light-dark(#14161a,#e9ebef);--sub:light-dark(#565c66,#a6adb8);--line:light-dark(#d8dbe0,#343840);--blue:light-dark(#1a5fd0,#7aa9ff)}
@@ -35,7 +35,7 @@ header p{margin:6px 0 12px;color:var(--sub);max-width:60ch}
 </head>
 <body>
 <header>
-  <h1>表計算グリッドの試作</h1>
+  <h1>rangegrid</h1>
   <p>範囲を選んで Ctrl+C、別のセルで Ctrl+V。Excel との間でも貼り付けられます。データはすべて架空です。</p>
   <div class="bar" id="samples" role="group" aria-label="表の種類">
     <button type="button" data-sample="orders" aria-pressed="true">受注一覧</button>

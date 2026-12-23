@@ -1,16 +1,16 @@
-# masume
+# rangegrid
 
 Excel のように編集できる、依存ゼロの TypeScript 製データグリッドです。素の JavaScript / TypeScript でも React でも使えます。MIT ライセンスで、商用でも無料です。
 
 [English](README.md) / [API](API.md) / [変更履歴](CHANGELOG.md)
 
 ```sh
-npm install masume
+npm install rangegrid
 ```
 
 ```ts
-import { Grid } from 'masume'
-import 'masume/style.css'
+import { Grid } from 'rangegrid'
+import 'rangegrid/style.css'
 
 const grid = new Grid(document.getElementById('grid')!, {   // 高さは CSS で指定する
   data: [{ name: 'ボルト', qty: 10, due: '2027-01-05' }],
@@ -28,8 +28,8 @@ const grid = new Grid(document.getElementById('grid')!, {   // 高さは CSS で
 
 ```tsx
 import { useState } from 'react'
-import { DataGrid } from 'masume/react'
-import 'masume/style.css'
+import { DataGrid } from 'rangegrid/react'
+import 'rangegrid/style.css'
 
 export function Orders({ rows }) {
   const [columns] = useState([{ key: 'name', title: '品名' }])
@@ -46,8 +46,8 @@ export function Orders({ rows }) {
 ```vue
 <script setup>
 import { onBeforeUnmount, onMounted, ref } from 'vue'
-import { Grid } from 'masume'
-import 'masume/style.css'
+import { Grid } from 'rangegrid'
+import 'rangegrid/style.css'
 
 const host = ref()
 let grid

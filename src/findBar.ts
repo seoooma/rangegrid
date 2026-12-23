@@ -7,7 +7,7 @@ export class FindBar {
   private count = document.createElement('span')
 
   constructor(host: HTMLElement, t: Labels, on: { query: (q: string) => void; step: (dir: 1 | -1) => void; close: () => void }) {
-    this.el.className = 'msm-find'
+    this.el.className = 'rg-find'
     this.input.type = 'text'
     this.input.placeholder = t.find
     this.input.setAttribute('aria-label', t.find)

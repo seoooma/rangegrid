@@ -12,7 +12,7 @@ export class Pager {
   private state: PageState = { page: 1, pageCount: 1, pageSize: 0, total: 0 }
 
   constructor(host: HTMLElement, t: Labels, sizes: number[], private go: (page: number) => void, resize: (size: number) => void) {
-    this.el.className = 'msm-pager'
+    this.el.className = 'rg-pager'
     this.el.setAttribute('role', 'navigation')
     this.el.setAttribute('aria-label', t.pager)
     const button = (text: string, label: string, to: () => number) => {

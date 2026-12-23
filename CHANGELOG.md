@@ -4,12 +4,13 @@
 
 - 書式、罫線、コメント
 - 数式（`formulas`）、計算列（`compute`）、入れ子の項目（`'address.city'`）
-- Excel ファイルの読み書き（`masume/xlsx`）
+- Excel ファイルの読み書き（`rangegrid/xlsx`）
 - 行の移動、非表示、チェック、高さの自動調整。下端と右端の固定
 - 枠をつかんでのセル移動、`minSpareRows`、`maxRows`、`selectionMode`
 - 親子の行（`tree`）、見出しグループの折りたたみ（`foldGroups`）、ページ分け（`pagination`）
 - サーバー側での並べ替えと絞り込み（`remoteData`）、読み込み中と空の表示
 - 型の追加: multiselect、time、datetime、link、password。条件での絞り込み
+- 名前を rangegrid に決定。CSS の接頭辞を `rg-`、変数を `--rg-*` に変更
 - 配布ファイルの名前を `index.js` と `style.css` に変更
 
 ## 0.3.0

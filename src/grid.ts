@@ -165,11 +165,11 @@ export class Grid {
 
   constructor(readonly root: HTMLElement, options: GridOptions = {}) {
     this.opts = { ...defaults, ...stripUndefined(options) }
-    root.classList.add('msm')
-    this.scroller.className = 'msm-scroll'
-    this.sizer.className = 'msm-sizer'
-    this.view.className = 'msm-view'
-    this.input.className = 'msm-input'
+    root.classList.add('rg')
+    this.scroller.className = 'rg-scroll'
+    this.sizer.className = 'rg-sizer'
+    this.view.className = 'rg-view'
+    this.input.className = 'rg-input'
     this.input.rows = 1
     this.input.spellcheck = false
     this.input.autocomplete = 'off'
@@ -189,7 +189,7 @@ export class Grid {
       let marks: HTMLElement | null = null
       if (row !== 'head' && row !== 'foot' && col !== 'side') {
         marks = document.createElement('div')
-        marks.className = 'msm-marks'
+        marks.className = 'rg-marks'
         pane.layer.append(marks)
       }
       return { pane, row, col, marks }
@@ -497,7 +497,7 @@ export class Grid {
     const { x, y, h } = this.screenBox(a)
     const old = this.getFormat(a.row, this.cols[a.col].key).comment ?? ''
     const popup = this.openPopup()
-    popup.el.classList.add('msm-note')
+    popup.el.classList.add('rg-note')
     fillNote(popup, old ? this.t.editComment : this.t.comment, this.t.save, old, (text) =>
       this.changeFormats([{ ...a, make: (f) => ({ ...f, comment: text || undefined }) }], 'edit'))
     popup.show(x, y + h + 2, h + 4)
@@ -527,7 +527,7 @@ export class Grid {
     this.tip = null
     if (!o || !text) return
     const el = document.createElement('div')
-    el.className = 'msm-tip'
+    el.className = 'rg-tip'
     el.textContent = text
     this.root.append(el)
     const { x, y, w } = this.screenBox(o)
@@ -1296,7 +1296,7 @@ export class Grid {
     this.pager?.el.remove()
     this.cover?.remove()
     this.scroller.remove()
-    this.root.classList.remove('msm', 'msm-focus')
+    this.root.classList.remove('rg', 'rg-focus')
   }
 
   // ---------------------------------------------------------------- 列・行・寸法
@@ -1510,7 +1510,7 @@ export class Grid {
       this.pager ??= new Pager(this.root, this.t, given.pageSizes ?? [], (n) => this.setPage(n), (n) => this.setPageSize(n))
       this.pager.update(this.getPage())
     }
-    this.scroller.style.bottom = p ? 'var(--msm-pager, 38px)' : ''
+    this.scroller.style.bottom = p ? 'var(--rg-pager, 38px)' : ''
   }
 
   private treeInfo: TreeInfo | null = null
@@ -1622,7 +1622,7 @@ export class Grid {
       this.cover.setAttribute('role', 'status')
       this.root.append(this.cover)
     }
-    this.cover.className = loading ? 'msm-cover msm-loading' : 'msm-cover'
+    this.cover.className = loading ? 'rg-cover rg-loading' : 'rg-cover'
     this.cover.textContent = text
   }
 
@@ -1798,7 +1798,7 @@ export class Grid {
           const text = this.displayText(this.read(data, c.key), c)
           if (!text.includes('\n') && (!c.wrap || this.textWidth(text) < width - 20)) return
           const el = document.createElement('div')
-          el.className = `msm-cell${c.wrap ? ' msm-wrap' : ''}`
+          el.className = `rg-cell${c.wrap ? ' rg-wrap' : ''}`
           el.style.cssText = `width:${width}px;visibility:hidden`
           el.textContent = text
           els.push(el)
@@ -2086,17 +2086,17 @@ export class Grid {
       boxes.push(el)
     }
     const last = this.selections[this.selections.length - 1]
-    for (const s of this.selections) box(this.rangeOf(s), 'msm-area')
-    if (this.copied) box(this.copied, 'msm-copied')
-    if (this.fillTarget) box(this.fillTarget, 'msm-filling')
+    for (const s of this.selections) box(this.rangeOf(s), 'rg-area')
+    if (this.copied) box(this.copied, 'rg-copied')
+    if (this.fillTarget) box(this.fillTarget, 'rg-filling')
     if (last) {
-      box(this.areaOf(last.active), 'msm-active')
+      box(this.areaOf(last.active), 'rg-active')
       const r = this.rangeOf(last)
       const x = this.colAxis.offset(r.right + 1)
       const y = this.rowAxis.offset(r.bottom + 1)
       if (this.selections.length === 1 && !this.editing && !this.opts.readOnly && this.opts.fillHandle && x <= clip.right && x >= clip.left && y <= clip.bottom && y >= clip.top) {
         const el = document.createElement('div')
-        el.className = 'msm-handle'
+        el.className = 'rg-handle'
         // 端の行・列でも切れないように内側へ寄せる
         el.style.cssText = `left:${Math.min(x, this.colAxis.total - 4) - ox - 4}px;top:${Math.min(y, this.rowAxis.total - 4) - oy - 4}px`
         boxes.push(el)
@@ -2145,18 +2145,18 @@ export class Grid {
     const own = this.model.format(ctx.rowData, this.cols[col].key)
     const format: CellFormat = meta.format ? { ...meta.format, ...own } : (own ?? {})
     const align = format.align ?? column.align ?? cellTypes[type].align ?? 'left'
-    let cls = `msm-cell msm-${align}`
-    if (column.wrap) cls += ' msm-wrap'
-    if (format.comment) cls += ' msm-commented'
+    let cls = `rg-cell rg-${align}`
+    if (column.wrap) cls += ' rg-wrap'
+    if (format.comment) cls += ' rg-commented'
     if (format.className) cls += ` ${format.className}`
     applyFormat(el, format)
-    if (type === 'select' || type === 'multiselect') cls += ' msm-select'
-    if (this.isReadOnly(row, col, meta)) cls += ' msm-readonly'
+    if (type === 'select' || type === 'multiselect') cls += ' rg-select'
+    if (this.isReadOnly(row, col, meta)) cls += ' rg-readonly'
     if (error) {
-      cls += ' msm-invalid'
+      cls += ' rg-invalid'
       el.title = error
     }
-    if (this.matches(value, column)) cls += ' msm-match'
+    if (this.matches(value, column)) cls += ' rg-match'
     if (meta.className) cls += ` ${meta.className}`
     el.className = cls
     if (column.renderer) {
@@ -2165,7 +2165,7 @@ export class Grid {
       if (typeof text === 'string') el.textContent = text
     } else if (isEmpty(value) && column.placeholder && type !== 'checkbox') {
       el.textContent = column.placeholder
-      el.classList.add('msm-placeholder')
+      el.classList.add('rg-placeholder')
     } else if (type === 'link' && safeUrl(value)) {
       const a = document.createElement('a')
       a.href = safeUrl(value)!
@@ -2190,7 +2190,7 @@ export class Grid {
     if (!this.treeInfo?.branch[s]) return
     const open = !this.collapsed.has(this.treeId(s))
     const b = document.createElement('span')
-    b.className = `msm-toggle${open ? ' msm-open' : ''}`
+    b.className = `rg-toggle${open ? ' rg-open' : ''}`
     b.title = open ? this.t.collapse : this.t.expand
     b.style.left = `${6 + level * 18}px`
     el.prepend(b)
@@ -2201,17 +2201,17 @@ export class Grid {
   }
 
   private paintOrigin(el: HTMLElement): void {
-    el.className = 'msm-head msm-rownum'
+    el.className = 'rg-head rg-rownum'
     if (!this.opts.rowCheck) return el.replaceChildren()
     this.allChecked ??= this.checkState()
     const box = checkMark(this.allChecked === 'all')
-    box.classList.toggle('msm-part', this.allChecked === 'some')
+    box.classList.toggle('rg-part', this.allChecked === 'some')
     box.title = this.t.checkAll
     el.replaceChildren(box)
   }
 
   private paintFootSide(el: HTMLElement): void {
-    el.className = 'msm-head msm-rownum'
+    el.className = 'rg-head rg-rownum'
     el.textContent = this.t.summary
   }
 
@@ -2222,20 +2222,20 @@ export class Grid {
       return typeof result === 'number' && c.summary !== 'count' ? this.displayText(result, c) : valueToText(result)
     })
     const c = this.cols[col]
-    el.className = `msm-head msm-total msm-${c.align ?? cellTypes[c.type ?? 'text'].align ?? 'left'}`
+    el.className = `rg-head rg-total rg-${c.align ?? cellTypes[c.type ?? 'text'].align ?? 'left'}`
     el.textContent = this.summaries[col]
   }
 
   private paintColHead(el: HTMLElement, level: number, col: number): void {
     const c = this.cols[col]
     if (level < this.groups[col].length) {
-      el.className = 'msm-head msm-group'
+      el.className = 'rg-head rg-group'
       el.textContent = this.groups[col][level]
       const span = this.headSpans.find((r) => r.top === level && r.left === col)
       if (this.opts.foldGroups && span && span.right > span.left) {
         const closed = this.folds.has(this.groups[col].slice(0, level + 1).join('\n'))
         const b = document.createElement('span')
-        b.className = `msm-fold${closed ? '' : ' msm-open'}`
+        b.className = `rg-fold${closed ? '' : ' rg-open'}`
         b.title = closed ? this.t.expand : this.t.collapse
         el.prepend(b)
       }
@@ -2243,8 +2243,8 @@ export class Grid {
     }
     const hit = this.selections.some((s) => col >= this.rangeOf(s).left && col <= this.rangeOf(s).right)
     const full = this.selections.some((s) => s.kind === 'cols' && col >= this.rangeOf(s).left && col <= this.rangeOf(s).right)
-    el.className = `msm-head msm-colname${hit ? ' msm-hit' : ''}${full ? ' msm-full' : ''}`
-    if (col + 1 < this.colCount && this.hidden.has(this.cols[col + 1].key)) el.classList.add('msm-gap')
+    el.className = `rg-head rg-colname${hit ? ' rg-hit' : ''}${full ? ' rg-full' : ''}`
+    if (col + 1 < this.colCount && this.hidden.has(this.cols[col + 1].key)) el.classList.add('rg-gap')
     const title = document.createElement('span')
     title.textContent = this.titleOf(col)
     el.replaceChildren(title)
@@ -2255,14 +2255,14 @@ export class Grid {
     }
     const rank = this.sorts.findIndex((s) => s.key === c.key)
     if (rank >= 0) {
-      el.append(icon(this.sorts[rank].order === 'asc' ? 'up' : 'down', 'msm-sorted'))
+      el.append(icon(this.sorts[rank].order === 'asc' ? 'up' : 'down', 'rg-sorted'))
       if (this.sorts.length > 1) el.append(String(rank + 1))
     }
     if (this.opts.columnMenu) {
       const b = document.createElement('button')
       b.type = 'button'
       b.tabIndex = -1
-      b.className = `msm-menu${this.filters.has(c.key) ? ' msm-on' : ''}`
+      b.className = `rg-menu${this.filters.has(c.key) ? ' rg-on' : ''}`
       b.setAttribute('aria-label', `${this.titleOf(col)} ${this.t.columnMenu}`)
       b.append(icon(this.filters.has(c.key) ? 'filter' : 'menu'))
       el.append(b)
@@ -2272,8 +2272,8 @@ export class Grid {
   private paintRowHead(el: HTMLElement, row: number): void {
     const hit = this.selections.some((s) => row >= this.rangeOf(s).top && row <= this.rangeOf(s).bottom)
     const full = this.selections.some((s) => s.kind === 'rows' && row >= this.rangeOf(s).top && row <= this.rangeOf(s).bottom)
-    el.className = `msm-head msm-rownum${hit ? ' msm-hit' : ''}${full ? ' msm-full' : ''}`
-    if (row + 1 < this.rowCount && !this.rowAxis.size(row + 1)) el.classList.add('msm-rowgap')
+    el.className = `rg-head rg-rownum${hit ? ' rg-hit' : ''}${full ? ' rg-full' : ''}`
+    if (row + 1 < this.rowCount && !this.rowAxis.size(row + 1)) el.classList.add('rg-rowgap')
     const { rowHeaders } = this.opts
     const sourceRow = this.model.source(row)
     const rowData = this.model.row(row)
@@ -2821,9 +2821,9 @@ export class Grid {
     const initial = column.type === 'select' ? this.displayText(value, column) : valueToText(value)
     if (column.maxLength === undefined) this.input.removeAttribute('maxlength')
     else this.input.maxLength = column.maxLength
-    this.input.classList.toggle('msm-secret', column.type === 'password')
+    this.input.classList.toggle('rg-secret', column.type === 'password')
     this.editing = { ...a, mode, initial }
-    this.root.classList.add('msm-editing')
+    this.root.classList.add('rg-editing')
     if (mode === 'edit') {
       this.input.value = initial
       this.input.setSelectionRange(initial.length, initial.length)
@@ -2832,7 +2832,7 @@ export class Grid {
     if (column.type === 'select') this.openPicker(column, mode === 'type')
     if (column.type === 'date' && mode === 'edit') {
       this.calendar = new Popup(this.root, () => {})
-      this.calendar.el.classList.add('msm-calendar')
+      this.calendar.el.classList.add('rg-calendar')
       this.updateCalendar()
     }
     this.placeInput()
@@ -2862,7 +2862,7 @@ export class Grid {
       }
       this.emit('editEnd', this.cellEvent(p.row, p.col), committed)
     })
-    popup.el.classList.add('msm-editor')
+    popup.el.classList.add('rg-editor')
     popup.el.addEventListener('keydown', (e) => {
       if (e.key === 'Escape') pending = null
       if (e.key !== 'Enter' || !pending || e.isComposing) return
@@ -2890,7 +2890,7 @@ export class Grid {
 
   private endEdit(): void {
     this.editing = null
-    this.root.classList.remove('msm-editing')
+    this.root.classList.remove('rg-editing')
     this.picker?.popup.close()
     this.picker = null
     this.calendar?.close()
@@ -2937,7 +2937,7 @@ export class Grid {
 
   private openPicker(column: Column, filtered: boolean): void {
     const popup = new Popup(this.root, () => {})
-    popup.el.classList.add('msm-options')
+    popup.el.classList.add('rg-options')
     this.picker = { popup, items: [], index: -1, ask: 0 }
     this.updatePicker(column, filtered)
   }
@@ -2955,7 +2955,7 @@ export class Grid {
     const e = this.editing!
     clearTimeout(p.ask)
     p.items = []
-    p.popup.el.replaceChildren(Object.assign(document.createElement('div'), { className: 'msm-wait', textContent: this.t.loading }))
+    p.popup.el.replaceChildren(Object.assign(document.createElement('div'), { className: 'rg-wait', textContent: this.t.loading }))
     p.popup.el.hidden = false
     // 打つたびに問い合わせず、手が止まってから 1 回だけ呼ぶ
     const ask = (p.ask = setTimeout(async () => {
@@ -2979,7 +2979,7 @@ export class Grid {
     p.popup.el.replaceChildren(
       ...hits.map((o, i) => {
         const b = document.createElement('div')
-        b.className = 'msm-item'
+        b.className = 'rg-item'
         b.textContent = o.label || this.t.blank
         b.addEventListener('mousedown', (e) => {
           e.preventDefault()
@@ -2998,7 +2998,7 @@ export class Grid {
   private markPicker(): void {
     const p = this.picker
     if (!p) return
-    ;[...p.popup.el.children].forEach((el, i) => el.classList.toggle('msm-current', i === p.index))
+    ;[...p.popup.el.children].forEach((el, i) => el.classList.toggle('rg-current', i === p.index))
     p.popup.el.children[p.index]?.scrollIntoView({ block: 'nearest' })
   }
 
@@ -3237,7 +3237,7 @@ export class Grid {
       const hover = this.locate(e)
       this.showTip(hover.inside && !hover.inHead && !hover.inSide && !hover.inFoot && !this.popup ? hover : null)
       const edge = this.edgeAt(e)
-      this.view.style.cursor = edge ? (edge.axis === 'col' ? 'col-resize' : 'row-resize') : (e.target as HTMLElement).classList.contains('msm-handle') ? '' : this.onBorder(e) ? 'move' : ''
+      this.view.style.cursor = edge ? (edge.axis === 'col' ? 'col-resize' : 'row-resize') : (e.target as HTMLElement).classList.contains('rg-handle') ? '' : this.onBorder(e) ? 'move' : ''
     })
     on(this.view, 'click', (e) => this.reportClick(e))
     on(this.view, 'pointerleave', () => this.showTip(null))
@@ -3259,19 +3259,19 @@ export class Grid {
       if (this.opts.outsideClickDeselects && !this.root.contains(e.target as Node)) this.deselect()
     }, { signal: this.abort.signal })
     on(this.input, 'focus', () => {
-      this.root.classList.add('msm-focus')
+      this.root.classList.add('rg-focus')
       if (!this.active) this.selectOne(0, 0)
       this.emit('focus')
     })
     on(this.input, 'blur', () => {
-      this.root.classList.remove('msm-focus')
+      this.root.classList.remove('rg-focus')
       this.commitEdit()
       this.emit('blur')
     })
   }
 
   private reportClick(e: MouseEvent): void {
-    if (e.target === this.input || (e.target as HTMLElement).closest('.msm-menu, .msm-handle, .msm-toggle, .msm-fold')) return
+    if (e.target === this.input || (e.target as HTMLElement).closest('.rg-menu, .rg-handle, .rg-toggle, .rg-fold')) return
     const p = this.locate(e)
     if (p.inSide || p.inFoot || !this.colCount || p.cx >= this.colAxis.total) return
     if (p.inHead) {
@@ -3497,16 +3497,16 @@ export class Grid {
   private press(e: PointerEvent): void {
     const target = e.target as HTMLElement
     const p = this.locate(e)
-    const menu = target.closest<HTMLElement>('.msm-menu')
+    const menu = target.closest<HTMLElement>('.rg-menu')
     if (e.button === 0 && menu) return this.openColumnMenu(p.col, menu.getBoundingClientRect())
     this.commitEdit()
     if (e.button === 0) {
       const edge = this.edgeAt(e)
       if (edge) return this.dragResize(e, edge.axis, edge.index)
-      if (target.classList.contains('msm-handle')) return this.dragFill()
-      if (p.inSide && target.closest('.msm-check')) return this.pressCheck(e, p)
-      if (target.closest('.msm-toggle')) return this.toggleRow(p.row)
-      if (target.closest('.msm-fold')) return this.toggleGroup(this.groups[p.col].slice(0, p.level + 1))
+      if (target.classList.contains('rg-handle')) return this.dragFill()
+      if (p.inSide && target.closest('.rg-check')) return this.pressCheck(e, p)
+      if (target.closest('.rg-toggle')) return this.toggleRow(p.row)
+      if (target.closest('.rg-fold')) return this.toggleGroup(this.groups[p.col].slice(0, p.level + 1))
       if (!e.shiftKey && !(isMac ? e.metaKey : e.ctrlKey && e.altKey) && this.onBorder(e)) return this.dragCells(p)
     }
     if (!this.rowCount || !this.colCount || p.inFoot) return
@@ -3549,7 +3549,7 @@ export class Grid {
     const rest = add || (e.shiftKey && last) ? (e.shiftKey ? this.selections.slice(0, -1) : this.selections) : []
     this.setSelections([...rest, make(from, p)])
     if (e.button === 2) return
-    if (target.closest('.msm-check') && !e.shiftKey && !add) {
+    if (target.closest('.rg-check') && !e.shiftKey && !add) {
       const o = this.origin(p)
       if (!this.isReadOnly(o.row, o.col)) return this.toggle(o.row, o.col)
     }
@@ -3565,18 +3565,18 @@ export class Grid {
   private tap(e: PointerEvent): void {
     const hit = this.locate(e)
     const p = hit.inHead || hit.inSide || !hit.inside ? hit : { ...hit, ...this.origin(hit) }
-    const menu = (e.target as HTMLElement).closest<HTMLElement>('.msm-menu')
+    const menu = (e.target as HTMLElement).closest<HTMLElement>('.rg-menu')
     if (menu) return this.openColumnMenu(p.col, menu.getBoundingClientRect())
     const pressed = e.target as HTMLElement
-    if (pressed.closest('.msm-toggle')) return this.toggleRow(p.row)
-    if (pressed.closest('.msm-fold')) return this.toggleGroup(this.groups[p.col].slice(0, p.level + 1))
+    if (pressed.closest('.rg-toggle')) return this.toggleRow(p.row)
+    if (pressed.closest('.rg-fold')) return this.toggleGroup(this.groups[p.col].slice(0, p.level + 1))
     if (!p.inside || p.inFoot) return
     const a = this.active
     this.commitEdit()
-    if (p.inSide && (e.target as HTMLElement).closest('.msm-check')) return this.pressCheck(e, p)
+    if (p.inSide && (e.target as HTMLElement).closest('.rg-check')) return this.pressCheck(e, p)
     if (p.inHead) return this.setSelections([this.colsSelection(p.col, p.col)])
     if (p.inSide) return this.setSelections([this.rowsSelection(p.row, p.row)])
-    if ((e.target as HTMLElement).closest('.msm-check') && !this.isReadOnly(p.row, p.col)) {
+    if ((e.target as HTMLElement).closest('.rg-check') && !this.isReadOnly(p.row, p.col)) {
       this.selectOne(p.row, p.col)
       return this.toggle(p.row, p.col)
     }
@@ -3588,8 +3588,8 @@ export class Grid {
   private doubleClick(e: MouseEvent): void {
     if (e.target === this.input) return
     const target = e.target as HTMLElement
-    if (target.classList.contains('msm-handle')) return this.fillDown()
-    if (target.closest('.msm-menu, .msm-toggle, .msm-fold')) return
+    if (target.classList.contains('rg-handle')) return this.fillDown()
+    if (target.closest('.rg-menu, .rg-toggle, .rg-fold')) return
     const edge = this.edgeAt(e)
     if (edge) {
       if (edge.axis === 'col') this.fitColumns([this.cols[edge.index].key])
@@ -3712,7 +3712,7 @@ export class Grid {
     const select = (from: number, to: number) => this.setSelections([byCol ? this.colsSelection(from, to) : this.rowsSelection(from, to)])
     let target = -1
     const line = document.createElement('div')
-    line.className = byCol ? 'msm-drop' : 'msm-drop msm-droprow'
+    line.className = byCol ? 'rg-drop' : 'rg-drop rg-droprow'
     this.view.append(line)
     this.view.style.cursor = 'grabbing'
     const finish = () => {
@@ -3900,7 +3900,7 @@ export class Grid {
     const popup = this.openPopup()
     fillMenu(popup, custom)
     popup.show(x, y)
-    if (byKeyboard) popup.el.querySelector<HTMLElement>('.msm-item:enabled')?.focus()
+    if (byKeyboard) popup.el.querySelector<HTMLElement>('.rg-item:enabled')?.focus()
   }
 
   private formatItems(): MenuItem[] {
@@ -3953,7 +3953,7 @@ export class Grid {
     const span = whole ? this.rangeOf(whole) : { left: col, right: col }
     const selected = this.cols.slice(span.left, span.right + 1).map((c) => c.key)
     const popup = this.openPopup()
-    popup.el.classList.add('msm-filter')
+    popup.el.classList.add('rg-filter')
     const items: (MenuItem | null)[] = [
       { id: 'sortAsc', label: t.sortAsc, checked: order === 'asc', run: () => this.askSort({ key, order: 'asc' }) },
       { id: 'sortDesc', label: t.sortDesc, checked: order === 'desc', run: () => this.askSort({ key, order: 'desc' }) },
@@ -3992,7 +3992,7 @@ function icon(name: 'up' | 'down' | 'menu' | 'filter', className = ''): SVGEleme
   const paths = { up: 'M8 13V3M4 7l4-4 4 4', down: 'M8 3v10M4 9l4 4 4-4', menu: 'M4 6l4 4 4-4', filter: 'M2 3h12L9.5 8.5V13l-3-1.5v-3z' }
   const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg')
   svg.setAttribute('viewBox', '0 0 16 16')
-  svg.setAttribute('class', `msm-icon ${className}`)
+  svg.setAttribute('class', `rg-icon ${className}`)
   svg.setAttribute('aria-hidden', 'true')
   const path = document.createElementNS('http://www.w3.org/2000/svg', 'path')
   path.setAttribute('d', paths[name])
@@ -4002,7 +4002,7 @@ function icon(name: 'up' | 'down' | 'menu' | 'filter', className = ''): SVGEleme
 
 function checkMark(on: boolean): HTMLElement {
   const box = document.createElement('span')
-  box.className = on ? 'msm-check msm-on' : 'msm-check'
+  box.className = on ? 'rg-check rg-on' : 'rg-check'
   return box
 }
 
