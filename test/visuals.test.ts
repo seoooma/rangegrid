@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { parseNumbers } from '../src/cellTypes'
-import { barScale, barSpan, iconLevel, linePath } from '../src/visuals'
+import { barScale, barSpan, heatColor, heatRate, heatScale, iconLevel, inkOn, linePath } from '../src/visuals'
 
 describe('アイコン', () => {
   it('名前だけなら 0 を境に分ける', () => {
@@ -37,5 +37,24 @@ describe('折れ線', () => {
   })
   it.each([['3, 5,4', [3, 5, 4]], ['1.5、,２', [1.5, null, 2]], ['7', [7]], ['', null], ['3, x', '3, x']])('%s を読む', (a, b) => {
     expect(parseNumbers(a)).toEqual(b)
+  })
+})
+
+describe('ヒートマップ', () => {
+  it('両端は列の最小と最大、中はその真ん中。0 は含めない', () => {
+    expect(heatScale({}, () => [30, 50, 'x', null, NaN])).toEqual([30, 40, 50])
+    expect(heatScale({ min: 0 }, () => [30, 50])).toEqual([0, 25, 50])
+    expect(heatScale({ mid: 0, max: 9 }, () => [-3, 50])).toEqual([-3, 0, 9])
+  })
+  it('中の値を境に、両側を別々に割り振り、範囲を越えた分は端の色にする', () => {
+    expect([-10, -5, 0, 50, 100, 999, -99].map((v) => heatRate(v, [-10, 0, 100]))).toEqual([0, 0.25, 0.5, 0.75, 1, 1, 0])
+    // 全部同じ値、中の値が範囲の外
+    expect(heatRate(7, [7, 7, 7])).toBe(0.5)
+    expect([5, 10].map((v) => heatRate(v, [5, 0, 10]))).toEqual([0.75, 1])
+  })
+  it('色を混ぜ、読みやすい文字色を選ぶ', () => {
+    expect(heatColor([[255, 255, 255], [255, 0, 0]], 0.5)).toEqual([255, 128, 128])
+    expect(heatColor([[0, 0, 0], [100, 100, 100], [200, 0, 0]], 0.75)).toEqual([150, 50, 50])
+    expect([inkOn([255, 235, 132]), inkOn([20, 40, 120])]).toEqual(['#1b1e24', '#fff'])
   })
 })

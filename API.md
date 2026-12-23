@@ -4,7 +4,7 @@
 [README](README.md) / [Changelog](CHANGELOG.md)
 
 - Getting started: [Quick start](#quick-start), [React](#react), [Vue](#vue), [Angular](#angular)
-- Data and columns: [Data](#data), [Columns](#columns), [Cell types](#cell-types), [Icons, bars and sparklines](#icons-bars-and-sparklines), [Validation](#validation), [Custom cells](#custom-cells), [Events](#events)
+- Data and columns: [Data](#data), [Columns](#columns), [Cell types](#cell-types), [Icons, bars and sparklines](#icons-bars-and-sparklines), [Heatmap](#heatmap), [Validation](#validation), [Custom cells](#custom-cells), [Events](#events)
 - Editing: [Selection and clipboard](#selection-and-clipboard), [Merge cells](#merge-cells), [Formatting and comments](#formatting-and-comments), [Formulas](#formulas), [Rows and columns](#rows-and-columns)
 - Viewing: [Sort and filter](#sort-and-filter), [Grouping and subtotals](#grouping-and-subtotals), [Tree rows](#tree-rows), [Row detail](#row-detail), [Panels and menus](#panels-and-menus), [Pagination](#pagination)
 - Large data and files: [Load from a server](#load-from-a-server), [Live updates](#live-updates), [Excel and CSV](#excel-and-csv)
@@ -348,6 +348,57 @@ Users edit and paste the numbers as text, such as `3, 5, 4`.
 ### In Excel files
 
 `writeXlsx` keeps them as features of Excel: icon sets, data bars and sparklines. Icons and bars change with the value there too. The numbers of the lines go to a hidden sheet, so edit that sheet to change a line. `readXlsx` reads the values, but not the icon, bar and line settings.
+
+## Heatmap
+
+Color the background of numbers by their size, with column settings alone.
+
+```ts
+const grid = new Grid(element, {
+  data: [
+    { shop: 'Shibuya', visitors: 1840, profit: 380, wait: 4 },
+    { shop: 'Ueno', visitors: 960, profit: -150, wait: 12 },
+    { shop: 'Umeda', visitors: 1520, profit: 210, wait: 7 },
+    { shop: 'Namba', visitors: 610, profit: -40, wait: 2 },
+    { shop: 'Sakae', visitors: 1180, profit: 90, wait: 9 },
+  ],
+  columns: [
+    { key: 'shop', title: 'Store', width: 100 },
+    { key: 'visitors', title: 'Visitors', type: 'numeric', format: { useGrouping: true }, heatmap: true },
+    { key: 'profit', title: 'Profit', type: 'numeric', heatmap: { mid: 0, colors: ['#f8696b', '#ffffff', '#5a8ac6'] } },
+    { key: 'wait', title: 'Wait (min)', type: 'numeric', width: 160, heatmap: { colors: ['#63be7b', '#ffeb84', '#f8696b'] } },
+  ],
+})
+```
+
+With `heatmap: true`, the smallest value of the column has no color, and the largest has the strongest. Rows hidden by a filter count too. The colors follow every edit. With `dataSource`, set `min` and `max`, since only loaded rows are known.
+
+### Choose the colors
+
+Pass two or three colors, from low to high. The text turns dark or light so that it stays readable.
+
+```ts
+{ key: 'delay', type: 'numeric', heatmap: { colors: ['#63be7b', '#ffeb84', '#f8696b'] } } // less is better
+{ key: 'profit', type: 'numeric', heatmap: { mid: 0, colors: ['#f8696b', '#ffffff', '#5a8ac6'] } } // losses and gains
+```
+
+`mid` is the value of the middle color. Without `colors`, the color is the CSS variable `--rg-heat`, which also has a value for the dark theme.
+
+### Compare columns
+
+Each column has its own scale. To compare columns, such as the hours of a day, give them the same `min` and `max`.
+
+```ts
+const hours = ['9:00', '10:00', '11:00'].map((key) => ({ key, title: key, type: 'numeric', heatmap: { min: 0, max: 50 } }))
+```
+
+### With other settings
+
+`heatmap` can be used together with [`icons` and `bar`](#icons-bars-and-sparklines). It covers the background color of the cell itself, as in Excel, but errors, search hits and a `className` from `cells` show over it. A `renderer` replaces it.
+
+### In Excel files
+
+`writeXlsx` keeps it as a color scale of Excel, so the colors change with the values there too. Excel keeps the text black, so choose light colors for files. If you export only some rows, the scale fits those rows. `readXlsx` reads the values, but not the heatmap setting.
 
 ## Validation
 
@@ -854,7 +905,7 @@ download(await writeXlsx(grid, { sheetName: 'Orders' }), 'orders.xlsx')
 console.log(grid.toCsv())
 ```
 
-Values, types, formats, merged cells, widths, frozen panes, formulas, and [icons, bars and sparklines](#icons-bars-and-sparklines) are written. Pass an array of `{ grid, options }` to make several sheets.
+Values, types, formats, merged cells, widths, frozen panes, formulas, [icons, bars and sparklines](#icons-bars-and-sparklines), and [heatmaps](#heatmap) are written. Pass an array of `{ grid, options }` to make several sheets.
 
 ### Open a file
 
@@ -913,6 +964,7 @@ Colors and the font are CSS variables. Set them on the container or any element 
 | `--rg-readonly` | Read-only text |
 | `--rg-good` / `--rg-fair` / `--rg-poor` | High, middle and low icons |
 | `--rg-bar` / `--rg-bar-negative` | Bars |
+| `--rg-heat` | Heatmap color of the largest value |
 
 Row height and header height are the options `rowHeight` and `headerHeight`.
 
@@ -1116,6 +1168,7 @@ Settings for each item of `columns`.
 | `format` | `Intl.NumberFormatOptions` | Number format for type 'numeric', for example { style: 'currency', currency: 'USD' } |
 | `icons` | `IconSet \| IconOptions` | Icon chosen by the value, for type 'numeric'. A name alone splits at 0: above, exactly 0, and below |
 | `bar` | `boolean \| BarOptions` | Bar behind the value, for type 'numeric'. true fits the ends to 0 and the values of the column |
+| `heatmap` | `boolean \| HeatmapOptions` | Background color that follows the value, for type 'numeric'. true fits the colors to the smallest and largest value of the column |
 | `sparkline` | `SparklineOptions` | Color and range of the line, for type 'sparkline' |
 | `options` | `(string \| Option)[] \| ((query: string, ctx: CellContext) => (string \| Option)[] \| Promise<(string \| Option)[]>)` | Choices for 'select' and 'multiselect'. With { value, label }, the label is shown and the value is stored. For 'select', a function receives the typed text and returns the choices, or a promise of them |
 | `checkedValue` | `unknown` | Value stored for a checked box, in place of true |
@@ -1374,6 +1427,15 @@ type IconSet = 'arrows' | 'triangles' | 'lights' | 'marks'
 | `color` | `string` | Any CSS color. Excel files keep #rrggbb and rgb() |
 | `negativeColor` | `string` | Color of bars below 0, which grow to the left |
 | `showValue` | `boolean` | false shows only the bar |
+
+### HeatmapOptions
+
+| Name | Type | Description |
+|---|---|---|
+| `min` | `number` | Value of the first color. Defaults to the smallest value of the column |
+| `mid` | `number` | Value of the middle color, for example 0 to separate gains from losses. Defaults to halfway between min and max |
+| `max` | `number` | Value of the last color. Defaults to the largest value of the column |
+| `colors` | `[string, string] \| [string, string, string]` | Two or three CSS colors, from low to high. CSS variables cannot be used. Defaults to the background color and --rg-heat |
 
 ### SparklineOptions
 
