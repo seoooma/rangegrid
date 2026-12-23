@@ -11,22 +11,22 @@ export interface RowItem {
 export type Op =
   | { type: 'set'; source: number; key: Key; from: unknown; to: unknown }
   | { type: 'insert' | 'remove'; items: RowItem[] }
-  /** from から count 行を抜き、抜いたあとの to の位置に入れる */
+  /** Takes out count rows from from, and inserts them at to as counted after taking them out */
   | { type: 'move'; from: number; count: number; to: number }
   | { type: 'merge'; from: Range[]; to: Range[] }
   | { type: 'format'; source: number; key: Key; from: CellFormat | undefined; to: CellFormat | undefined }
   | { type: 'columns'; from: Column[]; to: Column[]; fromFixed: number; toFixed: number }
-  /** 全行の項目を増減する。values は元データの行順で、null なら空 */
+  /** Adds or removes a field in all rows. values are in the order of the source data, and null means empty */
   | { type: 'field'; action: 'insert' | 'remove'; key: Key; values: unknown[] | null }
 
-/** dataSource から、まだ届いていない行 */
+/** A row that has not arrived from dataSource yet */
 export const PENDING: Row = Object.freeze({})
 
 const copyRow = (r: Row): Row => (Array.isArray(r) ? r.slice() : { ...r })
 
 type Bag = Record<Key, unknown>
 
-/** 'address.city' のように、入れ子の中を指す key か。その名前の項目がじかにあれば、そちらを使う */
+/** Whether the key points inside nested data, like 'address.city'. A field with that exact name takes priority */
 const isPath = (row: Row, key: Key): key is string => typeof key === 'string' && key.includes('.') && !Array.isArray(row) && !Object.hasOwn(row, key)
 
 export function readCell(row: Row, key: Key): unknown {
@@ -36,7 +36,7 @@ export function readCell(row: Row, key: Key): unknown {
 
 const UNSAFE = new Set(['__proto__', 'constructor', 'prototype'])
 
-/** 入れ子の途中は作り直し、渡されたデータの中身を書き換えない */
+/** Copies the objects on the way to a nested value, so that the given data is not changed */
 export function writeCell(row: Row, key: Key, value: unknown): void {
   if (!isPath(row, key)) {
     ;(row as Bag)[key] = value
@@ -52,21 +52,21 @@ export function writeCell(row: Row, key: Key, value: unknown): void {
   at[path[path.length - 1]] = value
 }
 
-/** 元データの行と、並べ替え・絞り込み後の見え方の対応を持つ */
+/** Holds the rows of the source data and how they map to the view after sorting and filtering */
 export class RowModel {
   rows: Row[] = []
-  /** 画面上の順に並べた元データの行番号。null は元データと同じ並び */
+  /** Row numbers in the source data, in the order on screen. null means the same order as the source data */
   view: number[] | null = null
-  /** 見出しや明細など、画面にだけ出す行。view の負の番号が指す */
+  /** Rows that are only on screen, such as headings and details. Negative numbers in view refer to them */
   extras: Extra[] = []
   private extraAt = new WeakMap<Row, Extra>()
   heights = new Map<number, number>()
-  /** 結合セル。行は元データの行番号 */
+  /** Merged cells. Rows are row numbers in the source data */
   merges: Range[] = []
-  /** 隠した行と、チェックを付けた行。行そのものを鍵にするので、並びが変わってもずれない */
+  /** Hidden rows and checked rows. The row itself is the key, so changes in order do not affect them */
   hidden = new Set<Row>()
   checked = new Set<Row>()
-  /** 中身に合わせて測った高さ */
+  /** Heights measured from the content */
   autoHeights = new WeakMap<Row, number>()
 
   load(rows: readonly Row[]): void {
@@ -86,7 +86,7 @@ export class RowModel {
     for (const r of rows) this.rows.push(copyRow(r))
   }
 
-  /** サーバーから届いた行を置く。足りなければ伸ばす */
+  /** Stores rows that arrived from the server, growing the list if needed */
   put(start: number, rows: readonly Row[]): void {
     while (this.rows.length < start) this.rows.push(PENDING)
     rows.forEach((r, i) => (this.rows[start + i] = copyRow(r)))
@@ -98,12 +98,12 @@ export class RowModel {
     if (total > from) this.rows.fill(PENDING, from)
   }
 
-  /** 編集、書式、チェックのどれかがあり、手放すと失われる行か */
+  /** Whether the row has edits, formats or a check that would be lost if it were released */
   isTouched(row: Row): boolean {
     return this.originals.has(row) || this.checked.has(row) || this.hidden.has(row) || (this.hasFormats && !!this.formats.get(row)?.size)
   }
 
-  /** 画面の外で値が変わった。利用者が編集中の項目は、起点だけを新しくする。書き換えた項目を返す */
+  /** A value changed outside the grid. For fields the user has edited, only the baseline is updated. Returns the fields that were written */
   merge(row: Row, next: Row): Key[] {
     const old = this.originals.get(row)
     const keys: Key[] = Array.isArray(next) ? next.map((_, i) => i) : Object.keys(next)
@@ -120,7 +120,7 @@ export class RowModel {
     })
   }
 
-  /** 差分にも履歴にも残さずに消す */
+  /** Removes rows without leaving them in the changes or the history */
   drop(gone: Set<Row>): void {
     const moved: number[] = []
     let n = 0
@@ -135,10 +135,10 @@ export class RowModel {
     }
   }
 
-  /** 行そのものを鍵にするので、並べ替えや行の増減で番号が変わってもずれない */
+  /** The row itself is the key, so sorting or adding and removing rows does not affect it */
   private formats = new WeakMap<Row, Map<Key, CellFormat>>()
   hasFormats = false
-  /** 文字サイズを付けたセルがあるか。なければ、行の高さを決めるときに書式を見なくて済む */
+  /** Whether any cell has a font size. If not, formats need not be read to find row heights */
   hasSizes = false
 
   format(row: Row, key: Key): CellFormat | undefined {
@@ -164,14 +164,14 @@ export class RowModel {
     this.hasSizes = false
   }
 
-  /** 変更前の値。行は増減や並べ替えで番号が変わるので、行そのものを鍵にする */
+  /** Values before changes. Row numbers change by adding, removing and sorting, so the row itself is the key */
   private originals = new Map<Row, Map<Key, unknown>>()
   private added = new Set<Row>()
   private removed = new Set<Row>()
-  /** 列の削除で外した「変更前の値」。削除を元に戻したときに使う */
+  /** Values before changes that were taken out when a column was removed. Used when the removal is undone */
   private stash = new WeakMap<unknown[], Map<Row, unknown>>()
 
-  /** unsaved に当たる行は、追加したままとして残す */
+  /** Rows that match unsaved stay marked as added */
   markSaved(unsaved: (row: Row) => boolean = () => false): void {
     this.originals.clear()
     this.added = new Set([...this.added].filter(unsaved))
@@ -200,7 +200,7 @@ export class RowModel {
 
   private formatStash = new WeakMap<unknown[], Map<Row, CellFormat>>()
 
-  /** 列の増減に合わせて、書式の列を付け替える */
+  /** Moves formats to the right columns when columns are added or removed */
   private moveFormats(action: 'insert' | 'remove', key: Key, values: unknown[] | null): void {
     if (!this.hasFormats) return
     const dropped = new Map<Row, CellFormat>()
@@ -256,12 +256,12 @@ export class RowModel {
     for (const x of extras) this.extraAt.set(x.row, x)
   }
 
-  /** 画面にだけある行なら、その中身 */
+  /** The content, if the row is only on screen */
   extra(row: Row): Extra | undefined {
     return this.extras.length ? this.extraAt.get(row) : undefined
   }
 
-  /** fit は、手で変えても測ってもいない行の高さを返す。既定の高さでよければ undefined */
+  /** fit returns the height of a row that was neither resized nor measured, or undefined for the default height */
   visualHeights(auto: boolean, fit?: (row: Row, source: number) => number | undefined): Map<number, number> {
     if (!this.view && !this.hidden.size && !auto && !fit) return new Map(this.heights)
     const out = new Map<number, number>()
@@ -359,7 +359,7 @@ export class RowModel {
   }
 }
 
-/** 行をまとめて動かしたあとの番号 */
+/** Row number after several rows were moved together */
 export function movedTo(i: number, from: number, count: number, to: number): number {
   if (i >= from && i < from + count) return i - from + to
   const rest = i < from ? i : i - count

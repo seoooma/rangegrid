@@ -13,7 +13,7 @@ const $ = (id) => document.getElementById(id)
 
 const store = {
   get: (key) => { try { return localStorage.getItem(`rangegrid-${key}`) } catch { return null } },
-  set: (key, value) => { try { localStorage.setItem(`rangegrid-${key}`, value) } catch { /* 保存できない環境では、覚えないだけ */ } },
+  set: (key, value) => { try { localStorage.setItem(`rangegrid-${key}`, value) } catch { /* where nothing can be stored, it is just not remembered */ } },
 }
 let lang = store.get('lang') ?? 'en'
 let framework = FRAMEWORKS.includes(store.get('framework')) ? store.get('framework') : 'JavaScript'
@@ -21,7 +21,7 @@ const t = (en, ja) => (lang === 'ja' ? ja : en)
 const pick = (pair) => t(pair[0], pair[1])
 const theme = () => document.documentElement.dataset.theme || 'auto'
 
-/** ページを移るときに片付けるもの */
+/** Things to clean up when moving to another page */
 let cleanup = []
 const mount = (host, options) => {
   const grid = new Grid(host, { theme: theme(), ...options })
@@ -37,19 +37,19 @@ const el = (tag, props = {}, ...kids) => {
 const esc = (s) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c])
 
 async function download(blob, name) {
-  // claude.ai の中では、専用の口からしか保存できない
+  // Inside claude.ai, files can only be saved through its own function
   const box = await window.claude?.use?.('downloads').catch(() => null)
   if (box) await box.save({ filename: name, data: blob })
   else saveFile(blob, name)
 }
 
-// ---------------------------------------------------------------- コード
+// ---------------------------------------------------------------- Code
 
 const TOKENS = /(\/\/.*|\/\*[\s\S]*?\*\/|<!--[\s\S]*?-->)|('(?:[^'\\\n]|\\.)*'|"(?:[^"\\\n]|\\.)*"|`(?:[^`\\]|\\.)*`)|\b(import|from|export|const|let|new|return|async|await|for|of|if|else|function|class|type|null|undefined|true|false)\b|\b(\d[\d_.]*)\b/g
 const highlight = (code) => {
   let out = '', at = 0
   for (const m of code.matchAll(TOKENS)) {
-    // URL の // はコメントではない
+    // The // of a URL is not a comment
     if (m[1]?.startsWith('//') && code[m.index - 1] === ':') continue
     out += esc(code.slice(at, m.index)) + `<span class="${m[1] ? 'c' : m[2] ? 's' : m[3] ? 'k' : 'n'}">${esc(m[0])}</span>`
     at = m.index + m[0].length
@@ -87,7 +87,7 @@ const dedent = (s) => {
   const n = Math.min(...lines.filter((l) => l.trim()).map((l) => /^ */.exec(l)[0].length))
   return lines.map((l) => l.slice(n)).join('\n')
 }
-/** 例の関数の中身を、読む人が自分のコードに貼れる形にする */
+/** Turns the body of an example into code that readers can paste into their own */
 const readable = (s) => s
   .replace(/\bt\('((?:[^'\\]|\\.)*)', '((?:[^'\\]|\\.)*)'\)/g, (_, en, ja) => `'${t(en, ja)}'`)
   .replace(/\bt\(([\d.]+), ([\d.]+)\)/g, (_, en, ja) => t(en, ja))
@@ -121,7 +121,7 @@ function exampleCode(ex) {
   return `import { Component } from '@angular/core'\nimport { RangeGrid } from 'rangegrid/angular'\n${head}${xlsx}\n${options}\n@Component({\n  selector: 'app-example',\n  imports: [RangeGrid],\n  styles: 'range-grid { height: ${height}px }',\n  template: '<range-grid [options]="options" />',\n})\nexport class Example {\n  options = options\n}\n${note}`
 }
 
-// ---------------------------------------------------------------- 例
+// ---------------------------------------------------------------- Examples
 
 const plain = (v) => (typeof v === 'string' ? v : JSON.stringify(v))
 const logger = (out) => (...args) => {
@@ -136,7 +136,7 @@ function example(name) {
   const tools = { log: logger(out), download, writeXlsx }
   const bar = el('div', { className: 'bar' })
   const box = el('div', { className: 'example', id: `example-${name}` }, host)
-  // 置き場所の大きさが決まってから作る
+  // Create it after the size of its container is known
   queueMicrotask(() => {
     const grid = mount(host, ex.options(t, { ...tools, rows: ex.rows && orders(ex.rows, t) }))
     ex.after?.(grid)
@@ -162,7 +162,7 @@ function languageSelect(value, change) {
   return s
 }
 
-// ---------------------------------------------------------------- 説明の本文
+// ---------------------------------------------------------------- Text of the docs
 
 const inline = (s) => esc(s)
   .replace(/`([^`]+)`/g, '<code>$1</code>')
@@ -239,7 +239,7 @@ function docs(id) {
   return [el('div', { className: 'docs' }, menu(id), el('main', {}, article))]
 }
 
-// ---------------------------------------------------------------- 入口とデモ
+// ---------------------------------------------------------------- Home and demo
 
 const FEATURES = [
   ['selection', 'Copy and paste ranges', '範囲のコピーと貼り付け', 'Select like in Excel and move data to and from Excel and Google Sheets.', 'Excel と同じように選び、Excel や Google スプレッドシートとの間で移せます。'],
@@ -255,7 +255,7 @@ function home() {
   const stage = el('div', { className: 'stage' })
   const install = el('button', { type: 'button', className: 'copy' }, 'npm install rangegrid', el('span', { textContent: t('Copy', 'コピー') }))
   install.onclick = async () => {
-    try { await navigator.clipboard.writeText('npm install rangegrid'); install.lastChild.textContent = t('Copied', 'コピーしました') } catch { /* 文字はボタンに見えている */ }
+    try { await navigator.clipboard.writeText('npm install rangegrid'); install.lastChild.textContent = t('Copied', 'コピーしました') } catch { /* the text is visible on the button */ }
   }
   queueMicrotask(() => {
     const { options, select } = samples[0]
@@ -376,7 +376,7 @@ function demo() {
   return [el('main', { className: 'demo' }, el('h1', { textContent: t('Demo', 'デモ') }), tabs, about, tools, el('p', { className: 'hint', textContent: t('Every part can be turned on or off with an option. Try it:', '画面の部品は、どれも設定で出し入れできます。押して試せます。') }), settings, el('p', { className: 'now' }, code), stage, el('p', { className: 'hint', textContent: t('Events appear here as you work. All data is made up.', '操作すると、届いたイベントがここに出ます。データはすべて架空です。') }), out)]
 }
 
-// ---------------------------------------------------------------- 画面の切り替え
+// ---------------------------------------------------------------- Switching pages
 
 function render() {
   for (const fn of cleanup.splice(0)) fn()

@@ -9,7 +9,7 @@ const h = <K extends keyof HTMLElementTagNameMap>(tag: K, className = '', text =
   return el
 }
 
-/** メニューや選択肢を出す小窓。画面からはみ出さない位置に置く */
+/** Small window for menus and choices. Placed so that it stays on screen */
 export class Popup {
   readonly el = h('div', 'rg-popup')
   private outside = (e: Event) => {
@@ -28,7 +28,7 @@ export class Popup {
     document.addEventListener('pointerdown', this.outside, true)
   }
 
-  /** (x, y) の下に置く。下に入らなければ y - flip の上に置く */
+  /** Places it below (x, y), or above y - flip if it does not fit below */
   show(x: number, y: number, flip = 0): void {
     const { offsetWidth: w, offsetHeight: ht } = this.el
     const left = Math.max(4, Math.min(x, innerWidth - w - 4))
@@ -37,7 +37,7 @@ export class Popup {
     this.el.style.top = `${top}px`
   }
 
-  /** 中身が増えて下にはみ出したら、入る位置まで上げる */
+  /** If the content grew past the bottom, moves up to where it fits */
   fit(): void {
     const r = this.el.getBoundingClientRect()
     if (r.bottom > innerHeight - 4) this.el.style.top = `${Math.max(4, innerHeight - 4 - r.height)}px`
@@ -84,7 +84,7 @@ function menuEntries(popup: Popup, items: (MenuItem | null)[]): HTMLElement[] {
       })
       return b
     }
-    // 指でも使えるよう、横に重ねず下に開く
+    // Open below instead of to the side, so that it also works by touch
     const sub = h('div', 'rg-sub')
     sub.hidden = true
     sub.append(...menuEntries(popup, item.items))
@@ -113,7 +113,7 @@ export function fillMenu(popup: Popup, items: (MenuItem | null)[]): void {
   })
 }
 
-/** 1行だけの入力。空のままでは確定しない */
+/** Input of one line. Cannot be confirmed while empty */
 export function fillPrompt(popup: Popup, label: string, value: string, done: (text: string) => void): void {
   const input = h('input', 'rg-search')
   input.type = 'text'
@@ -121,7 +121,7 @@ export function fillPrompt(popup: Popup, label: string, value: string, done: (te
   input.setAttribute('aria-label', label)
   input.addEventListener('keydown', (e) => {
     if (e.key !== 'Enter' || e.isComposing || e.keyCode === 229) return
-    // 閉じた後にフォーカスが戻ったセルへ、改行が入るのを防ぐ
+    // Keep a line break from being typed into the cell that gets the focus back after closing
     e.preventDefault()
     const text = input.value.trim()
     if (!text) return
@@ -129,14 +129,14 @@ export function fillPrompt(popup: Popup, label: string, value: string, done: (te
     if (text !== value) done(text)
   })
   popup.el.append(input)
-  // 開いたきっかけのクリックが終わってから移さないと、フォーカスを取り返される
+  // Move the focus after the click that opened it has finished, or the focus is taken back
   setTimeout(() => {
     input.focus()
     input.select()
   })
 }
 
-/** 複数行の入力。Ctrl+Enter でも保存する */
+/** Input of several lines. Ctrl+Enter also saves */
 export function fillNote(popup: Popup, label: string, save: string, value: string, done: (text: string) => void): void {
   const area = h('textarea', 'rg-search')
   area.rows = 4
@@ -160,7 +160,7 @@ export function fillNote(popup: Popup, label: string, save: string, value: strin
   setTimeout(() => area.focus())
 }
 
-/** チェックを付けて複数選ぶ一覧 */
+/** List for choosing several items with checkboxes */
 export function fillChecks(host: HTMLElement, options: { value: unknown; label: string }[], value: unknown[], change: (value: unknown[]) => void): void {
   const picked = new Set(value)
   const list = h('div', 'rg-list rg-checks')
@@ -172,7 +172,7 @@ export function fillChecks(host: HTMLElement, options: { value: unknown; label: 
     box.addEventListener('change', () => {
       if (box.checked) picked.add(o.value)
       else picked.delete(o.value)
-      // 選んだ順ではなく、選択肢の順にそろえる
+      // Use the order of the choices, not the order of selection
       const known = options.map((x) => x.value)
       change([...known.filter((v) => picked.has(v)), ...value.filter((v) => !known.includes(v) && picked.has(v))])
     })
@@ -192,11 +192,11 @@ export function fillChecks(host: HTMLElement, options: { value: unknown; label: 
 
 const SHOWN = 300
 
-/** 値の一覧にチェックを付けて絞り込む部品 */
+/** Filter with checkboxes in a list of values */
 export function fillFilter(
   popup: Pick<Popup, 'el' | 'fit' | 'close'>,
   t: Language['t'],
-  /** null なら、値の一覧を出さず条件だけにする */
+  /** null shows only the conditions, without the list of values */
   all: string[] | null,
   checked: Set<string>,
   ops: Condition['op'][],
@@ -218,7 +218,7 @@ export function fillFilter(
   }
   const enter = (e: KeyboardEvent) => {
     if (e.key !== 'Enter' || e.isComposing || e.keyCode === 229) return
-    // 閉じた後にフォーカスが戻ったセルへ、改行が入るのを防ぐ
+    // Keep a line break from being typed into the cell that gets the focus back after closing
     e.preventDefault()
     submit()
   }
@@ -285,7 +285,7 @@ export function fillFilter(
     apply(picked.length === values.length ? null : picked, ready ? { op: name, ...(needsValue(name) && { value: first.value }), ...(name === 'between' && { value2: second.value }) } : null)
   }
   search.addEventListener('input', () => {
-    // 検索したら、当たったものだけを選んだ状態から始める（Excel と同じ）
+    // After a search, start with only the matches selected, as in Excel
     for (const v of matches()) checked.add(v)
     draw()
   })

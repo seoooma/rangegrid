@@ -624,7 +624,7 @@ export interface GridOptions extends EventOptions {
   /** false rejects values that fail validation. By default they are accepted and marked */
   allowInvalid?: boolean
 
-  // 直前に呼ばれ、false を返すと取り消せるもの
+  // Called just before the action, which returning false cancels
   /** Before values change. newValue can also be replaced */
   beforeChange?: (changes: Change[], source: ChangeSource) => boolean | void
   /** Before the user sorts */

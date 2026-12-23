@@ -204,7 +204,7 @@ const sales = () => {
     },
   }
 }
-// 100万行を持つサーバーの代わり。返事が来るまで少し待たせる
+// Stands in for a server with 1,000,000 rows. Replies after a short delay
 const server = () => {
   const row = (i) => ({ id: i + 1, name: `${customers[i * 13 % 8]} ${i % 97 + 1}号店`, city: ['札幌', '仙台', '東京', '名古屋', '大阪', '福岡'][i * 5 % 6], stock: (i * 7919) % 1000 })
   return {
@@ -331,7 +331,7 @@ $('open').onchange = async (e) => {
 }
 $('undo').onclick = () => { grid.undo(); grid.focus() }
 $('redo').onclick = () => { grid.redo(); grid.focus() }
-// 選択範囲のすぐ後ろに足す
+// Insert right after the selection
 $('addrow').onclick = () => { const r = grid.getSelection().at(-1); const at = r ? r.bottom + 1 : grid.rowCount; grid.insertRows(at); grid.select({ top: at, left: r?.left ?? 0 }); grid.focus() }
 $('addcol').onclick = () => { const r = grid.getSelection().at(-1); const at = r ? r.right + 1 : grid.colCount; grid.insertColumns(at); grid.select({ top: r?.top ?? 0, left: at }); grid.focus() }
 $('find').onclick = () => grid.openSearch()

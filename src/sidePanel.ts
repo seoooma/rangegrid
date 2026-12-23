@@ -14,7 +14,7 @@ export interface PanelColumn {
 export interface PanelState {
   columns: PanelColumn[]
   groupBy: Key[]
-  /** 列の並べ替えと表示の切り替えができる */
+  /** Columns can be reordered, shown and hidden */
   layout: boolean
   grouping: boolean
 }
@@ -36,7 +36,7 @@ const make = <K extends keyof HTMLElementTagNameMap>(tag: K, className = '', tex
   return el
 }
 
-/** 表の右に置く、列と絞り込みの操作欄 */
+/** Panel for columns and filters at the right of the grid */
 export class SidePanel {
   readonly el = make('div', 'rg-side')
   private body = make('div', 'rg-sidebody')
@@ -78,7 +78,7 @@ export class SidePanel {
     this.hooks.toggled(name)
   }
 
-  /** 列や絞り込みが変わっていれば描き直す */
+  /** Draws again if columns or filters changed */
   update(): void {
     if (!this.open) return
     const s = this.hooks.state()
@@ -103,7 +103,7 @@ export class SidePanel {
     i.dataset.id = 'search'
     i.value = this.query
     i.addEventListener('input', (e) => {
-      // 変換中に描き直すと、入力が途切れる
+      // Drawing during IME composition would interrupt the input
       if ((e as InputEvent).isComposing) return
       this.query = i.value
       this.update()

@@ -33,10 +33,10 @@ export const en = {
 }
 export type Labels = typeof en
 
-/** 画面の文字と、その言語での数の書き方 */
+/** Interface text, and how numbers are written in the language */
 export interface Language {
   tag: string
-  /** 小数点。'1.234,5' と書く言語では ',' */
+  /** Decimal separator. ',' in languages that write '1.234,5' */
   decimal: string
   t: Labels & { number: (n: number, options?: Intl.NumberFormatOptions) => string }
 }
@@ -56,13 +56,13 @@ const canonical = (tag: string): string | undefined => {
   }
 }
 
-/** 'auto' はページの lang、なければブラウザの言語に合わせる */
+/** 'auto' follows the lang of the page, or else the language of the browser */
 function resolveTag(locale: string): string {
   if (locale !== 'auto') return canonical(locale) ?? 'en'
   return canonical(document.documentElement.lang) ?? canonical(navigator.language ?? '') ?? 'en'
 }
 
-/** 同じ言語の中で最も近いものを探す。zh-HK は繁体字の zh-TW、pt は pt-BR になる */
+/** Finds the closest entry within the same language. zh-HK becomes zh-TW (traditional), and pt becomes pt-BR */
 function findLabels(tag: string): Labels {
   const exact = registry.get(tag.toLowerCase())
   if (exact) return exact

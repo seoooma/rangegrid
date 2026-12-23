@@ -1,6 +1,6 @@
 import { orders } from './examples.js'
 
-/** デモのページで切り替えられる表。どれも架空のデータ */
+/** Grids that can be switched on the demo page. All data is made up */
 export const samples = [
   {
     id: 'orders', title: ['Orders', '受注一覧'], file: true,

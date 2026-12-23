@@ -141,7 +141,7 @@
 .rg-level2 { color: var(--rg-good); }
 .rg-level1 { color: var(--rg-fair); }
 .rg-level0 { color: var(--rg-poor); }
-/* 棒は、セルの背景より上、文字より下に置く */
+/* Bars go above the background of the cell and below its text */
 .rg-barred { isolation: isolate; }
 .rg-bar, .rg-axis { position: absolute; z-index: -1; top: 4px; bottom: 4px; }
 .rg-bar { background: var(--rg-bar); border-radius: 2px; }
@@ -187,7 +187,7 @@
   cursor: crosshair;
 }
 .rg-handle::after { content: ''; position: absolute; inset: -4px; }
-/* 指で選んだときの、範囲のつまみとボタン */
+/* Handles and buttons for a range selected by touch */
 .rg-grip { position: absolute; z-index: 6; width: 44px; height: 44px; margin: -22px 0 0 -22px; touch-action: none; cursor: grab; }
 .rg-grip::after { content: ''; position: absolute; inset: 14px; border: 2px solid var(--rg-bg); border-radius: 50%; background: var(--rg-accent); box-shadow: 0 0 0 1px var(--rg-accent); }
 .rg-grip.rg-fill::after { border-radius: 2px; }
