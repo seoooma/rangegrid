@@ -330,7 +330,7 @@ await test('検索: 画面外も探し、Enter で進む', async () => {
 })
 await test('集計行は編集と絞り込みに追従し、グループ見出しで列をまとめて選ぶ', async () => {
   const total = () => page.locator('.msm-pane-foot .msm-total').evaluateAll((e) => e.map((x) => x.textContent).filter(Boolean))
-  const want = () => page.evaluate(() => { let s = 0; for (let r = 0; r < grid.rowCount; r++) s += grid.getValue(r, 'qty') ?? 0; return String(s) })
+  const want = () => page.evaluate(() => { let s = 0; for (let r = 0; r < grid.rowCount; r++) s += grid.getValue(r, 'qty') ?? 0; return s.toLocaleString('ja-JP') })
   assert.equal((await total())[0], await want())
   await pick(0, 3); await page.keyboard.type('5000'); await press('Enter'); assert.equal((await total())[0], await want())
   await page.evaluate(() => grid.setFilter('status', { values: ['取消'] })); await settle(); assert.equal((await total())[0], await want())
