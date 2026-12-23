@@ -34,6 +34,14 @@ export interface Column {
   hidden?: boolean
   /** false かメッセージを返すと、そのセルをエラー表示にする */
   validator?: (value: unknown, ctx: CellContext) => boolean | string
+  /** 追加した行に最初から入れる値。関数にすると行ごとに呼ぶ */
+  defaultValue?: unknown
+  /** 表示用の文字列を作る。絞り込みと検索もこの文字列で行う */
+  formatter?: (value: unknown) => string
+  /** 入力・貼り付けされた文字列を値に変換する */
+  parser?: (text: string) => unknown
+  /** 独自エディター。host に部品を置き、片付ける関数を返す。Enter、F2、ダブルクリックで開く */
+  editor?: (host: HTMLElement, ctx: EditorContext) => (() => void) | void
   /** セルの中身を自分で描く。文字列を返すとテキストとして表示する（HTMLとしては解釈しない） */
   renderer?: (el: HTMLElement, value: unknown, ctx: CellContext) => string | void
 }
@@ -100,7 +108,76 @@ export interface InvalidCell {
   message: string
 }
 
-export interface GridOptions {
+/** セルの上に開く独自エディターに渡すもの */
+export interface EditorContext extends CellContext {
+  value: unknown
+  /** 値を入れて閉じる */
+  commit: (value: unknown) => void
+  cancel: () => void
+}
+
+/** 保存して復元できる画面の状態 */
+export interface GridState {
+  columns?: Partial<ColumnState>
+  sort?: Sort[]
+  filters?: [Key, Filter][]
+  selection?: Range
+}
+
+/** 読み込み、または markSaved からの差分 */
+export interface DataChanges {
+  added: Row[]
+  updated: { sourceRow: number; row: Row; changes: { key: Key; oldValue: unknown; newValue: unknown }[] }[]
+  removed: Row[]
+}
+
+/** 画面に見えている行の範囲（固定行を除く） */
+export interface VisibleRows {
+  first: number
+  last: number
+}
+
+export interface CellEvent extends CellContext {
+  value: unknown
+}
+
+/** イベント名と引数。grid.on('change', …) でも、オプションの onChange でも受け取れる */
+export interface GridEvents {
+  /** 値が変わった */
+  change: [changes: Change[], source: ChangeSource]
+  /** 変更後の値が検証に通らなかった */
+  invalid: [cells: InvalidCell[], source: ChangeSource]
+  /** 行が増減した */
+  rowsChange: [change: RowsChange]
+  /** 列が増減した。いまの列の設定は getColumns で取れる */
+  fieldsChange: [change: FieldChange]
+  /** 列の順番、表示、幅、固定、見出しが変わった */
+  columnsChange: [state: ColumnState]
+  /** 結合が変わった。いまの結合をすべて渡す */
+  mergesChange: [merges: Range[], source: ChangeSource]
+  /** 選択が変わった */
+  select: [ranges: Range[]]
+  sort: [sort: Sort[]]
+  filter: [filters: [Key, Filter][]]
+  /** 元に戻す・やり直すができるかどうかが変わったかもしれない */
+  history: [state: { canUndo: boolean; canRedo: boolean }]
+  editStart: [cell: CellEvent]
+  /** value は編集後の値 */
+  editEnd: [cell: CellEvent, committed: boolean]
+  cellClick: [cell: CellEvent, event: MouseEvent]
+  cellDoubleClick: [cell: CellEvent, event: MouseEvent]
+  headerClick: [key: Key, event: MouseEvent]
+  copy: [data: string[][], range: Range, cut: boolean]
+  paste: [data: string[][], range: Range]
+  /** 見えている行が変わった。続きの読み込みなどに使う */
+  visibleRowsChange: [rows: VisibleRows]
+  focus: []
+  blur: []
+}
+
+type EventOptions = { [K in keyof GridEvents as `on${Capitalize<K>}`]?: (...args: GridEvents[K]) => void }
+
+export interface GridOptions extends EventOptions {
   data?: Row[]
   /** 省略時はデータの1行目から作る */
   columns?: Column[]
@@ -140,15 +217,21 @@ export interface GridOptions {
   createColumn?: () => Column
   /** セルごとの設定 */
   cells?: (ctx: CellContext) => CellMeta | undefined
-  /** 反映の直前に呼ばれる。newValue の書き換えができ、false を返すと取り消す */
+  /** データがないとき、最初に並べる空行の数 */
+  initialRows?: number
+  /** 最初の並べ替え、絞り込み、列の見た目、選択。あとから変えても反映しない（setState を使う） */
+  initialState?: GridState
+  /** false にすると、検証に通らない入力や貼り付けを受け付けない（既定は受け付けて印を付ける） */
+  allowInvalid?: boolean
+
+  // 直前に呼ばれ、false を返すと取り消せるもの
+  /** newValue の書き換えもできる */
   beforeChange?: (changes: Change[], source: ChangeSource) => boolean | void
-  onChange?: (changes: Change[], source: ChangeSource) => void
-  onRowsChange?: (change: RowsChange) => void
-  /** 結合、解除、または行の増減で結合の位置が変わったとき。いまの結合をすべて渡す */
-  onMergesChange?: (merges: Range[], source: ChangeSource) => void
-  /** 列が追加・削除されたとき。いまの列の設定は getColumns で取れる */
-  onFieldsChange?: (change: FieldChange) => void
-  /** 列の順番、表示、幅、固定、見出しが変わったとき */
-  onColumnsChange?: (state: ColumnState) => void
-  onSelect?: (ranges: Range[]) => void
+  beforeEdit?: (ctx: CellContext) => boolean | void
+  /** 別の表を返すと、その内容をコピーする */
+  beforeCopy?: (data: string[][], range: Range) => string[][] | false | void
+  /** 別の表を返すと、その内容を貼り付ける */
+  beforePaste?: (data: string[][], range: Range) => string[][] | false | void
+  beforeRowsRemove?: (sourceRows: number[], source: ChangeSource) => boolean | void
+  beforeColumnsRemove?: (keys: Key[], source: ChangeSource) => boolean | void
 }

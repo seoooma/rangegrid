@@ -256,3 +256,4 @@
 .msm-other { opacity: 0.45; }
 .msm-today { font-weight: 700; color: var(--msm-accent); }
 .msm-day.msm-current { font-weight: 700; }
+.msm-editor { min-width: 0; padding: 6px; }

@@ -35,27 +35,22 @@ import { DataGrid } from 'masume/react'
 - オートフィル（数値、日付、連番つき文字列、曜日、月）、Ctrl+D / Ctrl+R
 - 日本語入力（1文字目から変換でき、変換確定の Enter ではセルが確定しない）
 - 元に戻す / やり直す（200回）
-- 並べ替え（複数列）、値での絞り込み、右クリックメニュー、行の挿入と削除
+- 並べ替え（複数列）、値での絞り込み、右クリックメニュー、行と列の追加・削除、列名の変更
 - 列の移動、非表示、固定と、その状態の保存（`getColumnState` / `setColumnState`）
 - 見出しのグループ化（`group`）、集計行（`summary`）、表の中の検索（Ctrl+F）
 - 行・列の固定、列幅と行高の変更、100万行の仮想スクロール
-- セルの型: text / numeric / checkbox / select（`strict: false` で自由入力も可） / date（カレンダーつき）。検証、読み取り専用、独自の描画
+- セルの型: text / numeric / checkbox / select（`strict: false` で自由入力も可） / date（カレンダーつき）。検証、読み取り専用、独自の描画とエディター
 - ライト / ダークテーマ（`--msm-*` の CSS 変数で変更可）、日本語 / 英語
 
 設定の一覧は `src/types.ts` の `GridOptions` と `Column` にあります。
 
 ## まだないもの
 
-数式、列の追加と削除、行の移動、セルのコメント、独自エディター、Excel ファイルの読み書き、スクリーンリーダー向けの表構造。
+数式、行の移動、セルのコメント、Excel ファイルの読み書き、スクリーンリーダー向けの表構造。
 
-## 主なメソッド
+## 組み込み
 
-`getData` `setData` `getValue` `setValue` `setValues` `insertRows` `removeRows` `undo` `redo` `setSort` `setFilter`
-`merge` `unmerge` `getMerges` `moveColumns` `hideColumns` `showColumns` `freezeColumns` `search` `findNext`
-`select` `getSelection` `scrollTo` `pasteText` `validate` `toCsv` `updateOptions` `focus` `destroy`
-
-渡した `data` は書き換えません。最新の内容は `getData()` か `onChange` / `onRowsChange` で受け取ります。
-行番号は、`row` が画面上の順、`sourceRow` が元データの順です。
+初期値、イベント、値の取得と変更は [API.md](API.md) にまとめています。
 
 ## 開発
 
