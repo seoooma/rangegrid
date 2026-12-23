@@ -1,6 +1,6 @@
 {
   "name": "rangegrid",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "description": "Excel-like editable data grid with range copy & paste, merged cells, formulas and xlsx I/O. Zero dependencies, TypeScript.",
   "type": "module",
   "license": "MIT",
@@ -34,8 +34,7 @@
     "dist",
     "media/demo.gif",
     "API.md",
-    "CHANGELOG.md",
-    "API.ja.md"
+    "CHANGELOG.md"
   ],
   "main": "./dist/index.js",
   "module": "./dist/index.js",

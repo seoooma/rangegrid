@@ -97,8 +97,11 @@ header p{margin:6px 0 12px;color:var(--sub);max-width:60ch}
   </dl>
 </section>
 <script type="module">
-import { Grid } from './index.js'
+import { Grid, registerLocales } from './index.js'
+import { ja } from './locales.js'
 import { download, readXlsx, sheetToOptions, writeXlsx } from './xlsx.js'
+
+registerLocales({ ja })
 
 const customers = ['青葉商店', '港南製作所', 'みどり工業', '北斗電機', 'さくら食品', '東雲物産', '白樺木材', '湊フーズ']
 const products = ['六角ボルト M8', 'ステンレス板 2mm', '樹脂ケース 小', '配線ダクト', '軸受 6204', '梱包材セット', 'アルミフレーム', '制御基板 A']

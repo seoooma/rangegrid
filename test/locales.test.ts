@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { cellTypes, parseNumber } from '../src/cellTypes'
-import { labels, languageOf, registerLocales } from '../src/labels'
+import { en, languageOf, registerLocales } from '../src/labels'
 import { locales } from '../src/locales'
 
 describe('画面の言語', () => {
@@ -8,7 +8,7 @@ describe('画面の言語', () => {
   it('どの言語にも同じ項目がそろい、空の文字がない', () => {
     const shape = (o: object): string[] => Object.entries(o).flatMap(([k, v]) => (v && typeof v === 'object' ? shape(v).map((x) => `${k}.${x}`) : [`${k}:${typeof v}`])).sort()
     for (const [tag, text] of Object.entries(locales)) {
-      expect(shape(text), tag).toEqual(shape(labels.en))
+      expect(shape(text), tag).toEqual(shape(en))
       expect(JSON.stringify(text), tag).not.toContain('""')
       expect([text.rowsOf('5', '3'), text.areaOf('2', '4'), text.more('7')].join(), tag).toMatch(/3.*5|5.*3/)
     }

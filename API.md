@@ -1,7 +1,7 @@
 <!-- scripts/site.mjs -->
 # rangegrid guide and API
 
-[日本語](API.ja.md) / [README](README.md)
+[README](README.md) / [Changelog](CHANGELOG.md)
 
 - Getting started: [Quick start](#quick-start), [React](#react), [Vue](#vue), [Angular](#angular)
 - Data and columns: [Data](#data), [Columns](#columns), [Cell types](#cell-types), [Validation](#validation), [Custom cells](#custom-cells), [Events](#events)
@@ -857,7 +857,7 @@ const grid = new Grid(element, {
 })
 ```
 
-English and Japanese are built in. Import the others you need:
+English is built in. Import the others you need:
 
 ```ts
 import { Grid, registerLocales } from 'rangegrid'
@@ -872,9 +872,9 @@ grid.updateOptions({ locale: 'fr' }) // switch at any time
 | Tag | Language | Import |
 |---|---|---|
 | `en` | English | built in |
-| `ja` | Japanese | built in |
 | `zh-CN` | Chinese, simplified | `zhCN` |
 | `zh-TW` | Chinese, traditional | `zhTW` |
+| `ja` | Japanese | `ja` |
 | `ko` | Korean | `ko` |
 | `de` | German | `de` |
 | `fr` | French | `fr` |
@@ -988,7 +988,7 @@ Pass these to `new Grid(element, options)` or as props. Change them later with `
 | `allowColumnLayout` | `boolean` | Moving, hiding and freezing columns by the user (default: `true`) |
 | `search` | `boolean` | Opens the search box with Ctrl+F. The browser's own search cannot find rows that are off screen (default: `true`) |
 | `theme` | `'light' \| 'dark' \| 'auto'` | Colors. 'auto' follows the device (default: `'light'`) |
-| `locale` | `'auto' \| 'en' \| 'ja' \| (string & {})` | Language of the interface and numbers. 'auto' uses the lang of the page, then the browser's language. en and ja are built in, and registerLocales adds more (default: `'auto'`) |
+| `locale` | `'auto' \| 'en' \| (string & {})` | Language of the interface and numbers. 'auto' uses the lang of the page, then the browser's language. English is built in, and registerLocales adds the others (default: `'auto'`) |
 | `labels` | `Partial<Labels>` | Replaces parts of the interface text |
 | `createRow` | `() => Row` | Makes the object for a new row |
 | `createColumn` | `() => Column` | Makes the settings for a new column. A unique key is added if left out |
