@@ -87,7 +87,7 @@ Import `rangegrid/style.css` once in your app. In React and Vue, keep `data` and
 | [Structure](API.md#grouping-and-subtotals) | Groups with subtotals, [trees](API.md#tree-rows), [row detail](API.md#row-detail), [pages](API.md#pagination) |
 | [Large data](API.md#load-from-a-server) | 1,000,000 rows by virtual scrolling, loading while scrolling, [live updates](API.md#live-updates) |
 | [Files](API.md#excel-and-csv) | Read and write `.xlsx`, write CSV |
-| [Look](API.md#theme) | Light and dark themes, CSS variables, side panel, status bar |
+| [Look](API.md#theme) | Light and dark themes, CSS variables, [toolbar, formula bar, side panel, status bar](API.md#panels-and-menus) |
 
 Pivot tables, full charts and right-to-left layout are not available.
 

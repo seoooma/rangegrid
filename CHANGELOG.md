@@ -3,6 +3,9 @@
 ## Unreleased
 
 - Font size of cells: `fontSize` of a format, also in the context menu. Rows grow to fit larger text, and `.xlsx` files keep the size in both directions
+- Toolbar (`toolbar`) for undo, formatting and merging, in one row above the grid. On by default, and an array chooses the buttons
+- Formula bar (`formulaBar`) that shows and edits the content or formula of the selected cell. On by default
+- Both are left out of grids lower than 240 pixels, where they would hide the rows
 
 ## 0.8.0
 

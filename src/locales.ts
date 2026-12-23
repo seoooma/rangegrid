@@ -33,6 +33,7 @@ const ja: Labels = {
   search: '値を検索', all: 'すべて選択', blank: '（空白）', apply: '適用', clearFilter: '絞り込みを解除',
   more: (n: string) => `ほか ${n} 件は検索で表示`,
   columnMenu: '並べ替えと絞り込み', invalid: '入力値が正しくありません', cell: 'セル',
+  toolbar: 'ツールバー', formulaBar: 'セルの内容', confirm: '確定', cancel: 'キャンセル',
 }
 const zhCN: Labels = {
   paste: '粘贴', autofill: '自动填充', moreActions: '更多操作',
@@ -65,6 +66,7 @@ const zhCN: Labels = {
   search: '搜索值', all: '全选', blank: '（空白）', apply: '应用', clearFilter: '清除筛选',
   more: (n) => `还有 ${n} 项，请搜索`,
   columnMenu: '排序和筛选', invalid: '输入的值无效', cell: '单元格',
+  toolbar: '工具栏', formulaBar: '单元格内容', confirm: '确定', cancel: '取消',
 }
 
 const zhTW: Labels = {
@@ -98,6 +100,7 @@ const zhTW: Labels = {
   search: '搜尋值', all: '全選', blank: '（空白）', apply: '套用', clearFilter: '清除篩選',
   more: (n) => `還有 ${n} 項，請搜尋`,
   columnMenu: '排序與篩選', invalid: '輸入的值無效', cell: '儲存格',
+  toolbar: '工具列', formulaBar: '儲存格內容', confirm: '確定', cancel: '取消',
 }
 
 const ko: Labels = {
@@ -131,6 +134,7 @@ const ko: Labels = {
   search: '값 검색', all: '모두 선택', blank: '(비어 있음)', apply: '적용', clearFilter: '필터 해제',
   more: (n) => `외 ${n}개는 검색으로 표시`,
   columnMenu: '정렬 및 필터', invalid: '잘못된 값입니다', cell: '셀',
+  toolbar: '도구 모음', formulaBar: '셀 내용', confirm: '확인', cancel: '취소',
 }
 
 const de: Labels = {
@@ -164,6 +168,7 @@ const de: Labels = {
   search: 'Werte suchen', all: 'Alle auswählen', blank: '(leer)', apply: 'Anwenden', clearFilter: 'Filter löschen',
   more: (n) => `${n} weitere, bitte suchen`,
   columnMenu: 'Sortieren und filtern', invalid: 'Ungültiger Wert', cell: 'Zelle',
+  toolbar: 'Symbolleiste', formulaBar: 'Zellinhalt', confirm: 'Übernehmen', cancel: 'Abbrechen',
 }
 
 const fr: Labels = {
@@ -197,6 +202,7 @@ const fr: Labels = {
   search: 'Rechercher des valeurs', all: 'Tout sélectionner', blank: '(vide)', apply: 'Appliquer', clearFilter: 'Effacer le filtre',
   more: (n) => `${n} de plus, utilisez la recherche`,
   columnMenu: 'Trier et filtrer', invalid: 'Valeur non valide', cell: 'Cellule',
+  toolbar: 'Barre d’outils', formulaBar: 'Contenu de la cellule', confirm: 'Valider', cancel: 'Annuler',
 }
 
 const es: Labels = {
@@ -230,6 +236,7 @@ const es: Labels = {
   search: 'Buscar valores', all: 'Seleccionar todo', blank: '(vacío)', apply: 'Aplicar', clearFilter: 'Quitar filtro',
   more: (n) => `${n} más, use la búsqueda`,
   columnMenu: 'Ordenar y filtrar', invalid: 'Valor no válido', cell: 'Celda',
+  toolbar: 'Barra de herramientas', formulaBar: 'Contenido de la celda', confirm: 'Aceptar', cancel: 'Cancelar',
 }
 
 const ptBR: Labels = {
@@ -263,6 +270,7 @@ const ptBR: Labels = {
   search: 'Buscar valores', all: 'Selecionar tudo', blank: '(vazio)', apply: 'Aplicar', clearFilter: 'Limpar filtro',
   more: (n) => `mais ${n}, use a busca`,
   columnMenu: 'Ordenar e filtrar', invalid: 'Valor inválido', cell: 'Célula',
+  toolbar: 'Barra de ferramentas', formulaBar: 'Conteúdo da célula', confirm: 'Confirmar', cancel: 'Cancelar',
 }
 
 export { de, en, es, fr, ja, ko, ptBR, zhCN, zhTW }

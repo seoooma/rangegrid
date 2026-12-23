@@ -233,6 +233,7 @@ export const examples = {
     ],
   },
   formula: {
+    height: 260,
     options: (t) => ({
       formulas: true,
       data: [
@@ -360,6 +361,27 @@ export const examples = {
       },
     }),
     after: (grid) => grid.toggleDetail(0),
+  },
+  bars: {
+    height: 300,
+    options: (t) => ({
+      formulas: true,
+      // true, false, or the buttons to show. null is a divider
+      toolbar: ['undo', 'redo', null, 'bold', 'color', 'background', null, 'merge'],
+      formulaBar: true,
+      columns: [
+        { key: 'item', title: t('Item', '品名'), width: 150 },
+        { key: 'qty', title: t('Qty', '数量'), type: 'numeric', width: 90 },
+        { key: 'price', title: t('Price', '単価'), type: 'numeric', width: 90 },
+        { key: 'sum', title: t('Amount', '金額'), type: 'numeric' },
+      ],
+      data: [
+        { item: t('Hex bolt M8', '六角ボルト M8'), qty: 120, price: 40, sum: '=B1*C1' },
+        { item: t('Bearing 6204', '軸受 6204'), qty: 40, price: 680, sum: '=B2*C2' },
+        { item: t('Total', '合計'), sum: '=SUM(D1:D2)' },
+      ],
+    }),
+    after: (grid) => grid.select({ top: 2, left: 3 }),
   },
   panels: {
     height: 360,

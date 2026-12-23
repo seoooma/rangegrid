@@ -42,7 +42,7 @@ const clip = () => page.evaluate(() => navigator.clipboard.readText())
 const setClip = (t) => page.evaluate((t) => navigator.clipboard.writeText(t), t)
 /** セルの中心の画面座標（スクロールしていない前提） */
 const at = async (r, c) => {
-  const b = await page.locator('#grid').boundingBox()
+  const b = await page.locator('.rg-view').boundingBox()
   const w = [110, 140, 170, 100, 110, 120, 110, 80, 220]
   const [side, head] = await page.locator('.rg-pane-origin').evaluate((e) => [e.offsetWidth, e.offsetHeight])
   return [b.x + side + w.slice(0, c).reduce((a, x) => a + x, 0) + w[c] / 2, b.y + head + r * 28 + 14]
@@ -960,6 +960,78 @@ await test('言語: ドイツ語の数の入力とコピー、カレンダー、
   await pick(0, 2); await press('F2'); assert.equal(await page.locator('.rg-month strong').textContent(), 'Januar 2027'); assert.equal(await page.locator('.rg-days span').first().textContent(), 'M'); await press('Escape')
   assert.match(await page.locator('.rg-status').textContent(), /3 Zeilen/); await run(() => grid.updateOptions({ locale: 'ja' })); await settle(); assert.match(await page.locator('.rg-status').textContent(), /3 行/); assert.equal(await page.locator('.rg-status').count(), 1); assert.equal(await page.locator('.rg-side').count(), 1); assert.equal(await page.locator('.rg-pager').getAttribute('aria-label'), 'ページ送り'); assert.equal(await run(() => grid.getText(0, 'n')), '2,000.25')
   await run(() => grid.updateOptions({ locale: 'en', pagination: false, sidePanel: false, statusBar: false }))
+})
+const tool = (name) => page.locator(`.rg-toolbar [data-item=${name}]`)
+const barField = () => page.locator('.rg-formula textarea')
+await test('toolbar: formats, colors, font size, merging, undo', async () => {
+  await pick(1, 1, 2, 2); await tool('bold').click(); await settle()
+  assert.deepEqual(await run(() => [grid.getFormat(1, 'customer').bold, grid.getFormat(2, 'product').bold]), [true, true]); assert.equal(await tool('bold').getAttribute('aria-pressed'), 'true')
+  assert.ok(await run(() => document.activeElement.classList.contains('rg-input')))
+  await tool('color').click(); assert.equal(await tool('color').getAttribute('aria-expanded'), 'true')
+  // Pressing the same button again closes the list
+  await tool('color').click(); await wait(30); assert.equal(await page.locator('.rg-popup').count(), 0); assert.equal(await tool('color').getAttribute('aria-expanded'), 'false')
+  await tool('color').click(); await page.locator('.rg-popup .rg-color').nth(1).click(); assert.equal(await run(() => grid.getFormat(1, 'customer').color), '#d32f2f')
+  await tool('fontSize').click(); await page.getByRole('menuitemradio', { name: '18' }).click(); await settle(); assert.equal(await tool('fontSize').textContent(), '18')
+  await tool('align').click(); await page.getByRole('menuitemradio', { name: '中央' }).first().click(); await settle(); assert.equal(await run(() => grid.getFormat(2, 'product').align), 'center')
+  await tool('merge').click(); await settle(); assert.equal(await tool('merge').getAttribute('aria-pressed'), 'true'); assert.equal(await run(() => grid.getMerges().length), 2); await page.screenshot({ path: 'test/shots/toolbar.png' })
+  for (let i = 0; i < 5; i++) await tool('undo').click(); await settle()
+  assert.deepEqual(await run(() => [grid.getFormat(1, 'customer'), grid.getMerges().length, grid.canUndo]), [{}, 1, false]); assert.equal(await tool('undo').getAttribute('aria-disabled'), 'true')
+  // Pressing an unavailable button keeps the focus in the grid
+  await tool('undo').click({ force: true }); assert.ok(await run(() => document.activeElement.classList.contains('rg-input')))
+  // A press while editing saves the text first
+  await pick(4, 1); await page.keyboard.type('abc'); await tool('italic').click(); assert.deepEqual([await val(4, 'customer'), await run(() => grid.getFormat(4, 'customer').italic)], ['abc', true])
+  // Works with the keyboard alone
+  await tool('undo').focus(); await press('ArrowLeft', 'ArrowLeft'); assert.equal(await run(() => document.activeElement.dataset.item), 'merge'); await press('ArrowLeft', 'Enter'); await press('Escape'); assert.equal(await page.locator('.rg-popup').count(), 0)
+})
+await test('formula bar: view, edit, cancel, and move between the cell and the bar', async () => {
+  await mount(() => ({ formulas: true, data: [[2, 3, '=A1*B1'], [4, 5, null]], columns: [{ type: 'numeric' }, { type: 'numeric' }, { type: 'numeric' }] }))
+  await run(() => { window.fired = []; for (const k of ['editStart', 'editEnd', 'focus', 'blur']) grid.on(k, () => fired.push(k)) })
+  await pick(0, 2); assert.equal(await barField().inputValue(), '=A1*B1'); assert.equal(await page.locator('.rg-name').textContent(), 'C1')
+  // A click alone does not start editing
+  await run(() => { fired.length = 0 }); await barField().click(); assert.deepEqual(await run(() => [fired.join(), grid.isEditing]), ['', false])
+  await barField().fill('=A1+B1'); await settle(); assert.equal(await run(() => grid.isEditing), true); assert.equal(await page.locator('.rg-input').inputValue(), '=A1+B1')
+  await press('Enter'); assert.equal(await val(0, 2), 5); assert.deepEqual(await sel(), [1, 2, 1, 2]); assert.equal(await run(() => fired.join()), 'editStart,editEnd'); assert.equal(await barField().inputValue(), '')
+  await pick(0, 0); await barField().fill('9'); await press('Escape'); assert.equal(await val(0, 0), 2); assert.equal(await barField().inputValue(), '2')
+  await barField().fill('8'); await page.getByRole('button', { name: '確定' }).click(); await settle(); assert.equal(await val(0, 0), 8); assert.deepEqual(await sel(), [0, 0, 0, 0]); assert.equal(await page.locator('.rg-formula button:visible').count(), 0)
+  // Text typed in the cell is mirrored, and typing can continue in the bar
+  await page.keyboard.type('12'); await settle(); assert.equal(await barField().inputValue(), '12'); await barField().click(); await press('End'); await page.keyboard.type('3'); await press('Tab'); assert.equal(await val(0, 0), 123); assert.deepEqual(await sel(), [0, 1, 0, 1])
+  // Clicking another cell while editing saves
+  await barField().fill('77'); const v = await page.locator('.rg-view').boundingBox(); await page.mouse.click(v.x + 46 + 40, v.y + 30 + 28 + 14); await settle(); assert.equal(await val(0, 1), 77); assert.deepEqual(await sel(), [1, 0, 1, 0]); assert.equal(await run(() => fired.includes('blur')), false)
+  // The box grows with line breaks
+  await barField().click(); await press('End'); const h = (await barField().boundingBox()).height; await press('Alt+Enter'); await page.keyboard.type('x'); assert.ok((await barField().boundingBox()).height > h + 8); await press('Enter'); assert.equal(await val(1, 0), '4\nx'); assert.ok((await barField().boundingBox()).height <= h)
+  await run(() => grid.undo()); await settle(); await pick(1, 0); assert.equal(await barField().inputValue(), '4')
+  // Text being composed by an IME stays intact
+  await barField().fill(''); const cdp = await ctx.newCDPSession(page); await cdp.send('Input.imeSetComposition', { text: 'にほ', selectionStart: 2, selectionEnd: 2 }); await cdp.send('Input.insertText', { text: '日本' }); await press('Enter'); assert.equal(await val(1, 0), '日本')
+})
+await test('formula bar: locked cells, choices, dates, passwords', async () => {
+  await mount(() => ({ data: [{ id: 1, s: 'a', d: '2027-01-05', p: 'secret', c: true }], columns: [{ key: 'id', title: '番号', readOnly: true }, { key: 's', type: 'select', options: [{ value: 'a', label: '甲' }, { value: 'b', label: '乙' }] }, { key: 'd', type: 'date' }, { key: 'p', type: 'password' }, { key: 'c', type: 'checkbox' }], beforeEdit: (x) => x.column.key !== 'd' || !window.locked }))
+  await pick(0, 0); assert.equal(await page.locator('.rg-name').textContent(), '番号 1'); assert.equal(await barField().evaluate((e) => e.readOnly), true); await barField().click(); await press('Enter'); assert.ok(await run(() => document.activeElement.classList.contains('rg-input')))
+  await pick(0, 1); assert.equal(await barField().inputValue(), '甲'); await barField().fill('乙'); await press('Enter'); assert.equal(await val(0, 's'), 'b')
+  // After moving here from the choices in the cell, the typed text decides
+  await pick(0, 1); await press('F2'); assert.equal(await page.locator('.rg-options').count(), 1); await barField().fill('甲'); assert.equal(await page.locator('.rg-options').count(), 0); await press('Enter'); assert.equal(await val(0, 's'), 'a')
+  await pick(0, 2); await barField().fill('2027/2/3'); await press('Enter'); assert.equal(await val(0, 'd'), '2027-02-03')
+  await run(() => { window.locked = true }); await pick(0, 2); await barField().click(); await page.keyboard.type('9'); assert.equal(await barField().inputValue(), '2027-02-03')
+  await pick(0, 3); assert.equal(await barField().inputValue(), '•••'); assert.equal(await barField().evaluate((e) => e.readOnly), true); await pick(0, 4); assert.equal(await barField().evaluate((e) => e.readOnly), true)
+})
+await test('toolbar and formula bar: options, low grids, language', async () => {
+  const seen = () => run(() => [!!document.querySelector('.rg-toolbar'), !!document.querySelector('.rg-formula'), document.querySelector('.rg-scroll').offsetTop])
+  const set = async (o) => { await page.evaluate((o) => grid.updateOptions(o), o); await settle() }
+  assert.deepEqual(await seen(), [true, true, 68]); await set({ toolbar: false }); assert.deepEqual(await seen(), [false, true, 32]); await set({ formulaBar: false }); assert.deepEqual(await seen(), [false, false, 0])
+  await set({ toolbar: true, formulaBar: true, readOnly: true }); assert.deepEqual(await seen(), [false, true, 32]); await set({ readOnly: false, allowFormat: false }); assert.deepEqual(await page.locator('.rg-toolbar > *').evaluateAll((l) => l.map((e) => e.dataset.item ?? '|')), ['undo', 'redo', '|', 'merge'])
+  await set({ allowFormat: true, toolbar: ['bold', null, 'undo'] }); assert.deepEqual(await page.locator('.rg-toolbar button').evaluateAll((l) => l.map((e) => e.dataset.item)), ['bold', 'undo'])
+  await run(() => { document.getElementById('grid').style.height = '200px' }); await wait(60); assert.deepEqual(await seen(), [false, false, 0]); await run(() => { document.getElementById('grid').style.height = '' }); await wait(60); assert.deepEqual(await seen(), [true, true, 68])
+  // The box stays while typing, even if the grid gets lower
+  await pick(0, 1); await barField().fill('zz'); await run(() => { document.getElementById('grid').style.height = '200px' }); await wait(60); assert.deepEqual(await seen(), [false, true, 32]); await press('Enter'); assert.equal(await val(0, 'customer'), 'zz'); await run(() => { document.getElementById('grid').style.height = '' }); await wait(60)
+  await set({ locale: 'en' }); assert.deepEqual(await run(() => [document.querySelectorAll('.rg-toolbar').length, document.querySelectorAll('.rg-formula').length, document.querySelector('.rg-toolbar button').title]), [1, 1, 'Bold'])
+  await run(() => grid.destroy()); assert.equal(await page.locator('#grid > *').count(), 0); await page.goto(base)
+})
+await test('toolbar and formula bar: phone width', async () => {
+  const phone = await browser.newContext({ viewport: { width: 360, height: 700 }, hasTouch: true, isMobile: true }); const p = await phone.newPage(); await p.goto(base); await p.waitForFunction(() => window.grid)
+  assert.equal(await p.locator('.rg-toolbar').evaluate((e) => e.offsetHeight), 36); assert.ok(await p.locator('.rg-toolbar.rg-more').count()); assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
+  await p.evaluate(() => grid.select({ top: 1, left: 1 })); await p.locator('[data-item=bold]').tap(); await p.waitForTimeout(60); assert.equal(await p.evaluate(() => grid.getFormat(1, 'customer').bold), true); assert.equal(await p.evaluate(() => document.activeElement.inputMode), 'none')
+  await p.locator('.rg-formula textarea').tap(); await p.locator('.rg-formula textarea').fill('スマホ'); await p.waitForTimeout(60); await p.screenshot({ path: 'test/shots/phone-bars.png' })
+  await p.getByRole('button', { name: '確定' }).tap(); await p.waitForTimeout(60); assert.equal(await p.evaluate(() => grid.getValue(1, 'customer')), 'スマホ'); assert.equal(await p.evaluate(() => document.activeElement.inputMode), 'none')
+  await p.locator('.rg-toolbar').evaluate((e) => { e.scrollLeft = 999 }); await p.waitForTimeout(60); assert.equal(await p.locator('.rg-toolbar.rg-more').count(), 0); await phone.close()
 })
 await test('デモ: 追加した見本', async () => {
   for (const k of ['sales', 'server', 'live']) { await page.locator(`[data-sample=${k}]`).click(); await wait(900); await page.screenshot({ path: `test/shots/demo-${k}.png` }) }
