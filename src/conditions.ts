@@ -18,8 +18,8 @@ export function operatorsFor(column: Column): Condition['op'][] {
 }
 
 /** 条件を、値と表示文字列を受け取る関数にする。日付や時刻はそろえた文字列なので、そのまま大小を比べられる */
-export function compileCondition(c: Condition, column: Column): (value: unknown, text: string) => boolean {
-  const parse = (v: unknown) => (typeof v === 'string' ? cellTypes[column.type ?? 'text'].parse(v, column) : v)
+export function compileCondition(c: Condition, column: Column, decimal?: string): (value: unknown, text: string) => boolean {
+  const parse = (v: unknown) => (typeof v === 'string' ? cellTypes[column.type ?? 'text'].parse(v, column, decimal) : v)
   const a = parse(c.value)
   const b = parse(c.value2)
   const q = String(c.value ?? '').toLowerCase()

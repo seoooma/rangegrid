@@ -1,4 +1,4 @@
-/** Excel / Google スプレッドシートと同じ形式のタブ区切りテキストを読み書きする */
+/** Reads tab-separated text in the format used by Excel and Google Sheets */
 
 export function parseTsv(text: string): string[][] {
   const src = text.replace(/\r\n?/g, '\n')

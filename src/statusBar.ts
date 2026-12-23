@@ -1,4 +1,4 @@
-import type { Labels } from './labels'
+import type { Language } from './labels'
 import type { SelectionStats, StatusItem } from './types'
 
 const ITEMS: StatusItem[] = ['rows', 'checked', 'avg', 'count', 'sum', 'min', 'max']
@@ -9,7 +9,7 @@ export class StatusBar {
   private left = document.createElement('span')
   private right = document.createElement('span')
 
-  constructor(host: HTMLElement, private t: Labels, private items: StatusItem[] = ITEMS) {
+  constructor(host: HTMLElement, private t: Language['t'], private items: StatusItem[] = ITEMS) {
     this.el.className = 'rg-status'
     this.right.className = 'rg-stats'
     this.el.append(this.left, this.right)
@@ -17,7 +17,7 @@ export class StatusBar {
   }
 
   showRows(shown: number, total: number, checked: number): void {
-    const n = (v: number) => v.toLocaleString()
+    const n = this.t.number
     const parts: string[] = []
     if (this.items.includes('rows')) parts.push(shown === total ? this.t.rowsOf(n(total)) : this.t.rowsOf(n(total), n(shown)))
     if (this.items.includes('checked') && checked) parts.push(`${this.t.checked}: ${n(checked)}`)
@@ -26,7 +26,7 @@ export class StatusBar {
 
   /** 1 セルだけの選択では、集計を出さない */
   showStats(s: SelectionStats | null): void {
-    const show = (v: number) => Number(v.toPrecision(12)).toLocaleString(undefined, { maximumFractionDigits: 6 })
+    const show = (v: number) => this.t.number(Number(v.toPrecision(12)), { maximumFractionDigits: 6 })
     const cells = !s || s.cells < 2 ? [] : this.items.flatMap((k) => {
       if (k === 'rows' || k === 'checked') return []
       if (k === 'count') return s.count ? [[this.t.sums.count, show(s.count)]] : []

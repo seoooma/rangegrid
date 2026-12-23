@@ -1,4 +1,4 @@
-import type { Labels } from './labels'
+import type { Language } from './labels'
 import type { PageState } from './types'
 
 /** 表の下に出す、ページ送りの帯 */
@@ -11,7 +11,7 @@ export class Pager {
   private buttons: HTMLButtonElement[]
   private state: PageState = { page: 1, pageCount: 1, pageSize: 0, total: 0 }
 
-  constructor(host: HTMLElement, t: Labels, sizes: number[], private go: (page: number) => void, resize: (size: number) => void) {
+  constructor(host: HTMLElement, private t: Language['t'], sizes: number[], private go: (page: number) => void, resize: (size: number) => void) {
     this.el.className = 'rg-pager'
     this.el.setAttribute('role', 'navigation')
     this.el.setAttribute('aria-label', t.pager)
@@ -37,7 +37,7 @@ export class Pager {
       this.input.value = String(this.state.page)
     })
     this.sizes.setAttribute('aria-label', t.perPage)
-    this.sizes.append(...sizes.map((n) => new Option(`${n.toLocaleString()}${t.rowsPerPage}`, String(n))))
+    this.sizes.append(...sizes.map((n) => new Option(`${t.number(n)}${t.rowsPerPage}`, String(n))))
     this.sizes.addEventListener('change', () => resize(Number(this.sizes.value)))
     this.sizes.hidden = sizes.length < 2
     const [first, prev, next, last] = this.buttons
@@ -48,9 +48,9 @@ export class Pager {
   update(s: PageState): void {
     this.state = s
     const from = (s.page - 1) * s.pageSize + 1
-    this.range.textContent = s.total ? `${from.toLocaleString()}–${Math.min(s.total, from + s.pageSize - 1).toLocaleString()} / ${s.total.toLocaleString()}` : '0'
+    this.range.textContent = s.total ? `${this.t.number(from)}–${this.t.number(Math.min(s.total, from + s.pageSize - 1))} / ${this.t.number(s.total)}` : '0'
     if (document.activeElement !== this.input) this.input.value = String(s.page)
-    this.count.textContent = `/ ${s.pageCount.toLocaleString()}`
+    this.count.textContent = `/ ${this.t.number(s.pageCount)}`
     this.sizes.value = String(s.pageSize)
     this.buttons.forEach((b, i) => (b.disabled = i < 2 ? s.page <= 1 : s.page >= s.pageCount))
   }

@@ -1,6 +1,6 @@
 import type { Row } from './types'
 
-/** 改行ごとに 1 行の JSON が届く応答（NDJSON）を、届いた分から順に読む */
+/** Reads a response with one JSON row per line (NDJSON) as it arrives */
 export async function* readNdjson(source: Response | ReadableStream<Uint8Array>): AsyncGenerator<Row[]> {
   const body = source instanceof ReadableStream ? source : source.body
   if (!body) return

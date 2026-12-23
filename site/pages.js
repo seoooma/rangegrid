@@ -1,0 +1,1200 @@
+// 説明の本文。サイトと API.md / API.ja.md の両方を、ここから作る（scripts/site.mjs）。
+// <<…>> はサイトだけに出す文。{{ex:名前}} は examples.js の例、{{api:名前}} は型定義から作る一覧に置き換わる。
+export const groups = [
+  { title: ['Getting started', 'はじめに'], pages: ['quick-start', 'react', 'vue', 'angular'] },
+  { title: ['Data and columns', 'データと列'], pages: ['data', 'columns', 'cell-types', 'validation', 'custom-cells', 'events'] },
+  { title: ['Editing', '編集'], pages: ['selection', 'merge-cells', 'formatting', 'formulas', 'rows-and-columns'] },
+  { title: ['Viewing', '見せ方'], pages: ['sort-and-filter', 'grouping', 'tree', 'row-detail', 'panels-and-menus', 'pagination'] },
+  { title: ['Large data and files', '大量データとファイル'], pages: ['server-data', 'live-updates', 'excel-and-csv'] },
+  { title: ['Look and language', '見た目と言語'], pages: ['theme', 'language', 'keyboard', 'limits'] },
+  { title: ['API reference', 'API 一覧'], pages: ['options', 'column-options', 'methods', 'event-list', 'types'] },
+]
+
+export const pages = {
+  'quick-start': {
+    title: ['Quick start', 'クイックスタート'],
+    body: [`
+Put an editable grid on the page in three steps.
+
+## 1. Install
+
+\`\`\`sh
+npm install rangegrid
+\`\`\`
+
+## 2. Provide a container
+
+The grid fills its container, so give the container a height.
+
+\`\`\`html
+<div id="grid" style="height: 400px"></div>
+\`\`\`
+
+## 3. Create the grid
+
+Pass your rows as \`data\` and describe the \`columns\`.<< Double-click a cell below to edit it, or select a range and copy it into Excel.>>
+
+{{ex:start}}
+
+<<Use the tabs above the code to switch between JavaScript, React, Vue and Angular. Your choice is kept on every page.>>
+
+## Next steps
+
+- [Columns](#columns): widths, header groups, totals and calculated columns
+- [Selection and clipboard](#selection): what users can do with a range
+- [Data](#data): reading the content back and saving only what changed
+`, `
+3つの手順で、編集できる表をページに置けます。
+
+## 1. インストール
+
+\`\`\`sh
+npm install rangegrid
+\`\`\`
+
+## 2. 置き場所を作る
+
+表は置き場所いっぱいに広がるので、高さを決めておきます。
+
+\`\`\`html
+<div id="grid" style="height: 400px"></div>
+\`\`\`
+
+## 3. 表を作る
+
+行を \`data\` に、列の設定を \`columns\` に渡します。<<下の表は、セルをダブルクリックすると編集でき、範囲を選んで Excel に貼り付けることもできます。>>
+
+{{ex:start}}
+
+<<コードの上のタブで、JavaScript、React、Vue、Angular を切り替えられます。選んだものは、どのページでも引き継がれます。>>
+
+## 次に読むページ
+
+- [列](#columns): 幅、見出しのグループ、集計、計算列
+- [選択とコピー](#selection): 範囲を選んでできること
+- [データ](#data): 内容の取り出しと、変わった分だけの保存
+`],
+  },
+  react: {
+    title: ['React', 'React'],
+    body: [`
+Use \`DataGrid\` from \`rangegrid/react\`. Every option is a prop, and a \`ref\` gives you the \`Grid\` to call [methods](#methods) on. Needs React 18 or later.
+
+\`\`\`tsx
+import { useRef, useState } from 'react'
+import { DataGrid } from 'rangegrid/react'
+import type { Grid } from 'rangegrid'
+import 'rangegrid/style.css'
+
+const columns = [{ key: 'name', title: 'Item' }, { key: 'qty', title: 'Qty', type: 'numeric' as const }]
+
+export function Orders() {
+  const grid = useRef<Grid>(null)
+  const [rows] = useState([{ name: 'Bolt', qty: 10 }])
+  return (
+    <>
+      <button onClick={() => grid.current?.undo()}>Undo</button>
+      <DataGrid ref={grid} data={rows} columns={columns} style={{ height: 400 }}
+        onChange={(changes) => console.log(changes)} />
+    </>
+  )
+}
+\`\`\`
+
+## Keep data and columns stable
+
+The grid reloads when the reference of \`data\` or \`columns\` changes, which clears the selection and undo history. Define them outside the component, or with \`useState\` or \`useMemo\`. Do not put every edit back into \`data\`: read the content with \`getData()\` or \`getChanges()\` when you save. Event handlers can change on every render.
+
+## Next.js
+
+The component is marked \`'use client'\`. It can be imported on the server, and draws in the browser.
+`, `
+\`rangegrid/react\` の \`DataGrid\` を使います。設定はすべて props で渡し、\`ref\` から \`Grid\` の[メソッド](#methods)を呼べます。React 18 以上が必要です。
+
+\`\`\`tsx
+import { useRef, useState } from 'react'
+import { DataGrid } from 'rangegrid/react'
+import type { Grid } from 'rangegrid'
+import 'rangegrid/style.css'
+
+const columns = [{ key: 'name', title: '品名' }, { key: 'qty', title: '数量', type: 'numeric' as const }]
+
+export function Orders() {
+  const grid = useRef<Grid>(null)
+  const [rows] = useState([{ name: 'ボルト', qty: 10 }])
+  return (
+    <>
+      <button onClick={() => grid.current?.undo()}>元に戻す</button>
+      <DataGrid ref={grid} data={rows} columns={columns} style={{ height: 400 }}
+        onChange={(changes) => console.log(changes)} />
+    </>
+  )
+}
+\`\`\`
+
+## data と columns は作り直さない
+
+\`data\` か \`columns\` の参照が変わると読み込み直すので、選択と「元に戻す」の履歴が消えます。部品の外に書くか、\`useState\` や \`useMemo\` で持ってください。編集のたびに \`data\` へ書き戻す必要はありません。保存するときに \`getData()\` か \`getChanges()\` で読み出します。イベントの関数は、描画のたびに変わっても構いません。
+
+## Next.js
+
+部品には \`'use client'\` が付いています。サーバーでも import でき、描画はブラウザで行います。
+`],
+  },
+  vue: {
+    title: ['Vue', 'Vue'],
+    body: [`
+Use \`DataGrid\` from \`rangegrid/vue\`. Pass options as props, listen to events with \`@\`, and call [methods](#methods) on \`ref.value.grid\`. Needs Vue 3.3 or later.
+
+\`\`\`vue
+<script setup lang="ts">
+import { ref, shallowRef } from 'vue'
+import type { Column } from 'rangegrid'
+import { DataGrid } from 'rangegrid/vue'
+import 'rangegrid/style.css'
+
+const table = ref()
+const rows = shallowRef([{ name: 'Bolt', qty: 10 }])
+const columns: Column[] = [{ key: 'name', title: 'Item' }, { key: 'qty', title: 'Qty', type: 'numeric' }]
+</script>
+
+<template>
+  <button @click="table.grid.undo()">Undo</button>
+  <DataGrid ref="table" :data="rows" :columns="columns" :fixed-cols="1" style="height: 400px"
+    @change="(changes) => console.log(changes)" />
+</template>
+\`\`\`
+
+The grid reloads when \`data\` or \`columns\` is replaced with a new array. Changing an item inside the array has no effect: use \`setValue\` or \`syncRows\` for that.
+`, `
+\`rangegrid/vue\` の \`DataGrid\` を使います。設定は props で、イベントは \`@\` で受け取り、[メソッド](#methods)は \`ref.value.grid\` から呼びます。Vue 3.3 以上が必要です。
+
+\`\`\`vue
+<script setup lang="ts">
+import { ref, shallowRef } from 'vue'
+import type { Column } from 'rangegrid'
+import { DataGrid } from 'rangegrid/vue'
+import 'rangegrid/style.css'
+
+const table = ref()
+const rows = shallowRef([{ name: 'ボルト', qty: 10 }])
+const columns: Column[] = [{ key: 'name', title: '品名' }, { key: 'qty', title: '数量', type: 'numeric' }]
+</script>
+
+<template>
+  <button @click="table.grid.undo()">元に戻す</button>
+  <DataGrid ref="table" :data="rows" :columns="columns" :fixed-cols="1" style="height: 400px"
+    @change="(changes) => console.log(changes)" />
+</template>
+\`\`\`
+
+\`data\` か \`columns\` を新しい配列に差し替えると読み込み直します。配列の中身を書き換えても反映しないので、\`setValue\` か \`syncRows\` を使ってください。
+`],
+  },
+  angular: {
+    title: ['Angular', 'Angular'],
+    body: [`
+Use the standalone component \`RangeGrid\` from \`rangegrid/angular\`. Needs Angular 20 or later.
+
+\`\`\`ts
+import { Component } from '@angular/core'
+import type { Grid } from 'rangegrid'
+import { RangeGrid } from 'rangegrid/angular'
+
+@Component({
+  selector: 'app-orders',
+  imports: [RangeGrid],
+  styles: 'range-grid { height: 400px }',
+  template: \`
+    <button (click)="grid?.undo()">Undo</button>
+    <range-grid [data]="rows" [columns]="columns" [options]="options"
+      (ready)="grid = $event" (gridChange)="save($event.changes)" />\`,
+})
+export class Orders {
+  grid?: Grid
+  rows = [{ name: 'Bolt', qty: 10 }]
+  columns = [{ key: 'name', title: 'Item' }, { key: 'qty', title: 'Qty', type: 'numeric' as const }]
+  options = { fixedCols: 1 }
+  save(changes: unknown[]) { console.log(changes) }
+}
+\`\`\`
+
+Add the stylesheet to \`styles\` in \`angular.json\`: \`"node_modules/rangegrid/dist/style.css"\`.
+
+| Output | Value |
+|---|---|
+| \`ready\` | The \`Grid\`, for calling methods |
+| \`gridChange\` | \`{ changes, source }\` |
+| \`gridSelect\` | Selected ranges |
+| \`gridSort\` / \`gridFilter\` | Current sorting / filters |
+
+For other events, put \`onXxx\` in \`options\`. Inputs are applied when their reference changes.
+`, `
+\`rangegrid/angular\` の \`RangeGrid\`（standalone の部品）を使います。Angular 20 以上が必要です。
+
+\`\`\`ts
+import { Component } from '@angular/core'
+import type { Grid } from 'rangegrid'
+import { RangeGrid } from 'rangegrid/angular'
+
+@Component({
+  selector: 'app-orders',
+  imports: [RangeGrid],
+  styles: 'range-grid { height: 400px }',
+  template: \`
+    <button (click)="grid?.undo()">元に戻す</button>
+    <range-grid [data]="rows" [columns]="columns" [options]="options"
+      (ready)="grid = $event" (gridChange)="save($event.changes)" />\`,
+})
+export class Orders {
+  grid?: Grid
+  rows = [{ name: 'ボルト', qty: 10 }]
+  columns = [{ key: 'name', title: '品名' }, { key: 'qty', title: '数量', type: 'numeric' as const }]
+  options = { fixedCols: 1 }
+  save(changes: unknown[]) { console.log(changes) }
+}
+\`\`\`
+
+スタイルは \`angular.json\` の \`styles\` に \`"node_modules/rangegrid/dist/style.css"\` を足して読み込みます。
+
+| 出力 | 受け取るもの |
+|---|---|
+| \`ready\` | メソッドを呼ぶための \`Grid\` |
+| \`gridChange\` | \`{ changes, source }\` |
+| \`gridSelect\` | 選択範囲 |
+| \`gridSort\` / \`gridFilter\` | いまの並べ替え / 絞り込み |
+
+ほかのイベントは、\`options\` に \`onXxx\` を書いて受け取ります。入力は、参照が変わったときに反映します。
+`],
+  },
+  data: {
+    title: ['Data', 'データ'],
+    body: [`
+Rows can be objects or arrays. The array you pass is never modified: the grid keeps its own copy, and you read the content back with methods. A key such as \`'address.city'\` reaches into nested objects.
+
+{{ex:data}}
+
+<<Edit a cell above, then press "Get changes".>>
+
+## Save only what changed
+
+\`\`\`ts
+const { added, updated, removed } = grid.getChanges()
+await fetch('/api/orders', { method: 'POST', body: JSON.stringify({ added, updated, removed }) })
+grid.markSaved() // the next difference starts here
+\`\`\`
+
+## Row numbers
+
+There are two kinds. \`row\` is the position on screen after sorting and filtering, and \`sourceRow\` is the position in your data. Both start at 0. Convert them with \`toSourceRow\` and \`toVisualRow\`.
+
+## Common methods
+
+| Method | What it does |
+|---|---|
+| \`getData()\` / \`setData(rows)\` | Read or replace everything |
+| \`getValue(row, key)\` / \`setValue(row, key, value)\` | One cell |
+| \`getRange(range)\` / \`setRange(row, col, values)\` | A range as a 2D array |
+| \`batch(() => { … })\` | Several changes as one undo step |
+| \`undo()\` / \`redo()\` | History |
+`, `
+行はオブジェクトでも配列でも渡せます。渡した配列は書き換えません。表の中に写しを持ち、内容はメソッドで読み出します。\`'address.city'\` のようなキーで、入れ子の中も指せます。
+
+{{ex:data}}
+
+<<上のセルを編集してから「差分を取得」を押してみてください。>>
+
+## 変わった分だけ保存する
+
+\`\`\`ts
+const { added, updated, removed } = grid.getChanges()
+await fetch('/api/orders', { method: 'POST', body: JSON.stringify({ added, updated, removed }) })
+grid.markSaved() // 次の差分は、ここが起点になる
+\`\`\`
+
+## 行番号
+
+2種類あります。\`row\` は並べ替えと絞り込みをした後の画面上の位置、\`sourceRow\` は元データでの位置です。どちらも 0 から数えます。\`toSourceRow\` と \`toVisualRow\` で変換できます。
+
+## よく使うメソッド
+
+| メソッド | すること |
+|---|---|
+| \`getData()\` / \`setData(rows)\` | 全体を読む / 入れ替える |
+| \`getValue(row, key)\` / \`setValue(row, key, value)\` | 1 セル |
+| \`getRange(range)\` / \`setRange(row, col, values)\` | 範囲を 2 次元配列で |
+| \`batch(() => { … })\` | 複数の変更を、元に戻す 1 回分にまとめる |
+| \`undo()\` / \`redo()\` | 履歴 |
+`],
+  },
+  columns: {
+    title: ['Columns', '列'],
+    body: [`
+Each column has a \`key\` and usually a \`title\`. Columns with the same \`group\` share a header above them. \`summary\` adds a total to the bottom row, and \`compute\` calculates a value from the rest of the row.
+
+{{ex:columns}}
+
+Users can drag headers to move columns, drag borders to resize them, and hide or freeze them from the header menu. Set \`allowColumnLayout: false\` to stop that.
+
+## Remember the layout
+
+\`getState()\` returns the sorting, filters, column order and widths. Save it and pass it back as \`initialState\`.
+
+\`\`\`ts
+const saved = localStorage.getItem('orders-view')
+const grid = new Grid(element, { data, columns, initialState: saved ? JSON.parse(saved) : undefined })
+
+const save = () => localStorage.setItem('orders-view', JSON.stringify(grid.getState()))
+grid.on('columnsChange', save)
+grid.on('sort', save)
+grid.on('filter', save)
+\`\`\`
+
+See [Column options](#column-options) for everything a column accepts.
+`, `
+列には \`key\` と、たいていは \`title\` を書きます。同じ \`group\` の列は、上の見出しでまとまります。\`summary\` で最下行に集計が付き、\`compute\` で行のほかの値から計算した列になります。
+
+{{ex:columns}}
+
+利用者は、見出しをつかんで列を動かし、境目をつかんで幅を変え、見出しのメニューから隠したり固定したりできます。\`allowColumnLayout: false\` で止められます。
+
+## 見た目を覚えておく
+
+\`getState()\` は、並べ替え、絞り込み、列の順番や幅を返します。保存しておき、\`initialState\` で戻します。
+
+\`\`\`ts
+const saved = localStorage.getItem('orders-view')
+const grid = new Grid(element, { data, columns, initialState: saved ? JSON.parse(saved) : undefined })
+
+const save = () => localStorage.setItem('orders-view', JSON.stringify(grid.getState()))
+grid.on('columnsChange', save)
+grid.on('sort', save)
+grid.on('filter', save)
+\`\`\`
+
+列に書けることは、[列の設定](#column-options)にすべてあります。
+`],
+  },
+  'cell-types': {
+    title: ['Cell types', 'セルの種類'],
+    body: [`
+\`type\` decides how a value is edited, checked and shown.
+
+{{ex:types}}
+
+| Type | Stored value | Notes |
+|---|---|---|
+| \`text\` | string | Default |
+| \`numeric\` | number | \`format\` takes the options of \`Intl.NumberFormat\` |
+| \`checkbox\` | true / false | Change the stored values with \`checkedValue\` and \`uncheckedValue\` |
+| \`select\` | string or number | \`strict: false\` also accepts free text. \`options\` can be a function that searches a server |
+| \`multiselect\` | array | |
+| \`date\` | \`'2027-01-05'\` | Accepts \`2027/1/5\` and \`1/5\` (month/day). Opens a calendar |
+| \`time\` / \`datetime\` | \`'09:30'\` / \`'2027-01-05 09:30'\` | Accepts \`9:30 PM\` and similar |
+| \`link\` | string | Only http, https, mailto and tel become links |
+| \`password\` | string | Shown as dots and never copied |
+
+Text that cannot be read as the type is kept and marked as an error, so users can see and fix it. Set \`allowInvalid: false\` to reject it instead.
+`, `
+\`type\` で、値の編集のしかた、確認、見せ方が決まります。
+
+{{ex:types}}
+
+| 種類 | 保存される値 | 補足 |
+|---|---|---|
+| \`text\` | 文字列 | 既定 |
+| \`numeric\` | 数値 | \`format\` に \`Intl.NumberFormat\` の設定を渡せる |
+| \`checkbox\` | true / false | \`checkedValue\` と \`uncheckedValue\` で、保存する値を変えられる |
+| \`select\` | 文字列か数値 | \`strict: false\` で自由入力も受け付ける。\`options\` を関数にすると、サーバーに候補を問い合わせられる |
+| \`multiselect\` | 配列 | |
+| \`date\` | \`'2027-01-05'\` | \`2027/1/5\`、\`2027年1月5日\`、\`1/5\` も受け付ける。カレンダーが開く |
+| \`time\` / \`datetime\` | \`'09:30'\` / \`'2027-01-05 09:30'\` | \`午後9:30\` なども受け付ける |
+| \`link\` | 文字列 | http、https、mailto、tel だけがリンクになる |
+| \`password\` | 文字列 | 伏せ字で表示し、コピーされない |
+
+その種類として読めない入力は、残したままエラーの印を付けるので、利用者が見て直せます。受け付けないようにするには \`allowInvalid: false\` を指定します。
+`],
+  },
+  validation: {
+    title: ['Validation', '入力の確認'],
+    body: [`
+Return \`false\` or a message from \`validator\` to mark a cell. The message shows when the pointer is on the cell, and is read out by screen readers. \`required\` marks empty cells.
+
+{{ex:validation}}
+
+\`grid.validate()\` checks every row, including those hidden by a filter, and returns the invalid cells. Call it before saving. The \`invalid\` event fires when an edit leaves an error.
+`, `
+\`validator\` から \`false\` か文を返すと、セルに印が付きます。文は、セルにポインターを合わせると出て、スクリーンリーダーでも読まれます。\`required\` は空のセルに印を付けます。
+
+{{ex:validation}}
+
+\`grid.validate()\` は、絞り込みで隠れた行も含めてすべて確かめ、正しくないセルを返します。保存の前に呼んでください。編集でエラーが残ったときは、\`invalid\` イベントが届きます。
+`],
+  },
+  'custom-cells': {
+    title: ['Custom cells', 'セルの作り込み'],
+    body: [`
+Start with \`formatter\`, which only changes the text, and use the others when that is not enough.
+
+| Option | Use it for |
+|---|---|
+| \`formatter\` | Showing other text. Filtering and search use it too |
+| \`parser\` | Turning typed or pasted text into your value |
+| \`renderer\` | Drawing anything inside the cell |
+| \`editor\` | Your own input control |
+
+{{ex:custom}}
+
+When a renderer shows text that users typed, set it with \`textContent\`, not \`innerHTML\`. If you return a string, the grid shows it safely for you.
+`, `
+まず、文字だけを変える \`formatter\` で足りるか試し、足りないときにほかを使います。
+
+| 設定 | 使いどころ |
+|---|---|
+| \`formatter\` | 別の文字で見せる。絞り込みと検索もこの文字で行う |
+| \`parser\` | 入力や貼り付けの文字を、自分の値に変える |
+| \`renderer\` | セルの中を自由に描く |
+| \`editor\` | 独自の入力部品 |
+
+{{ex:custom}}
+
+利用者が入力した文字を \`renderer\` で出すときは、\`innerHTML\` ではなく \`textContent\` を使ってください。文字列を返せば、表が安全に表示します。
+`],
+  },
+  events: {
+    title: ['Events', 'イベント'],
+    body: [`
+Write \`onXxx\` in the options, or call \`grid.on('xxx', …)\` later. \`on\` returns a function that stops listening. Options that start with \`before\` run first, and returning \`false\` cancels the action.
+
+{{ex:events}}
+
+\`source\` tells where a change came from: \`edit\`, \`paste\`, \`cut\`, \`clear\`, \`fill\`, \`merge\`, \`move\`, \`undo\`, \`redo\`, \`api\` for your own method calls, or \`auto\` for spare rows added by the grid.
+
+All names are in the [event list](#event-list).
+`, `
+設定に \`onXxx\` と書くか、あとから \`grid.on('xxx', …)\` で受け取ります。\`on\` の返り値を呼ぶと、受け取りをやめます。\`before\` で始まる設定は直前に呼ばれ、\`false\` を返すと操作を取り消せます。
+
+{{ex:events}}
+
+\`source\` で、変更のきっかけがわかります。\`edit\`、\`paste\`、\`cut\`、\`clear\`、\`fill\`、\`merge\`、\`move\`、\`undo\`、\`redo\` のほか、メソッドによる変更は \`api\`、空き行の自動追加は \`auto\` です。
+
+名前は[イベント一覧](#event-list)にすべてあります。
+`],
+  },
+  selection: {
+    title: ['Selection and clipboard', '選択とコピー'],
+    body: [`
+Drag to select a range, and hold Ctrl to add more. Copy and paste work with Excel and Google Sheets in both directions.
+
+{{ex:copy}}
+
+Things to try:
+
+- Copy the selected range and paste it on the empty rows
+- Select a larger area before pasting: the values repeat to fill it
+- Drag the small square at the corner: \`10, 20, 30\` and \`Mon, Tue, Wed\` continue
+- Drag the edge of the selection to move the cells
+
+On a phone, tap a cell to select it and tap again to edit.
+
+## Limit what users can do
+
+| Option | Effect |
+|---|---|
+| \`selectionMode: 'single'\` | Only one cell at a time |
+| \`fillHandle: false\` | No autofill. \`'vertical'\` keeps one direction |
+| \`allowMoveCells: false\` | No moving by the edge |
+| \`beforeCopy\` / \`beforePaste\` | Change or stop the data |
+`, `
+ドラッグで範囲を選び、Ctrl を押しながらだと範囲を足せます。コピーと貼り付けは、Excel や Google スプレッドシートとの間でも、どちら向きにもできます。
+
+{{ex:copy}}
+
+試せること:
+
+- 選ばれている範囲をコピーして、空の行に貼り付ける
+- 広めの範囲を選んでから貼り付ける。範囲いっぱいに繰り返します
+- 角の小さな四角をドラッグする。「10、20、30」や「月、火、水」の続きが入ります
+- 選択範囲の枠をドラッグして、セルを動かす
+
+スマートフォンでは、セルを1回触ると選択、もう1回触ると編集です。
+
+## できることを制限する
+
+| 設定 | 効果 |
+|---|---|
+| \`selectionMode: 'single'\` | 1 セルずつしか選べない |
+| \`fillHandle: false\` | オートフィルなし。\`'vertical'\` なら縦だけ |
+| \`allowMoveCells: false\` | 枠をつかんだ移動なし |
+| \`beforeCopy\` / \`beforePaste\` | 内容を差し替える、止める |
+`],
+  },
+  'merge-cells': {
+    title: ['Merge cells', 'セル結合'],
+    body: [`
+Users merge with Ctrl+M or the context menu. Set \`merges\` to start with merged cells. Merges are kept when copying, also to and from Excel.
+
+{{ex:merge}}
+
+Merging keeps the first value that is not empty. While the grid is sorted, filtered, grouped or split into pages, cells look unmerged, and the merges come back afterwards. Read them with \`getMerges()\`.
+`, `
+利用者は Ctrl+M か右クリックで結合できます。最初から結合しておくには \`merges\` を指定します。Excel との間も含めて、コピーしても結合は保たれます。
+
+{{ex:merge}}
+
+結合すると、最初の空でない値が残ります。並べ替え、絞り込み、グループ化、ページ分けの間は結合が外れて見え、戻すとまた現れます。いまの結合は \`getMerges()\` で読めます。
+`],
+  },
+  formatting: {
+    title: ['Formatting and comments', '書式とコメント'],
+    body: [`
+There are two ways to format cells. Formats set by users or with \`setFormat\` belong to a cell and can be saved. \`cells\` calculates the look from the current values, so it suits conditional formatting.
+
+{{ex:format}}
+
+\`\`\`ts
+const saved = JSON.stringify(grid.getFormats())
+new Grid(element, { data, columns, formats: JSON.parse(saved) })
+\`\`\`
+
+A format can set \`bold\`, \`italic\`, \`underline\`, \`color\`, \`background\`, \`align\`, \`valign\`, \`border\`, \`comment\`, \`readOnly\` and \`className\`. Use \`allowFormat: false\` and \`allowComment: false\` to remove these from the menu.
+`, `
+書式の付け方は2つあります。利用者や \`setFormat\` が付けた書式はセルに残り、保存できます。\`cells\` はいまの値から見た目を決めるので、条件付き書式に向いています。
+
+{{ex:format}}
+
+\`\`\`ts
+const saved = JSON.stringify(grid.getFormats())
+new Grid(element, { data, columns, formats: JSON.parse(saved) })
+\`\`\`
+
+書式に指定できるのは \`bold\`、\`italic\`、\`underline\`、\`color\`、\`background\`、\`align\`、\`valign\`、\`border\`、\`comment\`、\`readOnly\`、\`className\` です。メニューから外すには、\`allowFormat: false\` と \`allowComment: false\` を指定します。
+`],
+  },
+  formulas: {
+    title: ['Formulas', '数式'],
+    body: [`
+Set \`formulas: true\` to calculate text that starts with \`=\`. References are A1 style and follow rows and columns when they are inserted, removed or moved.
+
+{{ex:formula}}
+
+<<Change a quantity above to see the total follow. >>\`getValue\` returns the result, and \`getRawValue\` returns the formula.
+
+- More than 110 functions work, including \`SUMIFS\`, \`VLOOKUP\`, \`XLOOKUP\`, \`IF\` and \`TEXT\`. \`formulaFunctions\` lists them all
+- Write function names in English, separate arguments with commas and use a decimal point, in every language
+- References to other sheets, results that spill over several cells and named ranges are not supported
+
+If a value only depends on its own row, \`compute\` in [Columns](#columns) is simpler.
+`, `
+\`formulas: true\` にすると、\`=\` で始まる文字を計算します。参照は A1 形式で、行や列を追加、削除、移動しても付いてきます。
+
+{{ex:formula}}
+
+<<上の数量を変えると、合計も変わります。>>\`getValue\` は計算結果を、\`getRawValue\` は式を返します。
+
+- \`SUMIFS\`、\`VLOOKUP\`、\`XLOOKUP\`、\`IF\`、\`TEXT\` など 110 以上の関数が使えます。一覧は \`formulaFunctions\` で取れます
+- 関数名は英語、引数の区切りは \`,\`、小数点は \`.\` です。どの言語でも同じです
+- 別のシートへの参照、結果が複数セルに広がる式、名前の定義には対応していません
+
+同じ行の値だけで決まるなら、[列](#columns)の \`compute\` のほうが簡単です。
+`],
+  },
+  'rows-and-columns': {
+    title: ['Rows and columns', '行と列の操作'],
+    body: [`
+Users add, remove, move, hide and freeze rows and columns from the context menu or by dragging the headers. Each has a method too, and all of them can be undone.
+
+{{ex:rows}}
+
+| Rows | Columns |
+|---|---|
+| \`insertRows\` / \`removeRows\` | \`insertColumns\` / \`removeColumns\` |
+| \`moveRows\` | \`moveColumns\` |
+| \`hideRows\` / \`showRows\` | \`hideColumns\` / \`showColumns\` |
+| \`freezeRows\` | \`freezeColumns\` |
+| \`setRowHeight\` | \`setColumnWidth\` / \`fitColumns\` |
+
+New rows get the \`defaultValue\` of each column. Use \`minSpareRows\` to keep empty rows at the end, and \`allowInsertRow\`, \`allowRemoveRow\` and similar options to take actions away from users.
+`, `
+利用者は、右クリックや見出しのドラッグで、行と列を追加、削除、移動、非表示、固定できます。それぞれにメソッドもあり、どれも元に戻せます。
+
+{{ex:rows}}
+
+| 行 | 列 |
+|---|---|
+| \`insertRows\` / \`removeRows\` | \`insertColumns\` / \`removeColumns\` |
+| \`moveRows\` | \`moveColumns\` |
+| \`hideRows\` / \`showRows\` | \`hideColumns\` / \`showColumns\` |
+| \`freezeRows\` | \`freezeColumns\` |
+| \`setRowHeight\` | \`setColumnWidth\` / \`fitColumns\` |
+
+追加した行には、各列の \`defaultValue\` が入ります。末尾にいつも空の行を置くには \`minSpareRows\` を、利用者に操作させないには \`allowInsertRow\` や \`allowRemoveRow\` などを使います。
+`],
+  },
+  'sort-and-filter': {
+    title: ['Sort and filter', '並べ替えと絞り込み'],
+    body: [`
+Open the menu in a column header to sort, choose values, or set a condition. Rows can be sorted by several columns.
+
+{{ex:sort}}
+
+A filter can have \`values\` (a list of shown texts), \`contains\`, or \`conditions\`. Conditions use \`eq\`, \`neq\`, \`gt\`, \`gte\`, \`lt\`, \`lte\`, \`between\`, \`contains\`, \`notContains\`, \`startsWith\`, \`endsWith\`, \`empty\` and \`notEmpty\`. Totals in the bottom row only count the rows that are left.
+
+## Search
+
+Ctrl+F opens a search box that also finds rows outside the screen. From code, use \`search(text)\` and \`findNext()\`.
+`, `
+列見出しのメニューから、並べ替え、値での絞り込み、条件での絞り込みができます。並べ替えは複数の列でできます。
+
+{{ex:sort}}
+
+絞り込みには、\`values\`（表示されている文字の一覧）、\`contains\`、\`conditions\` を指定できます。条件は \`eq\`、\`neq\`、\`gt\`、\`gte\`、\`lt\`、\`lte\`、\`between\`、\`contains\`、\`notContains\`、\`startsWith\`、\`endsWith\`、\`empty\`、\`notEmpty\` です。最下行の集計は、残った行だけで計算します。
+
+## 検索
+
+Ctrl+F で検索欄が開き、画面の外の行も見つけます。コードからは \`search(text)\` と \`findNext()\` を使います。
+`],
+  },
+  grouping: {
+    title: ['Grouping and subtotals', 'グループ化と小計'],
+    body: [`
+\`groupBy\` gathers rows with the same value under a heading. Columns with \`summary\` show a subtotal in each heading. \`groupText\` changes what counts as the same, such as dates in the same month.
+
+{{ex:group}}
+
+Users can change the groups from the header menu or the [side panel](#panels-and-menus). Add \`groupFooter: true\` for a subtotal row at the end of each group, and \`groupCollapsed: true\` to start closed. Heading rows exist only on screen: they are not in \`getData()\`, CSV or Excel files.
+`, `
+\`groupBy\` で、同じ値の行を見出しの下にまとめます。\`summary\` のある列は、見出しに小計が出ます。\`groupText\` で、同じ月の日付をまとめるなど、まとめ方を変えられます。
+
+{{ex:group}}
+
+利用者は、列見出しのメニューか[サイドパネル](#panels-and-menus)で、まとめる列を変えられます。各グループの末尾にも小計の行を出すには \`groupFooter: true\`、最初は閉じておくには \`groupCollapsed: true\` を指定します。見出しの行は画面にだけあり、\`getData()\`、CSV、Excel ファイルには含まれません。
+`],
+  },
+  tree: {
+    title: ['Tree rows', '親子の行'],
+    body: [`
+Keep rows in a flat list and give each one the id of its parent.
+
+{{ex:tree}}
+
+Alt+Right and Alt+Left open and close a row. Removing a parent also removes its children. If your data is nested, \`flattenTree(data, 'children')\` turns it into this form. It names the properties \`id\` and \`parent\`.
+`, `
+行は平らに並べ、それぞれに親の id を持たせます。
+
+{{ex:tree}}
+
+Alt+→ と Alt+← で開け閉めできます。親を削除すると、子も一緒に消えます。入れ子のデータは \`flattenTree(data, 'children')\` でこの形にできます。項目の名前は \`id\` と \`parent\` になります。
+`],
+  },
+  'row-detail': {
+    title: ['Row detail', '行の明細'],
+    body: [`
+Open a row to show anything below it, even another grid. \`render\` receives an element to fill, and can return a function that cleans up when the detail closes.
+
+{{ex:detail}}
+`, `
+行を開くと、すぐ下に好きな内容を出せます。別の表を置くこともできます。\`render\` は中身を入れる要素を受け取ります。片付けの関数を返すと、閉じるときに呼ばれます。
+
+{{ex:detail}}
+`],
+  },
+  'panels-and-menus': {
+    title: ['Panels and menus', 'パネルとメニュー'],
+    body: [`
+\`sidePanel\` adds a panel for showing, ordering, grouping and filtering columns. \`statusBar\` shows the row count and the totals of the selection.
+
+{{ex:panels}}
+
+\`contextMenu\` and \`columnMenu\` receive the built-in items and return the ones to show, so you can add, remove or reorder them. Built-in items have an \`id\`. Set either to \`false\` to remove the menu.
+`, `
+\`sidePanel\` は、列の表示、順番、グループ化、絞り込みを操作する欄です。\`statusBar\` は、行数と、選択範囲の集計を出します。
+
+{{ex:panels}}
+
+\`contextMenu\` と \`columnMenu\` は、標準の項目を受け取り、出す項目を返す関数にできます。追加、削除、並べ替えができ、標準の項目は \`id\` で見分けられます。\`false\` にするとメニューが出なくなります。
+`],
+  },
+  pagination: {
+    title: ['Pagination', 'ページ分け'],
+    body: [`
+Scrolling handles large data well, so pages are optional.
+
+{{ex:pages}}
+
+To page on a server, add \`remoteData: true\` and tell the grid the total. It then only reports what the user asked for.
+
+\`\`\`ts
+const load = async () => {
+  grid.setLoading(true)
+  const { rows, total } = await fetchOrders({ sort: grid.getSort(), filters: grid.getFilters(), page: grid.getPage().page })
+  grid.updateOptions({ data: rows, pagination: { pageSize: 50, total } })
+  grid.setLoading(false)
+}
+const grid = new Grid(element, { columns, remoteData: true, pagination: { pageSize: 50 }, onSort: load, onFilter: load, onPage: load })
+load()
+\`\`\`
+`, `
+大量のデータもスクロールで扱えるので、ページ分けは必要なときだけ使います。
+
+{{ex:pages}}
+
+サーバー側で分けるときは、\`remoteData: true\` を付けて全体の行数を渡します。表は、利用者が求めた条件を知らせるだけになります。
+
+\`\`\`ts
+const load = async () => {
+  grid.setLoading(true)
+  const { rows, total } = await fetchOrders({ sort: grid.getSort(), filters: grid.getFilters(), page: grid.getPage().page })
+  grid.updateOptions({ data: rows, pagination: { pageSize: 50, total } })
+  grid.setLoading(false)
+}
+const grid = new Grid(element, { columns, remoteData: true, pagination: { pageSize: 50 }, onSort: load, onFilter: load, onPage: load })
+load()
+\`\`\`
+`],
+  },
+  'server-data': {
+    title: ['Load from a server', 'サーバーから読み込む'],
+    body: [`
+Only the rows on screen are drawn, so up to 1,000,000 rows can be passed as \`data\`. When the data should stay on a server, use \`dataSource\`: rows are requested as the user scrolls.
+
+{{ex:server}}
+
+- \`getRows\` receives \`start\`, \`end\`, \`sort\`, \`filters\` and a \`signal\` to pass to \`fetch\`
+- Leave out \`total\` if you do not know it, and the grid grows while there is more
+- Return \`summary\` to show totals of all rows
+- Sorting or filtering loads the rows again, so save edits in \`onChange\`
+- Add and remove rows on the server, then call \`reloadRows()\`
+- A failed request is retried up to 3 times. \`loadError\` tells you about it
+`, `
+画面に見えている行だけを描くので、100 万行までは \`data\` にそのまま渡せます。データをサーバーに置いたままにするなら \`dataSource\` を使います。スクロールに合わせて、必要な行だけを取りに行きます。
+
+{{ex:server}}
+
+- \`getRows\` は \`start\`、\`end\`、\`sort\`、\`filters\` と、\`fetch\` に渡せる \`signal\` を受け取ります
+- 全体の行数がわからなければ \`total\` を省きます。続きがある限り、下へ伸びます
+- \`summary\` を返すと、全体の集計を最下行に出せます
+- 並べ替えや絞り込みをすると取り直すので、編集は \`onChange\` で保存してください
+- 行の追加と削除はサーバーで行い、\`reloadRows()\` を呼びます
+- 失敗すると、3 回までやり直します。\`loadError\` で知らせます
+`],
+  },
+  'live-updates': {
+    title: ['Live updates', 'リアルタイム更新'],
+    body: [`
+\`syncRows\` applies rows that changed elsewhere. It needs \`rowId\` to find them. Only the properties you pass are updated, and the selection, scroll position and unsaved edits stay.
+
+{{ex:live}}
+
+\`\`\`ts
+socket.onmessage = (e) => grid.syncRows({ upsert: JSON.parse(e.data) })
+grid.syncRows({ remove: ['S101'] })
+\`\`\`
+
+You can call it as often as updates arrive: calls close together are drawn once.
+
+## Streaming
+
+\`stream\` appends rows as they arrive, so the first ones show before the response ends.
+
+\`\`\`ts
+import { readNdjson } from 'rangegrid'
+
+await grid.stream(readNdjson(await fetch('/api/logs'))) // one JSON row per line
+\`\`\`
+`, `
+\`syncRows\` は、ほかで変わった行を反映します。行を見分けるために \`rowId\` が必要です。渡した項目だけを書き換え、選択、スクロール、保存していない編集は残ります。
+
+{{ex:live}}
+
+\`\`\`ts
+socket.onmessage = (e) => grid.syncRows({ upsert: JSON.parse(e.data) })
+grid.syncRows({ remove: ['S101'] })
+\`\`\`
+
+届くたびに呼んで構いません。短い間の呼び出しは、まとめて1回で描きます。
+
+## ストリーミング
+
+\`stream\` は、届いた分から行を足します。応答が終わる前に、最初の行が見えます。
+
+\`\`\`ts
+import { readNdjson } from 'rangegrid'
+
+await grid.stream(readNdjson(await fetch('/api/logs'))) // 1 行ずつの JSON
+\`\`\`
+`],
+  },
+  'excel-and-csv': {
+    title: ['Excel and CSV', 'Excel と CSV'],
+    body: [`
+Reading and writing \`.xlsx\` is in a separate entry, \`rangegrid/xlsx\`, so it is only loaded when you use it. No other library is needed.
+
+{{ex:files}}
+
+Values, types, formats, merged cells, widths, frozen panes and formulas are written. Pass an array of \`{ grid, options }\` to make several sheets.
+
+## Open a file
+
+\`\`\`ts
+import { readXlsx, sheetToOptions } from 'rangegrid/xlsx'
+
+const [sheet] = await readXlsx(file, { formulas: true }) // file: a Blob, such as from <input type="file">
+grid.updateOptions(sheetToOptions(sheet, { header: true })) // the first row becomes the titles
+\`\`\`
+
+To load into columns you already have, pass \`columns\` to \`sheetToOptions\`: values go to the column with the same title.
+
+## CSV
+
+\`toCsv()\` returns the rows as they are on screen. For a file that opens in Excel, put \`'\\uFEFF'\` at the start, and use \`sanitize: true\` when the data comes from users, so that text such as \`=cmd\` is not run as a formula.
+`, `
+\`.xlsx\` の読み書きは、別の入口 \`rangegrid/xlsx\` に分けてあり、使うときだけ読み込まれます。ほかのライブラリは要りません。
+
+{{ex:files}}
+
+値、種類、書式、結合、列幅、固定、数式を書き出します。\`{ grid, options }\` の配列を渡すと、複数のシートになります。
+
+## ファイルを開く
+
+\`\`\`ts
+import { readXlsx, sheetToOptions } from 'rangegrid/xlsx'
+
+const [sheet] = await readXlsx(file, { formulas: true }) // file は <input type="file"> などの Blob
+grid.updateOptions(sheetToOptions(sheet, { header: true })) // 1 行目を列名にする
+\`\`\`
+
+決まった列に読み込むには、\`sheetToOptions\` に \`columns\` を渡します。見出しの名前が同じ列に、値を振り分けます。
+
+## CSV
+
+\`toCsv()\` は、画面と同じ並びで返します。Excel で開くファイルにするときは、先頭に \`'\\uFEFF'\` を付けます。利用者が入力したデータなら \`sanitize: true\` を付けると、\`=cmd\` のような文字が数式として動くのを防げます。
+`],
+  },
+  theme: {
+    title: ['Theme', '見た目'],
+    body: [`
+Set \`theme\` to \`'light'\`, \`'dark'\` or \`'auto'\`, which follows the device.
+
+{{ex:theme}}
+
+Colors and the font are CSS variables. Set them on the container or any element around it.
+
+\`\`\`css
+.my-grid {
+  --rg-accent: #2e7d32;
+  --rg-head: #eef3ee;
+  --rg-font: 14px/1.4 system-ui, sans-serif;
+}
+\`\`\`
+
+| Variable | Used for |
+|---|---|
+| \`--rg-bg\` / \`--rg-ink\` | Background and text |
+| \`--rg-line\` | Lines between cells |
+| \`--rg-head\` / \`--rg-head-ink\` | Headers |
+| \`--rg-accent\` / \`--rg-accent-ink\` | Selection border and buttons |
+| \`--rg-area\` / \`--rg-hit\` | Selected area, highlighted headers |
+| \`--rg-invalid\` / \`--rg-invalid-ink\` | Errors |
+| \`--rg-readonly\` | Read-only text |
+
+Row height and header height are the options \`rowHeight\` and \`headerHeight\`.
+`, `
+\`theme\` に \`'light'\`、\`'dark'\`、\`'auto'\`（端末の設定に合わせる）を指定します。
+
+{{ex:theme}}
+
+色と文字は CSS 変数です。表の置き場所か、その外側の要素に指定します。
+
+\`\`\`css
+.my-grid {
+  --rg-accent: #2e7d32;
+  --rg-head: #eef3ee;
+  --rg-font: 14px/1.4 system-ui, sans-serif;
+}
+\`\`\`
+
+| 変数 | 使われる所 |
+|---|---|
+| \`--rg-bg\` / \`--rg-ink\` | 背景と文字 |
+| \`--rg-line\` | セルの間の線 |
+| \`--rg-head\` / \`--rg-head-ink\` | 見出し |
+| \`--rg-accent\` / \`--rg-accent-ink\` | 選択の枠とボタン |
+| \`--rg-area\` / \`--rg-hit\` | 選択範囲、強調した見出し |
+| \`--rg-invalid\` / \`--rg-invalid-ink\` | エラー |
+| \`--rg-readonly\` | 読み取り専用の文字 |
+
+行と見出しの高さは、設定の \`rowHeight\` と \`headerHeight\` で変えます。
+`],
+  },
+  language: {
+    title: ['Language', '言語'],
+    body: [`
+The grid uses the \`lang\` of your page, or the language of the browser. Set \`locale\` to choose one. It changes menus and messages, how numbers are written, the calendar, and the sort order of text.
+
+{{ex:language}}
+
+English and Japanese are built in. Import the others you need:
+
+\`\`\`ts
+import { Grid, registerLocales } from 'rangegrid'
+import { de, fr } from 'rangegrid/locales'
+
+registerLocales({ de, fr })
+const grid = new Grid(element, { data, columns, locale: 'de' })
+
+grid.updateOptions({ locale: 'fr' }) // switch at any time
+\`\`\`
+
+| Tag | Language | Import |
+|---|---|---|
+| \`en\` | English | built in |
+| \`ja\` | Japanese | built in |
+| \`zh-CN\` | Chinese, simplified | \`zhCN\` |
+| \`zh-TW\` | Chinese, traditional | \`zhTW\` |
+| \`ko\` | Korean | \`ko\` |
+| \`de\` | German | \`de\` |
+| \`fr\` | French | \`fr\` |
+| \`es\` | Spanish | \`es\` |
+| \`pt-BR\` | Portuguese, Brazil | \`ptBR\` |
+
+To enable all of them, use \`registerLocales(locales)\`. A regional tag such as \`de-AT\` uses the closest text, and unknown languages use English.
+
+## Numbers
+
+In German, 1234.5 is shown and typed as \`1234,5\`, and copied that way so that a German Excel reads it. \`getValue\`, \`getData\` and \`toCsv\` always use plain numbers with a decimal point.
+
+## Change the text or add a language
+
+\`labels\` replaces single texts. For a new language, start from English.
+
+\`\`\`ts
+new Grid(element, { data, labels: { empty: 'Nothing here yet' } })
+
+import { en } from 'rangegrid/locales'
+registerLocales({ it: { ...en, copy: 'Copia', cut: 'Taglia' } })
+\`\`\`
+
+Dates are always shown as \`2027-01-05\`. Use \`formatter\` for another style. Right-to-left layout is not supported.
+`, `
+表は、ページの \`lang\`、なければブラウザの言語に合わせます。\`locale\` で選ぶこともできます。メニューや知らせの文字、数の書き方、カレンダー、文字の並び順が変わります。
+
+{{ex:language}}
+
+英語と日本語は最初から入っています。ほかは、必要なものを読み込みます。
+
+\`\`\`ts
+import { Grid, registerLocales } from 'rangegrid'
+import { de, fr } from 'rangegrid/locales'
+
+registerLocales({ de, fr })
+const grid = new Grid(element, { data, columns, locale: 'de' })
+
+grid.updateOptions({ locale: 'fr' }) // いつでも切り替えられる
+\`\`\`
+
+| 指定 | 言語 | 読み込む名前 |
+|---|---|---|
+| \`en\` | 英語 | 最初から入っている |
+| \`ja\` | 日本語 | 最初から入っている |
+| \`zh-CN\` | 中国語（簡体字） | \`zhCN\` |
+| \`zh-TW\` | 中国語（繁体字） | \`zhTW\` |
+| \`ko\` | 韓国語 | \`ko\` |
+| \`de\` | ドイツ語 | \`de\` |
+| \`fr\` | フランス語 | \`fr\` |
+| \`es\` | スペイン語 | \`es\` |
+| \`pt-BR\` | ポルトガル語（ブラジル） | \`ptBR\` |
+
+すべて使えるようにするには \`registerLocales(locales)\` とします。\`de-AT\` のような地域つきの指定では最も近い文字を使い、用意のない言語では英語になります。
+
+## 数の書き方
+
+ドイツ語では、1234.5 を \`1234,5\` と表示し、同じ書き方で入力できます。コピーも同じ書き方なので、ドイツ語の Excel で正しく読めます。\`getValue\`、\`getData\`、\`toCsv\` は、いつも小数点が \`.\` のふつうの数です。
+
+## 文字を変える、言語を足す
+
+\`labels\` で、一部の文字だけを差し替えられます。新しい言語は、英語を元に作ります。
+
+\`\`\`ts
+new Grid(element, { data, labels: { empty: 'まだ何もありません' } })
+
+import { en } from 'rangegrid/locales'
+registerLocales({ it: { ...en, copy: 'Copia', cut: 'Taglia' } })
+\`\`\`
+
+日付は、いつも \`2027-01-05\` の形で出ます。変えるには \`formatter\` を使います。右から左へ書く言語の配置には対応していません。
+`],
+  },
+  keyboard: {
+    title: ['Keyboard and accessibility', 'キー操作と読み上げ'],
+    body: [`
+Everything can be done from the keyboard. On a Mac, use Cmd in place of Ctrl.
+
+| Key | Action |
+|---|---|
+| Arrows, Tab, Enter | Move |
+| Shift + arrows | Extend the selection |
+| Ctrl + arrows | Jump to the edge of the data |
+| Home / End, Ctrl + Home / End | Start / end of the row, or of the grid |
+| Enter, F2, or just type | Edit |
+| Esc | Cancel editing |
+| Alt + Enter | New line in a cell |
+| Ctrl + Enter while editing | Fill the whole selection |
+| Ctrl + C / X / V | Copy, cut, paste |
+| Ctrl + Z / Y | Undo, redo |
+| Ctrl + D / R | Fill down / right |
+| Ctrl + M | Merge or unmerge |
+| Ctrl + B / I / U | Bold, italic, underline |
+| Ctrl + F | Search |
+| Ctrl + A | Select all |
+| Shift + Space / Ctrl + Space | Select rows / columns |
+| Ctrl + + / Ctrl + - | Insert / remove the selected rows or columns |
+| Shift + F10 | Context menu |
+| Alt + Shift + Down | Column menu |
+| Alt + Down | Open the choices or calendar |
+| Alt + Right / Left | Expand / collapse a row |
+
+Set \`enterKey: 'move'\` to go down with Enter as in Excel, and use \`beforeKeyDown\` to stop or replace a key.
+
+## Screen readers
+
+The active cell, the size of the selection, errors and results of sorting are announced. Give the grid a name with \`ariaLabel\`. The structure of rows and cells is not exposed to screen readers yet.
+`, `
+すべての操作をキーボードだけでできます。Mac では Ctrl の代わりに Cmd を使います。
+
+| キー | 動き |
+|---|---|
+| 矢印、Tab、Enter | 移動 |
+| Shift + 矢印 | 選択範囲を広げる |
+| Ctrl + 矢印 | データの端まで移動 |
+| Home / End、Ctrl + Home / End | 行の端 / 表の端へ |
+| Enter、F2、またはそのまま入力 | 編集 |
+| Esc | 編集の取り消し |
+| Alt + Enter | セルの中で改行 |
+| 編集中に Ctrl + Enter | 選択範囲すべてに入れる |
+| Ctrl + C / X / V | コピー、切り取り、貼り付け |
+| Ctrl + Z / Y | 元に戻す、やり直す |
+| Ctrl + D / R | 下へ / 右へ複製 |
+| Ctrl + M | 結合 / 解除 |
+| Ctrl + B / I / U | 太字、斜体、下線 |
+| Ctrl + F | 検索 |
+| Ctrl + A | すべて選択 |
+| Shift + Space / Ctrl + Space | 行 / 列を選択 |
+| Ctrl + + / Ctrl + - | 選んだ行か列の追加 / 削除 |
+| Shift + F10 | 右クリックメニュー |
+| Alt + Shift + ↓ | 列のメニュー |
+| Alt + ↓ | 選択肢やカレンダーを開く |
+| Alt + → / ← | 行を開く / たたむ |
+
+Excel のように Enter で下へ動くには \`enterKey: 'move'\` を指定します。キー操作を止める、置き換えるには \`beforeKeyDown\` を使います。
+
+## スクリーンリーダー
+
+いまのセル、選択範囲の大きさ、エラー、並べ替えの結果などを読み上げます。\`ariaLabel\` で表に名前を付けてください。行とセルの関係を伝える表の構造には、まだ対応していません。
+`],
+  },
+  limits: {
+    title: ['Browsers and limits', '動く環境と制限'],
+    body: [`
+All automated tests run in Chrome. The main operations were also checked in Firefox 162 and in WebKitGTK, which shares its engine with Safari. Safari itself, real phones, specific screen readers and Excel itself have not been tested.
+
+Reading and writing \`.xlsx\` needs Chrome 103, Safari 16.4, Firefox 113 or later.
+
+## Good to know
+
+- Merged cells look unmerged, and rows cannot be moved, while the grid is sorted, filtered, grouped, split into pages, or used as a tree
+- With \`dataSource\`, adding and removing rows, merging, grouping, trees, pages and formulas are not available
+- \`getChanges()\` does not include the order of rows. Use \`rowsMove\` or \`getData()\` if you store it
+
+## Not available yet
+
+Pivot tables, charts, right-to-left layout, table structure for screen readers, and \`.xls\` files.
+`, `
+自動テストはすべて Chrome で行っています。主な操作は、Firefox 162 と、Safari と同じ系統のエンジンの WebKitGTK でも確かめました。Safari そのもの、スマートフォンの実機、個々のスクリーンリーダー、本物の Excel では確かめていません。
+
+\`.xlsx\` の読み書きには、Chrome 103、Safari 16.4、Firefox 113 以降が必要です。
+
+## 知っておくこと
+
+- 並べ替え、絞り込み、グループ化、ページ分け、親子の行の間は、結合が外れて見え、行の移動もできません
+- \`dataSource\` を使うと、行の追加と削除、結合、グループ化、親子の行、ページ分け、数式は使えません
+- \`getChanges()\` は行の順番の変化を含みません。順番も保存するなら、\`rowsMove\` か \`getData()\` を使ってください
+
+## まだないもの
+
+ピボット、グラフ、右から左へ書く言語の配置、スクリーンリーダー向けの表の構造、\`.xls\` 形式。
+`],
+  },
+  options: {
+    title: ['Options', '設定'],
+    body: [`
+Pass these to \`new Grid(element, options)\` or as props. Change them later with \`updateOptions\`. For \`onXxx\`, see the [event list](#event-list).
+
+{{api:options}}
+`, `
+\`new Grid(element, options)\` か props に渡します。あとから変えるには \`updateOptions\` を使います。\`onXxx\` は[イベント一覧](#event-list)にあります。
+
+{{api:options}}
+`],
+  },
+  'column-options': {
+    title: ['Column options', '列の設定'],
+    body: [`
+Settings for each item of \`columns\`.
+
+{{api:columns}}
+`, `
+\`columns\` の 1 つずつに書ける設定です。
+
+{{api:columns}}
+`],
+  },
+  methods: {
+    title: ['Methods', 'メソッド'],
+    body: [`
+Methods and properties of \`Grid\`. \`row\` is the row number on screen, starting at 0. See [React](#react), [Vue](#vue) and [Angular](#angular) for how to get the \`Grid\` there.
+
+{{api:methods}}
+`, `
+\`Grid\` のメソッドと値です。\`row\` は画面上の行番号で、0 から数えます。フレームワークでの \`Grid\` の受け取り方は、[React](#react)、[Vue](#vue)、[Angular](#angular) を見てください。
+
+{{api:methods}}
+`],
+  },
+  'event-list': {
+    title: ['Event list', 'イベント一覧'],
+    body: [`
+Use \`grid.on('change', …)\` or the option \`onChange\`. Nothing fires while the grid is being created.
+
+{{api:events}}
+
+## Before an action
+
+These are options only. Return \`false\` to cancel.
+
+{{api:hooks}}
+`, `
+\`grid.on('change', …)\` か、設定の \`onChange\` で受け取ります。表を作っている間は届きません。
+
+{{api:events}}
+
+## 直前に呼ばれるもの
+
+設定にだけ書けます。\`false\` を返すと取り消します。
+
+{{api:hooks}}
+`],
+  },
+  types: {
+    title: ['Types', '型'],
+    body: [`
+Objects used by options, methods and events. All of them can be imported from \`rangegrid\`.
+
+{{api:types}}
+`, `
+設定、メソッド、イベントで使う型です。どれも \`rangegrid\` から読み込めます。
+
+{{api:types}}
+`],
+  },
+}

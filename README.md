@@ -1,122 +1,122 @@
 # rangegrid
 
-An Excel-like editable data grid with zero dependencies, written in TypeScript. Works with plain JavaScript, React, Vue and Angular. MIT licensed, free for commercial use.
+A free data grid for the web that works like Excel: select ranges, copy and paste, merge cells and use formulas.
 
-[日本語](README.ja.md) / [API reference (Japanese)](API.md) / [Changelog](CHANGELOG.md)
+[![npm](https://img.shields.io/npm/v/rangegrid)](https://www.npmjs.com/package/rangegrid) [![MIT license](https://img.shields.io/npm/l/rangegrid)](LICENSE) ![TypeScript](https://img.shields.io/badge/types-included-3178c6)
+
+[Guide and API](API.md) · [Changelog](CHANGELOG.md) · [日本語](README.ja.md)
+
+![Selecting a range, copying it, filling cells and merging in rangegrid](https://unpkg.com/rangegrid/media/demo.gif)
+
+- **Like Excel**: range selection, copy and paste with Excel and Google Sheets, autofill, undo, keyboard control
+- **All free**: merged cells, formulas, `.xlsx` files, grouping and server data are under the MIT license
+- **No dependencies**: plain TypeScript, with components for React, Vue and Angular
+- **Nine languages**: menus, numbers and calendar follow the language of your page
+
+## Quick start
 
 ```sh
 npm install rangegrid
+```
+
+Give the container a height, and create the grid in it.
+
+```html
+<div id="grid" style="height: 400px"></div>
 ```
 
 ```ts
 import { Grid } from 'rangegrid'
 import 'rangegrid/style.css'
 
-const grid = new Grid(document.getElementById('grid')!, {   // give the element a height in CSS
-  locale: 'en',
-  data: [{ name: 'Bolt', qty: 10, due: '2027-01-05' }],
+const grid = new Grid(document.getElementById('grid')!, {
+  data: [
+    { name: 'Hex bolt M8', qty: 120, due: '2027-01-15' },
+    { name: 'Steel plate', qty: 15, due: '2027-01-22' },
+  ],
   columns: [
     { key: 'name', title: 'Item', width: 160 },
-    { key: 'qty', title: 'Qty', type: 'numeric', validator: (v) => Number(v) > 0 || 'Must be 1 or more' },
+    { key: 'qty', title: 'Qty', type: 'numeric' },
     { key: 'due', title: 'Due', type: 'date' },
   ],
-  fixedCols: 1,
-  onChange: (changes, source) => console.log(source, changes),
+  onChange: (changes) => console.log(changes),
 })
 ```
 
-## React
+### React
 
 ```tsx
-import { useState } from 'react'
 import { DataGrid } from 'rangegrid/react'
-import 'rangegrid/style.css'
 
-export function Orders({ rows }) {
-  const [columns] = useState([{ key: 'name', title: 'Item' }])
-  return <DataGrid locale="en" data={rows} columns={columns} style={{ height: 400 }} onChange={(changes) => console.log(changes)} />
-}
+<DataGrid data={rows} columns={columns} style={{ height: 400 }} onChange={save} />
 ```
 
-The grid reloads when the `data` or `columns` reference changes, so keep them outside the component or in `useMemo` / `useState`. Use a `ref` to call `Grid` methods.
-
-## Vue
+### Vue
 
 ```vue
-<script setup lang="ts">
-import { ref } from 'vue'
+<script setup>
 import { DataGrid } from 'rangegrid/vue'
-import 'rangegrid/style.css'
-
-const rows = ref([{ name: 'Bolt' }])
-const columns = [{ key: 'name', title: 'Item' }]
 </script>
 <template>
-  <DataGrid locale="en" :data="rows" :columns="columns" style="height: 400px" @change="(changes) => console.log(changes)" />
+  <DataGrid :data="rows" :columns="columns" style="height: 400px" @change="save" />
 </template>
 ```
 
-`Grid` methods are on `ref.value.grid`.
-
-## Angular (20 or later)
+### Angular
 
 ```ts
-import { Component } from '@angular/core'
-import { RangeGrid } from 'rangegrid/angular'
-
-@Component({
-  selector: 'app-orders',
-  imports: [RangeGrid],
-  styles: 'range-grid { height: 400px }',
-  template: `<range-grid [data]="rows" [columns]="columns" [options]="options" (ready)="grid = $event" (gridChange)="save($event.changes)" />`,
-})
+import { RangeGrid } from 'rangegrid/angular' // add it to imports of your component
 ```
 
-Add `node_modules/rangegrid/dist/style.css` to `styles` in `angular.json`.
-
-## Excel files
-
-```ts
-import { download, readXlsx, sheetToOptions, writeXlsx } from 'rangegrid/xlsx'
-
-download(await writeXlsx(grid), 'orders.xlsx')
-
-const [sheet] = await readXlsx(file)
-new Grid(element, sheetToOptions(sheet, { header: true }))
+```html
+<range-grid [data]="rows" [columns]="columns" (gridChange)="save($event.changes)" />
 ```
+
+Import `rangegrid/style.css` once in your app. In React and Vue, keep `data` and `columns` stable between renders, because a new reference reloads the grid. More in the guides for [React](API.md#react), [Vue](API.md#vue) and [Angular](API.md#angular).
 
 ## Features
 
-- **Selection and clipboard**: multiple ranges, whole rows and columns, copy and paste to and from Excel, fill handle, drag to move cells
-- **Editing**: IME-friendly input, undo and redo, validation, read-only cells, custom editors and renderers
-- **Cell types**: text, numeric, checkbox, select, multiselect, date, datetime, time, link, password
-- **Merged cells, formatting, borders, comments**: from the context menu or the API
-- **Formulas**: over 110 functions such as `SUM`, `VLOOKUP` and `XLOOKUP`; references follow inserted, removed and moved rows and columns
-- **Files**: read and write `.xlsx` (values, formats, merges, widths, frozen panes, formulas), write CSV
-- **Rows and columns**: insert, remove, move, hide, freeze on all four sides, resize, auto height, row checkboxes
-- **Views**: multi-column sort, filter by condition or value, search, summary row, collapsible column groups, tree rows, pagination
-- **Grouping**: multi-level row groups with subtotals, group by month or any text, expandable detail rows
-- **Large data**: virtual scrolling up to 1,000,000 rows, rows loaded from a server while scrolling, live updates and streaming
-- **Panels**: side panel for columns, grouping and filters; status bar with sum and average of the selection
-- **Accessibility**: full keyboard control; the active cell, selection size, errors and results are announced to screen readers
-- **Look**: light and dark themes, CSS variables, English and Japanese, replaceable labels
+| Area | What you get |
+|---|---|
+| [Editing](API.md#selection-and-clipboard) | Ranges, copy and paste, autofill, moving cells, undo and redo |
+| [Cells](API.md#cell-types) | Text, number, date, time, choices, checkbox and link types, [validation](API.md#validation), [your own renderers and editors](API.md#custom-cells) |
+| [Merge and format](API.md#merge-cells) | Merged cells, colors, borders, [comments](API.md#formatting-and-comments) |
+| [Formulas](API.md#formulas) | Over 110 functions, with references that follow moved rows and columns |
+| [Rows and columns](API.md#rows-and-columns) | Insert, remove, move, hide, freeze and resize |
+| [Sort and filter](API.md#sort-and-filter) | Several columns, conditions, search, totals |
+| [Structure](API.md#grouping-and-subtotals) | Groups with subtotals, [trees](API.md#tree-rows), [row detail](API.md#row-detail), [pages](API.md#pagination) |
+| [Large data](API.md#load-from-a-server) | 1,000,000 rows by virtual scrolling, loading while scrolling, [live updates](API.md#live-updates) |
+| [Files](API.md#excel-and-csv) | Read and write `.xlsx`, write CSV |
+| [Look](API.md#theme) | Light and dark themes, CSS variables, side panel, status bar |
 
-## Browser support
+Pivot tables, charts and right-to-left layout are not available.
 
-All automated tests run in Chrome. The main operations were also checked in Firefox 162 and in WebKitGTK, which shares its engine with Safari. Safari itself, mobile devices and specific screen readers have not been tested.
-Reading and writing `.xlsx` needs `CompressionStream` with `deflate-raw` (Chrome 103, Safari 16.4, Firefox 113 or later).
-The modules can be imported on a server, but rendering happens in the browser.
+## Language
 
-Not available yet: table semantics (rows and cells) for screen readers, pivot tables, right-to-left layout, charts, `.xls` files.
+English and Japanese are built in. Add others with one import, and switch at any time.
+
+```ts
+import { Grid, registerLocales } from 'rangegrid'
+import { de, fr } from 'rangegrid/locales'
+
+registerLocales({ de, fr })
+new Grid(element, { data, columns, locale: 'de' })
+```
+
+Also included: Chinese (simplified and traditional), Korean, Spanish and Portuguese. See [Language](API.md#language).
+
+## Browsers
+
+Current versions of Chrome, Edge, Firefox and Safari are the target. Automated tests run in Chrome, and the main operations were checked in Firefox 162 and WebKitGTK. Safari itself and real phones have not been tested. See [Browsers and limits](API.md#browsers-and-limits).
 
 ## Development
 
 ```sh
 npm install
-npm run dev        # open the demo
-npm run typecheck
+npm run dev        # documentation site with live demos
 npm test
-npm run test:e2e   # browser tests; set CHROME=/path/to/chrome to choose the executable
+npm run test:e2e   # set CHROME=/path/to/chrome to choose the browser
+npm run site       # build the site into site-dist, and update API.md
 ```
 
 Written from scratch, without source code from other grid libraries.

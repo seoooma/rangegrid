@@ -1,6 +1,6 @@
 {
   "name": "rangegrid",
-  "version": "0.5.1",
+  "version": "0.6.0",
   "description": "Excel-like editable data grid with range copy & paste, merged cells, formulas and xlsx I/O. Zero dependencies, TypeScript.",
   "type": "module",
   "license": "MIT",
@@ -9,6 +9,7 @@
     "data-grid",
     "datagrid",
     "spreadsheet",
+    "i18n",
     "excel",
     "table",
     "editable-table",
@@ -25,8 +26,10 @@
   ],
   "files": [
     "dist",
+    "media/demo.gif",
     "API.md",
     "CHANGELOG.md",
+    "API.ja.md",
     "README.ja.md"
   ],
   "main": "./dist/index.js",
@@ -53,6 +56,10 @@
       "types": "./dist/xlsx.d.ts",
       "default": "./dist/xlsx.js"
     },
+    "./locales": {
+      "types": "./dist/locales.d.ts",
+      "default": "./dist/locales.js"
+    },
     "./style.css": "./dist/style.css",
     "./package.json": "./package.json"
   },
@@ -60,11 +67,13 @@
     "*.css"
   ],
   "scripts": {
-    "dev": "vite -c vite.demo.config.ts",
+    "dev": "npm run build && node scripts/site.mjs --data && vite -c vite.site.config.ts",
     "typecheck": "tsc --noEmit",
     "build": "vite build && tsc -p tsconfig.build.json && node scripts/finish-types.mjs && node scripts/build-angular.mjs && cp src/style.css dist/style.css",
+    "site": "npm run build && node scripts/site.mjs",
     "test": "vitest run",
     "test:e2e": "npm run build && node test/e2e.mjs",
+    "test:site": "npm run site && node test/site.mjs",
     "prepublishOnly": "npm run typecheck && npm test && npm run build"
   },
   "peerDependencies": {

@@ -10,8 +10,8 @@ export interface DataGridProps extends GridOptions {
 }
 
 /**
- * data は参照が変わったときだけ読み込み直す。
- * 編集のたびに新しい配列を渡すと選択と「元に戻す」の履歴が消えるので、onChange で差分を受け取る。
+ * data is loaded again only when its reference changes. Passing a new array on every edit would clear
+ * the selection and undo history, so receive the changes with onChange instead.
  */
 export const DataGrid = forwardRef<Grid, DataGridProps>(function DataGrid({ className, style, ...options }, ref) {
   const host = useRef<HTMLDivElement>(null)

@@ -45,6 +45,8 @@ describe('オートフィル', () => {
     expect(down(['2026-02-27'], 2)).toEqual(['2026-02-28', '2026-03-01'])
     expect(down(['11月'], 2)).toEqual(['12月', '1月'])
     expect(down(['金'], 2)).toEqual(['土', '日'])
+    expect(down(['Fri'], 2)).toEqual(['Sat', 'Sun'])
+    expect(down(['November'], 2)).toEqual(['December', 'January'])
     expect(down(['a', 'b'], 3)).toEqual(['a', 'b', 'a'])
     expect(down([null], 1)).toEqual([null])
   })

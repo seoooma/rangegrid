@@ -2,3 +2,5 @@ node_modules
 dist
 *.tgz
 test/shots
+site-dist
+site/reference.js

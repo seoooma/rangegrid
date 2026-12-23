@@ -1,4 +1,4 @@
-import type { Labels } from './labels'
+import type { Language } from './labels'
 import type { Popup } from './popup'
 import type { Key } from './types'
 
@@ -46,7 +46,7 @@ export class SidePanel {
   private opened: Key | null = null
   open: PanelName | null = null
 
-  constructor(host: HTMLElement, private t: Labels, private hooks: Hooks) {
+  constructor(host: HTMLElement, private t: Language['t'], private hooks: Hooks) {
     const bar = make('div', 'rg-sidetabs')
     const tab = (name: PanelName, label: string) => {
       const b = make('button')
