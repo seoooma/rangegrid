@@ -1,5 +1,14 @@
 # 変更履歴
 
+## 0.5.0
+
+- 行のグループ化と小計（`groupBy`、`groupFooter`、列の `groupText`）、行の明細（`detail`）
+- スクロールに合わせたサーバーからの読み込み（`dataSource`）
+- 届いたデータの反映（`syncRows`、`stream`、`readNdjson`、`flashChanges`）
+- Vue の部品（`rangegrid/vue`）と Angular の部品（`rangegrid/angular`）
+- サイドパネル（`sidePanel`）とステータスバー（`statusBar`）
+- スクリーンリーダーへの読み上げ（`ariaLabel`）
+
 ## 0.4.0
 
 - 書式、罫線、コメント

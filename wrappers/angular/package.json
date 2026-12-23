@@ -1,0 +1,12 @@
+{
+  "name": "rangegrid-angular-build",
+  "private": true,
+  "description": "Builds dist/angular.js. Kept apart because the Angular compiler needs its own TypeScript version.",
+  "devDependencies": {
+    "@angular/compiler": "^20.3.0",
+    "@angular/compiler-cli": "^20.3.0",
+    "@angular/core": "^20.3.0",
+    "rxjs": "^7.8.0",
+    "typescript": "~5.9.0"
+  }
+}

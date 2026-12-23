@@ -73,6 +73,8 @@ function menuEntries(popup: Popup, items: (MenuItem | null)[]): HTMLElement[] {
     const b = h('button', 'rg-item', item.label)
     b.type = 'button'
     b.disabled = !!item.disabled
+    b.setAttribute('role', item.checked === undefined ? 'menuitem' : 'menuitemradio')
+    if (item.checked !== undefined) b.setAttribute('aria-checked', String(item.checked))
     if (item.checked) b.classList.add('rg-checked')
     if (item.hint) b.append(h('kbd', '', item.hint))
     if (!item.items) {
@@ -100,6 +102,7 @@ function menuEntries(popup: Popup, items: (MenuItem | null)[]): HTMLElement[] {
 }
 
 export function fillMenu(popup: Popup, items: (MenuItem | null)[]): void {
+  popup.el.setAttribute('role', 'menu')
   popup.el.append(...menuEntries(popup, items))
   popup.el.addEventListener('keydown', (e) => {
     if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return
@@ -191,14 +194,16 @@ const SHOWN = 300
 
 /** 値の一覧にチェックを付けて絞り込む部品 */
 export function fillFilter(
-  popup: Popup,
+  popup: Pick<Popup, 'el' | 'fit' | 'close'>,
   t: Labels,
-  values: string[],
+  /** null なら、値の一覧を出さず条件だけにする */
+  all: string[] | null,
   checked: Set<string>,
   ops: Condition['op'][],
   current: Condition | undefined,
   apply: (values: string[] | null, condition: Condition | null) => void,
 ): void {
+  const values = all ?? []
   const op = h('select', 'rg-search')
   op.setAttribute('aria-label', t.condition)
   op.append(new Option(`${t.condition}: ${t.none}`, ''), ...ops.map((o) => new Option(t.ops[o], o)))
@@ -241,7 +246,7 @@ export function fillFilter(
   const ok = h('button', 'rg-button rg-primary', t.apply)
   clear.type = ok.type = 'button'
   foot.append(clear, ok)
-  popup.el.append(search, list, foot)
+  popup.el.append(...(all ? [search, list] : []), foot)
 
   const matches = () => {
     const q = search.value.trim().toLowerCase()

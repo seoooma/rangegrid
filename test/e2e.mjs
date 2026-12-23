@@ -711,6 +711,116 @@ await test('画像', async () => {
   await page.evaluate(() => { document.documentElement.dataset.theme = 'dark' }); await settle()
   await page.screenshot({ path: 'test/shots/dark.png' })
 })
+const grouped = () => mount(() => {
+  window.src = [['東', 'A', 10], ['西', 'A', 5], ['東', 'B', 20], ['西', 'B', 7], ['東', 'A', 30], [null, 'A', 1]].map(([area, item, n], i) => ({ id: i, area, item, n }))
+  return { data: src, rowCheck: true, columns: [{ key: 'id', width: 160 }, { key: 'area', width: 110 }, { key: 'item', width: 110 }, { key: 'n', type: 'numeric', summary: 'sum', width: 110 }], groupBy: ['area'] }
+})
+const column = (k) => page.evaluate((k) => grid.getColumnValues(k), k)
+await test('グループ: 見出しと小計、開閉、編集と元に戻す', async () => {
+  await grouped()
+  assert.deepEqual(await column('id'), ['西 (2)', 1, 3, '東 (3)', 0, 2, 4, '（空白） (1)', 5]); assert.deepEqual(await column('n'), [12, 5, 7, 60, 10, 20, 30, 1, 1])
+  await page.screenshot({ path: 'test/shots/group.png' })
+  await run(() => grid.setValue(4, 'n', 11)); assert.equal(await val(3, 'n'), 61); await settle(); assert.equal(await page.locator('.rg-grouprow.rg-right').nth(1).textContent(), '61')
+  await run(() => grid.setValue(4, 'area', '西')); assert.deepEqual(await column('n'), [23, 11, 5, 7, 50, 20, 30, 1, 1]); await run(() => { grid.undo(); grid.undo() }); assert.deepEqual(await column('n'), [12, 5, 7, 60, 10, 20, 30, 1, 1])
+  await page.locator('.rg-toggle').first().click(); await settle(); assert.deepEqual(await column('n'), [12, 60, 10, 20, 30, 1, 1]); assert.deepEqual(await run(() => grid.getRowOrder()), [1, 3, 0, 2, 4, 5])
+  await run(() => grid.collapseAll()); assert.deepEqual(await column('id'), ['西 (2)', '東 (3)', '（空白） (1)']); await pick(1, 0); await press('Alt+ArrowRight'); assert.equal(await run(() => grid.rowCount), 6); assert.deepEqual(await run(() => grid.getGroup(1)), { key: 'area', path: ['東'], level: 0, open: true, sourceRows: [0, 2, 4] })
+  assert.equal(await run(() => grid.getGroup(2)), undefined); await run(() => grid.expandAll())
+  await run(() => grid.setSort({ key: 'n', order: 'desc' })); assert.deepEqual(await column('n'), [60, 30, 20, 10, 12, 7, 5, 1, 1])
+  await run(() => grid.setSort(null)); await run(() => grid.setFilter('item', { values: ['A'] })); assert.deepEqual(await column('n'), [5, 5, 40, 10, 30, 1, 1])
+})
+await test('グループ: 多段、小計の行、コピー、行の追加と削除、チェック、状態', async () => {
+  await grouped(); await run(() => grid.updateOptions({ groupBy: ['area', 'item'], groupFooter: true }))
+  assert.deepEqual((await column('id')).slice(0, 7), ['西 (2)', 'A (1)', 1, 'A 小計', 'B (1)', 3, 'B 小計']); assert.deepEqual((await column('n')).slice(0, 8), [undefined, undefined, 5, 5, undefined, 7, 7, 12])
+  await run(() => grid.updateOptions({ groupBy: ['area'], groupFooter: false })); await pick(3, 0, 4, 3); await press('Control+c'); assert.equal((await clip()).replace(/\r/g, ''), '東 (3)\t\t\t60\n0\t東\tA\t10')
+  await setClip('9\n9'); await pick(3, 3); await press('Control+v'); assert.deepEqual((await column('n')).slice(3, 5), [59, 9]); await press('Control+z')
+  await pick(5, 1); await page.keyboard.press('Shift+Space'); await press('Control++'); assert.equal(await run(() => grid.rowCount), 10); assert.deepEqual(await run(() => grid.getGroup(3).sourceRows.length), 4); assert.equal((await run(() => grid.getData())).filter((r) => r.area === '東').length, 4); await press('Control+z')
+  await run(() => { grid.selectRows(3, 4); grid.focus() }); await press('Control+-'); assert.deepEqual((await run(() => grid.getData())).map((r) => r.id), [1, 2, 3, 4, 5]); await press('Control+z'); assert.deepEqual((await run(() => grid.getData())).map((r) => r.id), [0, 1, 2, 3, 4, 5])
+  await page.locator('.rg-pane-rowhead .rg-check').nth(3).click(); assert.deepEqual(await run(() => grid.getCheckedRows().map((r) => r.sourceRow)), [0, 2, 4]); await settle(); assert.equal(await page.locator('.rg-pane-rowhead .rg-check.rg-on').count(), 4)
+  await run(() => grid.toggleRow(0, false)); const s = await run(() => JSON.stringify(grid.getState())); await run(() => grid.setGroupBy([])); assert.equal(await run(() => grid.rowCount), 6); await page.evaluate((s) => grid.setState(JSON.parse(s)), s); assert.equal(await run(() => grid.rowCount), 7)
+  await run(() => grid.toCsv()).then((c) => assert.equal(c.split(/\r?\n/).filter(Boolean).length, 7))
+})
+await test('グループ: 列のメニューから、まとめる列と集計方法を変える。日付を月でまとめる', async () => {
+  await grouped(); await run(() => grid.setGroupBy([])); const menu = async (i, ...names) => { await page.locator('.rg-colname').nth(i).hover(); await page.locator('.rg-colname').nth(i).locator('.rg-menu').click(); for (const n of names) await page.locator('.rg-popup').locator('.rg-item').filter({ hasText: n }).first().click(); await settle() }
+  await menu(2, 'この列でグループ化'); assert.deepEqual(await run(() => grid.getGroupBy()), ['item']); assert.deepEqual(await run(() => [grid.getValue(0, 'n')]), [46])
+  await menu(3, '集計方法', '平均'); assert.equal(await val(0, 'n'), 11.5); await menu(2, 'グループ化を解除'); assert.equal(await run(() => grid.rowCount), 6)
+  await mount(() => ({ data: ['2026-01-05', '2026-02-01', '2026-01-20'].map((d) => ({ d, n: 1 })), columns: [{ key: 'n' }, { key: 'd', type: 'date', groupText: (v) => v.slice(0, 7) }], groupBy: ['d'], groupCollapsed: true })); assert.deepEqual(await column('n'), ['2026-01 (2)', '2026-02 (1)'])
+})
+await test('明細: 行を開いて中身を出し、スクロールしても残り、閉じると片付ける', async () => {
+  await mount(() => { window.cleaned = 0; return { data: Array.from({ length: 300 }, (_, i) => ({ a: i, b: `b${i}` })), columns: [{ key: 'a', width: 110 }, { key: 'b', width: 140 }], detail: { height: 120, canOpen: (r) => r.a !== 1, render: (el, { rowData, sourceRow, close }) => { el.innerHTML = '<input><button>x</button>'; el.append(`明細${rowData.b}/${sourceRow}`); el.querySelector('button').onclick = close; return () => { cleaned++ } } } } })
+  assert.equal(await page.locator('.rg-toggle').count() > 5, true); await page.locator('.rg-toggle').nth(1).click(); await settle()
+  assert.match(await page.locator('.rg-detail').textContent(), /明細b2\/2/); assert.equal(await run(() => grid.rowCount), 301); assert.equal(await run(() => grid.toSourceRow(3)), -1)
+  await page.screenshot({ path: 'test/shots/detail.png' }); await page.locator('.rg-detail input').fill('メモ'); await pick(2, 1); await press('ArrowDown'); assert.deepEqual(await sel(), [4, 1, 4, 1]); await press('ArrowUp'); assert.deepEqual(await sel(), [2, 1, 2, 1])
+  await run(() => grid.scrollTo(250, 0)); await settle(); assert.equal(await page.locator('.rg-detail').isVisible(), false); await run(() => grid.scrollTo(0, 0)); await settle(); assert.equal(await page.locator('.rg-detail input').inputValue(), 'メモ')
+  await run(() => grid.setSort({ key: 'a', order: 'desc' })); assert.equal(await run(() => grid.toVisualRow(2)), 297); await run(() => grid.setSort(null)); await page.locator('.rg-detail button').click(); await settle()
+  assert.deepEqual([await run(() => grid.rowCount), await run(() => cleaned), await page.locator('.rg-detail').count()], [300, 1, 0]); await run(() => { grid.toggleDetail(0, true) }); await settle(); await run(() => grid.setData([{ a: 1, b: 2 }])); assert.deepEqual([await run(() => grid.rowCount), await run(() => cleaned)], [1, 2])
+})
+const served = (extra = '') => page.evaluate(async (extra) => {
+  const { Grid } = await import('./index.js'); grid.destroy(); window.calls = []; window.fail = 0
+  window.grid = new Grid(document.getElementById('grid'), {
+    columns: [{ key: 'id', type: 'numeric', width: 110 }, { key: 'name', width: 140, summary: 'count' }],
+    dataSource: { blockSize: 50, maxBlocks: 6, getRows: async ({ start, end, sort, filters, signal }) => {
+      calls.push(start); await new Promise((r) => setTimeout(r, 20)); if (signal.aborted) throw new Error('aborted'); if (window.fail-- > 0) throw new Error('だめ')
+      const total = filters.length ? 30 : 100000; const desc = sort[0]?.order === 'desc'
+      const rows = Array.from({ length: Math.max(0, Math.min(end, total) - start) }, (_, i) => { const id = desc ? total - 1 - start - i : start + i; return { id, name: `n${id}` } })
+      return extra === 'endless' ? { rows: rows.filter((r) => r.id < 120) } : { rows, total, summary: { name: `${total}件` } }
+    } },
+  }); await new Promise((r) => setTimeout(r, 150))
+}, extra)
+const wait = (ms) => page.waitForTimeout(ms)
+await test('サーバー読み込み: スクロールした所だけ取り、離れた所は手放す。並べ替えと絞り込み', async () => {
+  await served(); assert.equal(await run(() => grid.rowCount), 100000); assert.deepEqual(await run(() => calls), [0, 50]); assert.equal(await page.locator('.rg-pane-foot .rg-total').nth(1).textContent(), '100000件')
+  await run(() => grid.scrollTo(50000, 0)); await settle(); assert.ok(await page.locator('.rg-pending').count() > 5); await wait(200); assert.equal(await page.locator('.rg-pending').count(), 0); assert.equal(await val(50000, 'name'), 'n50000')
+  assert.ok((await run(() => calls)).length <= 6, String(await run(() => calls)))
+  await run(() => grid.scrollTo(0, 0)); await wait(200); await run(() => grid.setValue(3, 'name', '編集')); for (const r of [1000, 3000, 6000, 9000, 12000, 15000]) { await page.evaluate((r) => grid.scrollTo(r, 0), r); await wait(130) }
+  assert.deepEqual([await run(() => grid.isRowLoaded(50000)), await run(() => grid.isRowLoaded(3)), await val(3, 'name')], [false, true, '編集']); assert.equal((await run(() => grid.getChanges())).updated.length, 1)
+  await run(() => grid.setSort({ key: 'id', order: 'desc' })); await wait(150); assert.equal(await val(0, 'id'), 99999); await run(() => grid.setFilter('id', { conditions: [{ op: 'lt', value: 30 }] })); await wait(150); assert.equal(await run(() => grid.rowCount), 30)
+})
+await test('サーバー読み込み: 届いていない行のコピー、失敗のやり直し、総数がわからない場合', async () => {
+  await served(); await setClip('前'); await pick(0, 0, 199, 1); await press('Control+c'); assert.equal(await clip(), '前'); await wait(250); assert.match(await page.locator('.rg-notice').textContent(), /もう一度/); await press('Control+c'); assert.equal((await clip()).split(/\r?\n/).at(-1), '199\tn199')
+  await page.locator('.rg-colname').first().hover(); await page.locator('.rg-menu').first().click(); assert.equal(await page.locator('.rg-popup .rg-list').count(), 0); assert.equal(await page.locator('.rg-popup select').count(), 1); await press('Escape')
+  await run(() => { window.errs = 0; grid.on('loadError', () => errs++); fail = 2; grid.scrollTo(80000, 0) }); await wait(200); assert.ok(await run(() => errs) >= 1); await wait(2600); assert.equal(await run(() => grid.isRowLoaded(80000)), true)
+  await served('endless'); assert.equal(await run(() => grid.rowCount), 101); for (let i = 0; i < 4; i++) { await run(() => grid.scrollTo(grid.rowCount - 1, 0)); await wait(200) } assert.equal(await run(() => grid.rowCount), 120)
+})
+await test('届いたデータの反映: 追加、更新、削除で、選択と編集とスクロールが残る', async () => {
+  await mount(() => ({ rowId: 'id', flashChanges: true, data: Array.from({ length: 1000 }, (_, i) => ({ id: i, v: i, t: '' })), columns: [{ key: 'id', type: 'numeric' }, { key: 'v', type: 'numeric', summary: 'sum' }, { key: 't' }] }))
+  await run(() => { grid.setValue(2, 'v', -5); grid.syncRows({ upsert: [{ id: 1, v: 100 }, { id: 2, v: 200 }, { id: 5000, v: 1, t: '新' }] }) }); await wait(60)
+  assert.deepEqual([await val(1, 'v'), await val(1, 't'), await val(2, 'v'), await run(() => grid.rowCount)], [100, '', -5, 1001]); assert.equal(await page.locator('.rg-flash').count(), 1); assert.deepEqual((await run(() => grid.getChanges())).updated[0].changes, [{ key: 'v', oldValue: 200, newValue: -5 }]); await wait(800); assert.equal(await page.locator('.rg-flash').count(), 0)
+  await run(() => grid.setSort({ key: 'v', order: 'desc' })); await run(() => { grid.select({ top: 500, left: 2 }); grid.focus() }); await settle(); const id = await val(500, 'id'); const y = () => page.locator('.rg-marks .rg-active').first().evaluate((e) => e.getBoundingClientRect().top); const y0 = await y()
+  await page.keyboard.type('途中'); await run(() => { grid.syncRows({ upsert: [{ id: 9001, v: 99999 }, { id: 9002, v: 99998 }] }); grid.syncRows({ remove: [999] }) }); await wait(60)
+  assert.equal((await sel())[0], 501); assert.ok(Math.abs(await y() - y0) < 1); await press('Enter'); assert.deepEqual(await page.evaluate((id) => grid.getData().find((r) => r.id === id).t, id), '途中')
+})
+await test('ストリーミング: 届いた分から足し、選択を保つ。NDJSON を読む', async () => {
+  await mount(() => ({ data: [{ a: 0 }], columns: [{ key: 'a', type: 'numeric' }] })); await pick(0, 0)
+  const r = await run(async () => {
+    const { readNdjson } = await import('./index.js'); const enc = new TextEncoder(); let n = 1
+    const body = new ReadableStream({ async pull(c) { await new Promise((r) => setTimeout(r, 15)); if (n > 3000) return c.close(); let s = ''; for (let i = 0; i < 300; i++) s += JSON.stringify({ a: n++, s: 'あ' }) + '\n'; const b = enc.encode(s); c.enqueue(b.slice(0, 1001)); c.enqueue(b.slice(1001)) } })
+    const p = grid.stream(readNdjson(new Response(body))); let mid = 1; while (mid === 1) { await new Promise((r) => setTimeout(r, 5)); mid = grid.rowCount } return [await p, mid, grid.rowCount, grid.getValue(3000, 'a'), grid.canUndo]
+  })
+  assert.equal(r[0], 3000); assert.ok(r[1] > 1 && r[1] < 3001, String(r[1])); assert.deepEqual(r.slice(2), [3001, 3000, false]); assert.deepEqual(await sel(), [0, 0, 0, 0])
+})
+await test('ステータスバーとサイドパネル: 集計、列の表示と並び、グループ化、絞り込み', async () => {
+  await grouped(); await run(() => grid.updateOptions({ groupBy: [], statusBar: true, sidePanel: 'columns' })); const status = async () => { await wait(90); return (await page.locator('.rg-status').innerText()).replace(/\s+/g, ' ') }
+  await run(() => grid.openPanel('columns')); await pick(0, 2, 2, 3); assert.match(await status(), /^6 行 平均: 11.6+7? 件数: 6 合計: 35 最小: 5 最大: 20$/); assert.deepEqual(await run(() => grid.getSelectionStats()), { cells: 6, count: 6, numbers: 3, sum: 35, avg: 35 / 3, min: 5, max: 20 })
+  await page.screenshot({ path: 'test/shots/panel.png' }); const panel = page.locator('.rg-side')
+  await panel.getByLabel('item', { exact: true }).uncheck(); assert.deepEqual(await run(() => grid.getColumnState().hidden), ['item']); await panel.getByLabel('item', { exact: true }).check()
+  await panel.getByRole('button', { name: 'item 上へ' }).focus(); await press('Enter'); assert.deepEqual(await run(() => grid.getColumnState().order), ['id', 'item', 'area', 'n']); await press('Enter'); assert.deepEqual(await run(() => grid.getColumnState().order), ['item', 'id', 'area', 'n'])
+  await panel.getByLabel('列を選んで追加').selectOption({ label: 'area' }); assert.equal(await run(() => grid.rowCount), 9); await pick(0, 3, 8, 3); assert.match(await status(), /^6 行 .*合計: 73/); await panel.getByRole('button', { name: 'area グループ化を解除' }).click(); assert.equal(await run(() => grid.rowCount), 6)
+  await panel.getByRole('button', { name: '絞り込み', exact: true }).click(); await panel.getByRole('button', { name: 'area' }).click(); await panel.locator('.rg-list label').filter({ hasText: '東' }).click(); await panel.getByRole('button', { name: '適用' }).click()
+  assert.equal(await run(() => grid.rowCount), 3); assert.match(await status(), /^6 行中 3 行/); assert.equal(await panel.locator('.rg-sidefilter.rg-checked').count(), 1); await page.screenshot({ path: 'test/shots/panel-filter.png' })
+  await panel.getByRole('button', { name: '絞り込み', exact: true }).click(); assert.equal(await page.locator('.rg-sidebody').isVisible(), false); await run(() => grid.updateOptions({ sidePanel: false, statusBar: false })); assert.equal(await page.locator('.rg-side, .rg-status').count(), 0)
+})
+await test('読み上げ: 動いたセル、範囲、並べ替え、候補', async () => {
+  await mount(() => ({ ariaLabel: '名簿', data: [{ a: 'x', b: null, c: '東' }, { a: 'y', b: 2, c: '西' }], columns: [{ key: 'a', title: '名前', readOnly: true }, { key: 'b', title: '数', type: 'numeric', required: true }, { key: 'c', title: '地域', type: 'select', options: ['東', '西'] }] })); const said = async () => { await wait(110); return page.locator('.rg-live').textContent() }
+  assert.deepEqual(await page.locator('#grid').evaluate((e) => [e.getAttribute('role'), e.getAttribute('aria-label')]), ['group', '名簿'])
+  await pick(1, 0); await press('ArrowUp'); assert.equal(await said(), 'x, 名前, 1行目, 編集できません'); await press('ArrowRight'); assert.equal(await said(), '（空白）, 数, 1行目, 入力してください'); await press('Shift+ArrowDown'); assert.equal(await said(), '2行 1列を選択')
+  await run(() => grid.setSort({ key: 'a', order: 'desc' })); assert.equal(await said(), '名前 降順で並べ替えました'); await pick(0, 2); await press('Enter'); assert.equal(await page.locator('.rg-input').getAttribute('role'), 'combobox')
+  const a = await page.locator('.rg-input').getAttribute('aria-activedescendant'); assert.equal(await page.locator(`#${a}`).textContent(), '西'); await press('Escape'); assert.equal(await page.locator('.rg-input').getAttribute('role'), null)
+})
+await test('デモ: 追加した見本', async () => {
+  for (const k of ['sales', 'server', 'live']) { await page.locator(`[data-sample=${k}]`).click(); await wait(900); await page.screenshot({ path: `test/shots/demo-${k}.png` }) }
+  assert.ok(await run(() => grid.rowCount) === 200); await page.locator('[data-sample=server]').click(); await wait(600); assert.equal(await run(() => grid.rowCount), 1000000); await page.locator('#save').click(); await wait(200); assert.match(await page.locator('#log').textContent(), /書き出せません|大きすぎる/)
+  await run(() => grid.insertRows(0)); assert.equal(await run(() => grid.rowCount), 1000000); await run(() => grid.updateOptions({ dataSource: undefined, data: [{ id: 1 }] })); assert.equal(await run(() => grid.rowCount), 1)
+})
 console.log(`${passed} 件成功、${failed.length} 件失敗`)
 await browser.close(); server.close()
 process.exit(failed.length ? 1 : 0)

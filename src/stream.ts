@@ -1,0 +1,25 @@
+import type { Row } from './types'
+
+/** 改行ごとに 1 行の JSON が届く応答（NDJSON）を、届いた分から順に読む */
+export async function* readNdjson(source: Response | ReadableStream<Uint8Array>): AsyncGenerator<Row[]> {
+  const body = source instanceof ReadableStream ? source : source.body
+  if (!body) return
+  const reader = body.getReader()
+  const decoder = new TextDecoder()
+  let rest = ''
+  const parse = (lines: string[]) => lines.filter((l) => l.trim()).map((l) => JSON.parse(l) as Row)
+  try {
+    while (true) {
+      const { done, value } = await reader.read()
+      rest += done ? decoder.decode() : decoder.decode(value, { stream: true })
+      const lines = rest.split('\n')
+      rest = done ? '' : lines.pop()!
+      const rows = parse(lines)
+      if (rows.length) yield rows
+      if (done) return
+    }
+  } finally {
+    // 途中でやめたときに、受信も止める
+    await reader.cancel().catch(() => {})
+  }
+}

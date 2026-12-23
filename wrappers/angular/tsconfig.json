@@ -1,0 +1,20 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "lib": ["ES2022", "DOM", "DOM.Iterable"],
+    "strict": true,
+    "declaration": true,
+    "experimentalDecorators": true,
+    "useDefineForClassFields": false,
+    "importHelpers": false,
+    "skipLibCheck": true,
+    "types": [],
+    "rootDir": ".",
+    "rootDirs": [".", "../../dist"],
+    "outDir": "../../dist"
+  },
+  "angularCompilerOptions": { "compilationMode": "partial", "strictTemplates": true },
+  "files": ["angular.ts"]
+}

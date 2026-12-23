@@ -47,7 +47,10 @@ grid.on('filter', save)
 | `rowsMove` | 行を移動した | `{ from, count, to, source }` |
 | `hiddenRowsChange` / `checkedRowsChange` | 隠した行 / チェックした行が変わった | `sourceRows` |
 | `rowResize` | 行の高さを変えた | `sourceRow, height` |
-| `collapse` | 親子の行を開け閉めした | `ids`（閉じている行） |
+| `collapse` | 親子の行かグループを開け閉めした | `ids`（閉じている行） |
+| `group` | まとめる列が変わった | `keys` |
+| `detail` | 明細を開け閉めした | `sourceRows`（開いている行） |
+| `loadError` | `dataSource` の読み込みに失敗した | `error, { start, end }` |
 | `page` | ページか 1 ページの行数が変わった | `{ page, pageCount, pageSize, total }` |
 | `select` | 選択が変わった | `ranges` |
 | `sort` / `filter` | 並べ替え / 絞り込みが変わった | `sort` / `filters` |
@@ -94,6 +97,9 @@ grid.on('filter', save)
 | `getHiddenRows()` / `getCheckedRows()` / `getPage()` | 隠した行 / チェックした行 / ページの状態 |
 | `getRowOrder()` / `getSourceCell(sourceRow, key)` | 画面の順の行番号（全ページ分） / 見えていない行も含めた 1 セル |
 | `getCellRect(row, key)` | セルの画面上の位置。自前の吹き出しなどに使う |
+| `getGroupBy()` / `getGroup(row)` | まとめている列 / グループの見出しの行なら、その内容 |
+| `getSelectionStats()` | 選択範囲の件数、合計、平均、最小、最大 |
+| `isRowLoaded(row)` | `dataSource` の行が届いているか |
 | `getSort()` / `getFilters()` / `getMerges()` / `getColumns()` | 現在の状態 |
 | `getState()` / `getColumnState()` | 保存用の状態 |
 | `getVisibleRows()` / `rowCount` / `colCount` / `isEditing` / `canUndo` / `canRedo` | 現在の状態 |
@@ -125,6 +131,10 @@ grid.markSaved()   // ここを次の差分の起点にする
 | `setFormat(format, ranges?)` / `clearFormat(ranges?)` / `setBorder(kind, css?, ranges?)` / `openComment()` | 書式、罫線、コメント |
 | `moveCells(range, row, col, copy?)` | 範囲ごと別の場所へ移す |
 | `toggleRow(row, open?)` / `expandAll()` / `collapseAll()` / `toggleGroup(path, fold?)` | 親子の行と見出しグループの開閉 |
+| `setGroupBy(keys)` / `setSummary(key, kind)` | まとめる列 / 集計方法 |
+| `toggleDetail(row, open?)` / `openPanel(name)` | 明細 / サイドパネルの開閉 |
+| `syncRows({ upsert, remove })` / `flushSync()` / `stream(source)` | 届いたデータの反映 |
+| `reloadRows()` / `loadRows(first, last)` | `dataSource` の取り直し / 見えていない行の先読み |
 | `setPage(page)` / `setPageSize(size)` / `setLoading(loading)` | ページと読み込み中の表示 |
 | `merge(range)` / `unmerge(range)` / `toggleMerge()` | 結合 |
 | `setSort(sort)` / `setFilter(key, filter)` / `setState(state)` / `setColumnState(state)` | 状態を変える |
@@ -217,6 +227,87 @@ new Grid(element, {
 
 Alt+→ と Alt+← で開閉します。親を消すと、子も一緒に消えます。
 
+## グループ化と小計
+
+```ts
+new Grid(element, {
+  data,
+  groupBy: ['area', 'date'],          // 並べた順に段が深くなる
+  groupFooter: true,                  // 小計を、各グループの末尾にも出す
+  groupCollapsed: true,               // 最初は閉じておく
+  columns: [
+    { key: 'name', title: '品名' },
+    { key: 'area', title: '地域' },
+    { key: 'date', title: '売上日', type: 'date', groupText: (v) => String(v ?? '').slice(0, 7) },   // 月ごとにまとめる
+    { key: 'amount', title: '金額', type: 'numeric', summary: 'sum' },                               // summary のある列に小計が出る
+  ],
+})
+```
+
+利用者は、列見出しのメニューかサイドパネルからも変えられます。見出しと小計は画面にだけある行で、`toSourceRow` は `-1` を返します。CSV と Excel への書き出しには含まれません。
+
+## 行の明細
+
+```ts
+new Grid(element, {
+  data, columns,
+  detail: {
+    height: 160,
+    canOpen: (row) => row.lines.length > 0,
+    render: (host, { rowData }) => {
+      const inner = new Grid(host, { data: rowData.lines })   // 中に別の表も置ける
+      return () => inner.destroy()
+    },
+  },
+})
+```
+
+## 大量のデータをサーバーから読む
+
+スクロールした所の行だけを取ってきます。
+
+```ts
+const grid = new Grid(element, {
+  columns,
+  dataSource: {
+    blockSize: 100,
+    getRows: async ({ start, end, sort, filters, signal }) => {
+      const res = await fetch('/api/orders', { method: 'POST', body: JSON.stringify({ start, end, sort, filters }), signal })
+      return res.json()   // { rows: [...], total: 1000000, summary: { amount: 123456 } }
+    },
+  },
+  onChange: (changes) => save(changes),
+  onLoadError: (error) => console.error(error),
+})
+```
+
+- `total` を省くと、続きがある限り下へ伸びます。`summary` は最下行の集計に出ます。
+- 行の追加と削除はサーバーで行い、`grid.reloadRows()` で取り直します。
+- 並べ替えや絞り込みをすると取り直すので、編集は `onChange` のたびに保存してください。
+- 届いていない行を含む範囲をコピーすると、先に読み込んでから、もう一度コピーするよう知らせます。
+
+## 届いたデータを反映する
+
+```ts
+const grid = new Grid(element, { data, columns, rowId: 'id', flashChanges: true })
+
+socket.onmessage = (e) => grid.syncRows({ upsert: JSON.parse(e.data) })   // 渡した項目だけを書き換える
+grid.syncRows({ remove: ['A001'] })
+
+import { readNdjson } from 'rangegrid'
+await grid.stream(readNdjson(await fetch('/api/logs')))   // 1 行ずつの JSON を、届いた分から足す
+```
+
+何度呼んでもまとめて描きます。選択、スクロール、入力中の内容、未保存の編集は残ります。
+
+## サイドパネルとステータスバー
+
+```ts
+new Grid(element, { data, columns, sidePanel: 'columns', statusBar: ['rows', 'sum', 'avg'] })
+```
+
+`sidePanel: true` なら閉じた状態で付きます。`statusBar: true` ですべての項目を出します。
+
 ## サーバー側での並べ替えとページ送り
 
 ```ts
@@ -244,6 +335,7 @@ load()
 | `contextMenu` `columnMenu` | `false` で消す。関数にすると項目を変えられる |
 | `cells: (ctx) => ({ readOnly, className, format })` | セルごとの設定 |
 | `foldGroups` | 見出しのグループをたためるようにする |
+| `ariaLabel` | 表の名前。スクリーンリーダーが読み上げる |
 | `emptyText` `loading` `labels` `locale` `theme` | 表示の文字と見た目 |
 | `allowFormat` `allowComment` `allowMerge` `allowInsertRow` `allowRemoveRow` `allowRowLayout` など | 利用者にさせない操作を `false` にする |
 
@@ -257,7 +349,7 @@ load()
 
 ## 知っておくこと
 
-- 結合は、並べ替え、絞り込み、ページ分け、親子の行の間は外れて見え、戻すとまた現れます。行の移動もその間はできません。
+- 結合は、並べ替え、絞り込み、ページ分け、親子の行、グループ化の間と、明細を開いている間は外れて見え、戻すとまた現れます。行の移動もその間はできません。
 - `getChanges()` は行の順番の変化を含みません。順番も保存するなら `rowsMove` を受け取るか、`getData()` を使ってください。
 - ページ分け中の検索（Ctrl+F）は、開いているページの中だけを探します。
 - `renderer` に渡される要素へ利用者の入力を入れるときは、`innerHTML` ではなく `textContent` を使ってください。文字列を返せば、グリッドが安全に表示します。

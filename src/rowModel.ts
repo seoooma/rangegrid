@@ -1,3 +1,4 @@
+import type { Extra } from './grouping'
 import type { CellFormat, Column, DataChanges, Key, Range, Row } from './types'
 
 export interface RowItem {
@@ -17,6 +18,9 @@ export type Op =
   | { type: 'columns'; from: Column[]; to: Column[]; fromFixed: number; toFixed: number }
   /** 全行の項目を増減する。values は元データの行順で、null なら空 */
   | { type: 'field'; action: 'insert' | 'remove'; key: Key; values: unknown[] | null }
+
+/** dataSource から、まだ届いていない行 */
+export const PENDING: Row = Object.freeze({})
 
 const copyRow = (r: Row): Row => (Array.isArray(r) ? r.slice() : { ...r })
 
@@ -53,6 +57,9 @@ export class RowModel {
   rows: Row[] = []
   /** 画面上の順に並べた元データの行番号。null は元データと同じ並び */
   view: number[] | null = null
+  /** 見出しや明細など、画面にだけ出す行。view の負の番号が指す */
+  extras: Extra[] = []
+  private extraAt = new WeakMap<Row, Extra>()
   heights = new Map<number, number>()
   /** 結合セル。行は元データの行番号 */
   merges: Range[] = []
@@ -65,6 +72,7 @@ export class RowModel {
   load(rows: readonly Row[]): void {
     this.rows = rows.map(copyRow)
     this.view = null
+    this.extras = []
     this.heights.clear()
     this.merges = []
     this.hidden.clear()
@@ -76,6 +84,55 @@ export class RowModel {
 
   append(rows: readonly Row[]): void {
     for (const r of rows) this.rows.push(copyRow(r))
+  }
+
+  /** サーバーから届いた行を置く。足りなければ伸ばす */
+  put(start: number, rows: readonly Row[]): void {
+    while (this.rows.length < start) this.rows.push(PENDING)
+    rows.forEach((r, i) => (this.rows[start + i] = copyRow(r)))
+  }
+
+  resize(total: number): void {
+    const from = this.rows.length
+    this.rows.length = total
+    if (total > from) this.rows.fill(PENDING, from)
+  }
+
+  /** 編集、書式、チェックのどれかがあり、手放すと失われる行か */
+  isTouched(row: Row): boolean {
+    return this.originals.has(row) || this.checked.has(row) || this.hidden.has(row) || (this.hasFormats && !!this.formats.get(row)?.size)
+  }
+
+  /** 画面の外で値が変わった。利用者が編集中の項目は、起点だけを新しくする。書き換えた項目を返す */
+  merge(row: Row, next: Row): Key[] {
+    const old = this.originals.get(row)
+    const keys: Key[] = Array.isArray(next) ? next.map((_, i) => i) : Object.keys(next)
+    return keys.filter((k) => {
+      const value = (next as Bag)[k]
+      if (old?.has(k)) {
+        old.set(k, value)
+        return false
+      }
+      if (Object.is(readCell(row, k), value)) return false
+      writeCell(row, k, value)
+      this.autoHeights.delete(row)
+      return true
+    })
+  }
+
+  /** 差分にも履歴にも残さずに消す */
+  drop(gone: Set<Row>): void {
+    const moved: number[] = []
+    let n = 0
+    this.rows.forEach((r, s) => (moved[s] = gone.has(r) ? -1 : n++))
+    this.rows = this.rows.filter((r) => !gone.has(r))
+    this.moveHeights((s) => moved[s])
+    for (const r of gone) {
+      this.originals.delete(r)
+      this.added.delete(r)
+      this.hidden.delete(r)
+      this.checked.delete(r)
+    }
   }
 
   /** 行そのものを鍵にするので、並べ替えや行の増減で番号が変わってもずれない */
@@ -186,7 +243,18 @@ export class RowModel {
   }
 
   row(visual: number): Row {
-    return this.rows[this.source(visual)]
+    const s = this.source(visual)
+    return s < 0 ? this.extras[-1 - s].row : this.rows[s]
+  }
+
+  setExtras(extras: Extra[]): void {
+    this.extras = extras
+    for (const x of extras) this.extraAt.set(x.row, x)
+  }
+
+  /** 画面にだけある行なら、その中身 */
+  extra(row: Row): Extra | undefined {
+    return this.extras.length ? this.extraAt.get(row) : undefined
   }
 
   visualHeights(auto: boolean): Map<number, number> {
@@ -195,7 +263,7 @@ export class RowModel {
     if (!this.heights.size && !this.hidden.size && !auto) return out
     for (let v = 0; v < this.length; v++) {
       const s = this.source(v)
-      const h = this.hidden.has(this.rows[s]) ? 0 : (this.heights.get(s) ?? (auto ? this.autoHeights.get(this.rows[s]) : undefined))
+      const h = s < 0 ? undefined : this.hidden.has(this.rows[s]) ? 0 : (this.heights.get(s) ?? (auto ? this.autoHeights.get(this.rows[s]) : undefined))
       if (h !== undefined) out.set(v, h)
     }
     return out
@@ -247,12 +315,13 @@ export class RowModel {
     this.moveHeights((s) => moved[s])
     for (const it of items) if (it.height !== undefined) this.heights.set(it.source, it.height)
     if (!this.view) return
+    const shift = (s: number) => (s < 0 ? s : moved[s])
     const old = this.view
     const byVisual = [...items].sort((a, b) => a.visual - b.visual)
     const view: number[] = []
     for (let from = 0, k = 0; from < old.length || k < byVisual.length; ) {
       if (k < byVisual.length && (byVisual[k].visual <= view.length || from >= old.length)) view.push(byVisual[k++].source)
-      else view.push(moved[old[from++]])
+      else view.push(shift(old[from++]))
     }
     this.view = view
   }
@@ -264,14 +333,14 @@ export class RowModel {
     let n = 0
     for (let s = 0; s < moved.length; s++) moved[s] = gone.has(s) ? -1 : n++
     this.rows = this.rows.filter((_, s) => moved[s] >= 0)
-    this.view = this.view && this.view.filter((s) => moved[s] >= 0).map((s) => moved[s])
+    this.view = this.view && this.view.filter((s) => s < 0 || moved[s] >= 0).map((s) => (s < 0 ? s : moved[s]))
     this.moveHeights((s) => moved[s])
   }
 
   private move(from: number, count: number, to: number): void {
     const rest = [...this.rows.slice(0, from), ...this.rows.slice(from + count)]
     this.rows = [...rest.slice(0, to), ...this.rows.slice(from, from + count), ...rest.slice(to)]
-    this.view = this.view && this.view.map((s) => movedTo(s, from, count, to))
+    this.view = this.view && this.view.map((s) => (s < 0 ? s : movedTo(s, from, count, to)))
     this.moveHeights((s) => movedTo(s, from, count, to))
   }
 
