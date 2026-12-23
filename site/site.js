@@ -15,7 +15,7 @@ const store = {
   get: (key) => { try { return localStorage.getItem(`rangegrid-${key}`) } catch { return null } },
   set: (key, value) => { try { localStorage.setItem(`rangegrid-${key}`, value) } catch { /* 保存できない環境では、覚えないだけ */ } },
 }
-let lang = store.get('lang') ?? (navigator.language?.startsWith('ja') ? 'ja' : 'en')
+let lang = store.get('lang') ?? 'en'
 let framework = FRAMEWORKS.includes(store.get('framework')) ? store.get('framework') : 'JavaScript'
 const t = (en, ja) => (lang === 'ja' ? ja : en)
 const pick = (pair) => t(pair[0], pair[1])
