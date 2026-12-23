@@ -124,6 +124,8 @@ export interface CellFormat {
   bold?: boolean
   italic?: boolean
   underline?: boolean
+  /** Text size in points, as in Excel. 11 is the normal size of the table, and 22 is twice as large */
+  fontSize?: number
   color?: string
   background?: string
   /** CSS for each side, for example '2px solid #333' */

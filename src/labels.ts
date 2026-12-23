@@ -18,7 +18,7 @@ export const en = {
   thenAsc: 'Then sort ascending', thenDesc: 'Then sort descending', summary: 'Total',
   find: 'Find in table', findPrev: 'Previous', findNext: 'Next', close: 'Close',
   comment: 'Add comment', editComment: 'Edit comment', removeComment: 'Remove comment', save: 'Save', loading: 'Loading…',
-  format: 'Format', bold: 'Bold', italic: 'Italic', underline: 'Underline', align: 'Alignment', left: 'Left', center: 'Center', right: 'Right',
+  format: 'Format', bold: 'Bold', italic: 'Italic', underline: 'Underline', fontSize: 'Font size', align: 'Alignment', left: 'Left', center: 'Center', right: 'Right',
   top: 'Top', middle: 'Middle', bottom: 'Bottom', color: 'Text color', background: 'Fill color', none: 'None',
   border: 'Borders', borderOuter: 'Outline', borderAll: 'All borders', borderBottom: 'Bottom only', clearFormat: 'Clear format',
   lockCells: 'Read-only', required: 'Required', condition: 'Condition',
