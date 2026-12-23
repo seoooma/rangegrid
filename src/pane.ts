@@ -2,7 +2,7 @@ import type { Axis } from './axis'
 import { covers, intersects } from './merges'
 import type { Range } from './types'
 
-/** 縦または横に区切った帯。at は表示領域での位置、origin は中の座標の原点 */
+/** A band that divides the grid vertically or horizontally. at is its position in the viewport, and origin is the origin of the coordinates inside */
 export interface Band {
   at: number
   size: number
@@ -21,8 +21,8 @@ export interface Span {
 const COLS = 1 << 14
 
 /**
- * 画面に見えているセルだけを DOM に持つ領域。固定行・固定列・見出しごとに1枚ずつ使う。
- * スクロールで外れた要素は、新しく見えたセルに使い回す。
+ * An area that keeps only the visible cells in the DOM. One is used for each of the frozen rows, frozen columns and headers.
+ * Elements that scroll out of view are reused for newly visible cells.
  */
 export class Pane {
   readonly el = document.createElement('div')
@@ -55,7 +55,7 @@ export class Pane {
       const r = Math.floor(k / COLS)
       const c = k % COLS
       const m = joinAt(r, c)
-      // 結合の左上は、スクロールで見えなくなっても一部が見えている限り残す
+      // Keep the top left cell of a merge while any part of the merge is visible, even if the cell itself has scrolled away
       const needed = m ? r === m.top && c === m.left : r >= rows.from && r <= rows.to && c >= cols.from && c <= cols.to && !empty && colAxis.size(c) > 0 && rowAxis.size(r) > 0
       if (!needed) {
         stale.push(el)
@@ -66,7 +66,7 @@ export class Pane {
       const k = r * COLS + c
       let el = this.cells.get(k)
       if (el && !repaint) return
-      // 隠した行と列は大きさが 0
+      // Hidden rows and columns have a size of 0
       if (colAxis.offset(right + 1) === colAxis.offset(c) || rowAxis.offset(bottom + 1) === rowAxis.offset(r)) {
         if (el) stale.push(el)
         this.cells.delete(k)

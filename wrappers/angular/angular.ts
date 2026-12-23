@@ -13,7 +13,7 @@ export class RangeGrid implements AfterViewInit, OnChanges, OnDestroy {
 
   /** The grid was created. Use it to call Grid methods */
   @Output() readonly ready = new EventEmitter<Grid>()
-  // change や select は、中の入力欄から届くブラウザのイベントと名前が重なる
+  // change and select have the same names as browser events that come from the input inside
   @Output() readonly gridChange = new EventEmitter<{ changes: Change[]; source: ChangeSource }>()
   @Output() readonly gridSelect = new EventEmitter<Range[]>()
   @Output() readonly gridSort = new EventEmitter<Sort[]>()
@@ -29,7 +29,7 @@ export class RangeGrid implements AfterViewInit, OnChanges, OnDestroy {
   }
 
   ngAfterViewInit(): void {
-    // スクロールやマウスの動きのたびに、アプリ全体の変更検知が走らないようにする
+    // Keep scrolling and mouse moves from running change detection for the whole app
     this.zone.runOutsideAngular(() => (this.grid = new Grid(this.host.nativeElement, this.given())))
     const grid = this.grid!
     const inZone = (fn: () => void) => this.zone.run(fn)
@@ -37,7 +37,7 @@ export class RangeGrid implements AfterViewInit, OnChanges, OnDestroy {
     grid.on('select', (ranges) => this.gridSelect.observed && inZone(() => this.gridSelect.emit(ranges)))
     grid.on('sort', (sort) => inZone(() => this.gridSort.emit(sort)))
     grid.on('filter', (filters) => inZone(() => this.gridFilter.emit(filters)))
-    // 描いている途中に親の値を変えると、変更検知が誤りとみなす
+    // Changing a value of the parent while rendering would be seen as an error by change detection
     queueMicrotask(() => this.grid && inZone(() => this.ready.emit(grid)))
   }
 

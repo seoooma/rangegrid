@@ -1,9 +1,9 @@
 import type { Column, Option } from './types'
 
 export interface CellType {
-  /** 入力・貼り付けされた文字列を値に変換する。解釈できなければ文字列のまま返す */
+  /** Converts typed or pasted text to a value. Returns the text as is if it cannot be read */
   parse(text: string, column: Column, decimal?: string): unknown
-  /** 表示用の文字列 */
+  /** Text to display */
   format(value: unknown, column: Column, locale?: string): string
   validate(value: unknown, column: Column): boolean
   align?: 'right' | 'center'
@@ -23,7 +23,7 @@ export function valueToText(v: unknown): string {
 
 export const toOption = (o: string | Option): Option => (typeof o === 'string' ? { value: o, label: o } : o)
 
-/** 固定の選択肢。関数で渡されているときは空 */
+/** Fixed choices. Empty when they are given as a function */
 export const staticOptions = (c: Column): Option[] => (Array.isArray(c.options) ? c.options.map(toOption) : [])
 
 const labelOf = (v: unknown, c: Column): string => staticOptions(c).find((o) => o.value === v)?.label ?? valueToText(v)
@@ -33,11 +33,11 @@ const valueOf = (text: string, c: Column): string | number => {
   return (all.find((o) => o.label === text) ?? all.find((o) => String(o.value) === text))?.value ?? text
 }
 
-/** 全角数字、桁区切り、通貨記号、% を受け付ける。decimal が ',' の言語では 1.234,5 と読む */
+/** Accepts full-width digits, digit grouping, currency symbols and %. In languages where decimal is ',', reads text like 1.234,5 */
 export function parseNumber(text: string, decimal = '.'): number | string | null {
   let s = text.normalize('NFKC').trim().replace(/^[−ー‐]/, '-').replace(/R\$|[\s\\円元원'’]|\p{Sc}/gu, '')
   if (decimal === ',') {
-    // 1.5 のように桁区切りとしては読めない点は、小数点とみなす
+    // A dot that cannot be digit grouping, as in 1.5, is taken as the decimal point
     const dot = !s.includes(',') && /^[+-]?\d*\.\d+%?$/.test(s) && !/^[+-]?\d{1,3}\.\d{3}%?$/.test(s)
     if (!dot) s = s.replaceAll('.', '').replace(',', '.')
   } else s = s.replaceAll(',', '')
@@ -55,7 +55,7 @@ export function isIsoDate(s: unknown): s is string {
   return !Number.isNaN(t) && formatIsoDate(new Date(t)) === s
 }
 
-/** 2026/1/5、2026年1月5日、20260105、1/5 などを YYYY-MM-DD にそろえる */
+/** Turns 2026/1/5, 2026年1月5日, 20260105, 1/5 and so on into YYYY-MM-DD */
 export function parseDate(text: string, now = new Date()): string | null {
   const s = text.normalize('NFKC').trim()
   if (s === '') return null
@@ -68,7 +68,7 @@ export function parseDate(text: string, now = new Date()): string | null {
   return isIsoDate(iso) ? iso : text
 }
 
-/** 9:05、9時5分、0905、午後3:00、3:00 PM などを HH:MM にそろえる。秒は書いてあるときだけ残す */
+/** Turns 9:05, 9時5分, 0905, 午後3:00, 3:00 PM and so on into HH:MM. Seconds are kept only when written */
 export function parseTime(text: string): string | null {
   const s = text.normalize('NFKC').trim()
   if (s === '') return null
@@ -87,7 +87,7 @@ export function parseTime(text: string): string | null {
   return `${two(h)}:${two(min)}${m[3] ? `:${two(sec)}` : ''}`
 }
 
-/** 「3, 5, 4」を数の配列にする。空けた所は null。数でないものが混ざれば文字列のまま返す */
+/** Turns "3, 5, 4" into an array of numbers. Gaps become null. Returns the text as is if anything in it is not a number */
 export function parseNumbers(text: string): (number | null)[] | string | null {
   if (!text.trim()) return null
   const all = text.split(/[,、;\n]/).map((s) => parseNumber(s))
@@ -108,7 +108,7 @@ export function parseDateTime(text: string): string | null {
   return isIsoDate(date) && isTime(time) ? `${date} ${time}` : text
 }
 
-/** 開いても安全なアドレスだけを返す。javascript: などは対象外 */
+/** Returns only addresses that are safe to open, which excludes javascript: and the like */
 export function safeUrl(v: unknown): string | null {
   const s = String(v ?? '').trim()
   if (/^(https?:\/\/|mailto:|tel:)\S+$/i.test(s)) return s

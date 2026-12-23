@@ -1,28 +1,28 @@
 import type { Key, Row } from './types'
 
-/** データにはなく、画面にだけ出す行。見え方の並びでは、-1 から始まる負の番号で指す */
+/** A row that is only on screen, not in the data. In the view order it is referred to by a negative number, starting at -1 */
 export interface Extra {
   kind: 'group' | 'footer' | 'detail'
-  /** 読み書きで行として扱うための、空の入れ物 */
+  /** Empty object, so that it can be read and written as a row */
   row: Row
-  /** 開閉の鍵。上の段からの見出しをつないだもの */
+  /** Key for expanding and collapsing: the headings joined from the top level down */
   id: string
   level: number
-  /** 見出しの文字 */
+  /** Text of the heading */
   text: string
   key?: Key
   open: boolean
-  /** 含まれる行（元データの行番号）。明細では、開いた元の行だけ */
+  /** Rows inside (row numbers in the source data). For a detail, only the row it was opened from */
   members: number[]
-  /** 計算済みの集計 */
+  /** Calculated totals */
   values: Map<Key, unknown>
 }
 
 export interface GroupJob {
   keys: Key[]
-  /** 見出しの文字。同じ文字の行がまとまる */
+  /** Text of the heading. Rows with the same text are grouped together */
   text: (source: number, key: Key) => string
-  /** 並べ替えに使う、見出しか集計の比べ方。0 なら元の順のまま */
+  /** Compares headings or totals for sorting. 0 keeps the original order */
   compare: (a: Extra, b: Extra) => number
   closed: ReadonlySet<unknown>
   footer: boolean
@@ -30,7 +30,7 @@ export interface GroupJob {
 
 export const groupId = (path: string[]): string => JSON.stringify(path)
 
-/** 行を見出しごとにまとめて並べる。view の負の番号は extras の位置（-1 が先頭）を指す */
+/** Arranges rows under their headings. Negative numbers in view refer to positions in extras (-1 is the first) */
 export function arrangeGroups(order: number[], { keys, text, compare, closed, footer }: GroupJob): { view: number[]; extras: Extra[]; flat: number[] } {
   const extras: Extra[] = []
   const view: number[] = []
