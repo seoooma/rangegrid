@@ -73,7 +73,7 @@ export const cellTypes: Record<NonNullable<Column['type']>, CellType> = {
   select: {
     parse: (t) => (t === '' ? null : t),
     format: valueToText,
-    validate: (v, c) => isEmpty(v) || (c.options ?? []).includes(String(v)),
+    validate: (v, c) => isEmpty(v) || c.strict === false || (c.options ?? []).includes(String(v)),
   },
   date: { parse: (t) => parseDate(t), format: valueToText, validate: (v) => isEmpty(v) || isIsoDate(v) },
 }

@@ -60,7 +60,7 @@
 .msm-pane { position: absolute; overflow: clip; z-index: 1; }
 .msm-pane-top, .msm-pane-left { z-index: 3; }
 .msm-pane-corner { z-index: 4; }
-.msm-pane-colhead, .msm-pane-rowhead, .msm-pane-origin { z-index: 6; cursor: default; }
+.msm-pane-colhead, .msm-pane-rowhead, .msm-pane-origin, .msm-pane-foot { z-index: 6; cursor: default; }
 .msm-pane-left, .msm-pane-corner { border-right: 1px solid var(--msm-head-ink); }
 .msm-pane-top, .msm-pane-corner { border-bottom: 1px solid var(--msm-head-ink); }
 .msm-layer { position: absolute; top: 0; left: 0; }
@@ -222,3 +222,37 @@
 .msm-foot { display: flex; justify-content: flex-end; gap: 6px; padding: 6px 4px 4px; }
 .msm-button { padding: 5px 12px; border: 1px solid var(--msm-line); border-radius: 4px; background: none; color: inherit; font: inherit; cursor: pointer; }
 .msm-primary { background: var(--msm-accent); border-color: var(--msm-accent); color: var(--msm-accent-ink); }
+.msm-colname.msm-full { cursor: grab; }
+.msm-group { text-align: center; font-weight: 600; }
+.msm-gap { border-right: 3px double var(--msm-accent); }
+.msm-total { font-weight: 600; border-top: 1px solid var(--msm-head-ink); color: var(--msm-ink); }
+.msm-match { background: #ffe58a; color: #1b1e24; }
+.msm-drop { position: absolute; top: 0; bottom: 0; width: 3px; z-index: 7; background: var(--msm-accent); pointer-events: none; }
+.msm-drop[hidden] { display: none; }
+.msm-find {
+  position: absolute;
+  top: 6px;
+  right: 22px;
+  z-index: 10;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  max-width: calc(100% - 30px);
+  padding: 6px;
+  background: var(--msm-bg);
+  border: 1px solid var(--msm-line);
+  border-radius: 6px;
+  box-shadow: var(--msm-shadow);
+}
+.msm-find input { min-width: 0; width: 190px; padding: 5px 8px; border: 1px solid var(--msm-line); border-radius: 4px; background: var(--msm-bg); color: inherit; font: inherit; }
+.msm-find span { min-width: 64px; text-align: right; color: var(--msm-readonly); font-variant-numeric: tabular-nums; }
+.msm-find button, .msm-step, .msm-day { min-width: 28px; height: 28px; border: 0; border-radius: 4px; background: none; color: inherit; font: inherit; cursor: pointer; }
+.msm-find button:hover, .msm-step:hover, .msm-day:hover, .msm-day.msm-current { background: var(--msm-hit); }
+.msm-find :focus-visible { outline: 2px solid var(--msm-accent); outline-offset: 1px; }
+.msm-calendar { min-width: 0; padding: 8px; }
+.msm-month { display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px; }
+.msm-days { display: grid; grid-template-columns: repeat(7, 30px); text-align: center; }
+.msm-days span { color: var(--msm-readonly); }
+.msm-other { opacity: 0.45; }
+.msm-today { font-weight: 700; color: var(--msm-accent); }
+.msm-day.msm-current { font-weight: 700; }

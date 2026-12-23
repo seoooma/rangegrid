@@ -36,6 +36,7 @@ header p{margin:6px 0 12px;color:var(--sub);max-width:60ch}
     <button id="undo" type="button">元に戻す</button>
     <button id="redo" type="button">やり直す</button>
     <button id="merge" type="button">結合 / 解除</button>
+    <button id="find" type="button">検索</button>
     <select id="rows" aria-label="行数">
       <option value="1000">1,000行</option><option value="100000" selected>10万行</option><option value="1000000">100万行</option>
     </select>
@@ -51,7 +52,11 @@ header p{margin:6px 0 12px;color:var(--sub);max-width:60ch}
     <div><dt>セル結合</dt><dd>範囲を選んで Ctrl+M か右クリック。もう一度で解除します。コピペでも結合が保たれます。</dd></div>
     <div><dt>オートフィル</dt><dd>選択枠の右下の■をドラッグ。「1, 2」「商品01」「月曜日」、日付は続きが入ります。</dd></div>
     <div><dt>日本語入力</dt><dd>セルを選んでそのまま打てます。変換の確定ではセルは確定しません。</dd></div>
-    <div><dt>並べ替えと絞り込み</dt><dd>列見出しの「∨」から。空白は常に最後に並びます。</dd></div>
+    <div><dt>並べ替えと絞り込み</dt><dd>列見出しの「∨」から。2列目以降の条件も追加できます。空白は常に最後です。</dd></div>
+    <div><dt>列の移動</dt><dd>列見出しをクリックで選び、もう一度つかんで動かします。元に戻せます。</dd></div>
+    <div><dt>列の非表示と固定</dt><dd>列見出しの「∨」から選びます。隠した列の境目は二重線になります。</dd></div>
+    <div><dt>検索</dt><dd>Ctrl+F で、画面に見えていない行も含めて探します。Enter で次へ進みます。</dd></div>
+    <div><dt>集計行</dt><dd>最下行は数量の合計と単価の平均です。絞り込むと、残った行だけで計算します。</dd></div>
     <div><dt>列幅と行高</dt><dd>見出しの境目をドラッグ。ダブルクリックで中身に合わせます。</dd></div>
     <div><dt>行の挿入と削除</dt><dd>右クリックのメニューから。元に戻せます。</dd></div>
   </dl>
@@ -88,13 +93,13 @@ const grid = new Grid($('grid'), {
   theme: theme(),
   columns: [
     { key: 'id', title: '受注番号', width: 110, readOnly: true },
-    { key: 'customer', title: '得意先', type: 'select', options: customers, width: 140 },
-    { key: 'product', title: '品名', width: 170 },
-    { key: 'qty', title: '数量', type: 'numeric', width: 90, validator: (v) => v === null || v > 0 || '数量は1以上にしてください' },
-    { key: 'price', title: '単価', type: 'numeric', format: yen, width: 110 },
-    { key: 'due', title: '納期', type: 'date', width: 120 },
-    { key: 'status', title: '状態', type: 'select', options: states, width: 110 },
-    { key: 'paid', title: '入金', type: 'checkbox', width: 80 },
+    { key: 'customer', group: '注文', title: '得意先', type: 'select', options: customers, width: 140 },
+    { key: 'product', group: '注文', title: '品名', type: 'select', options: products, strict: false, width: 170 },
+    { key: 'qty', group: '注文', summary: 'sum', title: '数量', type: 'numeric', format: { useGrouping: true }, width: 90, validator: (v) => v === null || v > 0 || '数量は1以上にしてください' },
+    { key: 'price', group: '注文', summary: 'avg', title: '単価', type: 'numeric', format: yen, width: 110 },
+    { key: 'due', group: '進行', title: '納期', type: 'date', width: 120 },
+    { key: 'status', group: '進行', title: '状態', type: 'select', options: states, width: 110 },
+    { key: 'paid', group: '進行', title: '入金', type: 'checkbox', width: 80 },
     { key: 'note', title: '備考', width: 220 },
   ],
   onChange(changes, source) {
@@ -118,6 +123,7 @@ window.grid = grid
 grid.select({ top: 2, left: 2, bottom: 6, right: 4 })
 $('undo').onclick = () => { grid.undo(); grid.focus() }
 $('redo').onclick = () => { grid.redo(); grid.focus() }
+$('find').onclick = () => grid.openSearch()
 $('merge').onclick = () => { grid.toggleMerge(); grid.focus() }
 $('rows').onchange = (e) => { grid.setData(make(+e.target.value)); grid.select({ top: 0, left: 1 }) }
 const themeWatch = new MutationObserver(() => grid.updateOptions({ theme: theme() }))

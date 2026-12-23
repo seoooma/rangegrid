@@ -45,7 +45,7 @@ export class Pane {
       const c = k % COLS
       const m = joinAt(r, c)
       // 結合の左上は、スクロールで見えなくなっても一部が見えている限り残す
-      const needed = m ? r === m.top && c === m.left : r >= rows.from && r <= rows.to && c >= cols.from && c <= cols.to
+      const needed = m ? r === m.top && c === m.left : r >= rows.from && r <= rows.to && c >= cols.from && c <= cols.to && colAxis.size(c) > 0
       if (!needed) {
         stale.push(el)
         this.cells.delete(k)
@@ -55,6 +55,12 @@ export class Pane {
       const k = r * COLS + c
       let el = this.cells.get(k)
       if (el && !repaint) return
+      // 隠した列は幅 0
+      if (colAxis.offset(right + 1) === colAxis.offset(c)) {
+        if (el) stale.push(el)
+        this.cells.delete(k)
+        return
+      }
       if (!el) {
         el = stale.pop()
         if (!el) this.layer.append((el = document.createElement('div')))
@@ -62,8 +68,9 @@ export class Pane {
       }
       const x = colAxis.offset(c)
       const y = rowAxis.offset(r)
+      const w = colAxis.offset(right + 1) - x
       el.removeAttribute('title')
-      el.style.cssText = `left:${x - originX}px;top:${y - originY}px;width:${colAxis.offset(right + 1) - x}px;height:${rowAxis.offset(bottom + 1) - y}px`
+      el.style.cssText = `left:${x - originX}px;top:${y - originY}px;width:${w}px;height:${rowAxis.offset(bottom + 1) - y}px`
       this.paint(el, r, c)
     }
     for (let r = rows.from; r <= rows.to; r++) {
