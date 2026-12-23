@@ -524,7 +524,13 @@ const saved = JSON.stringify(grid.getFormats())
 new Grid(element, { data, columns, formats: JSON.parse(saved) })
 ```
 
-A format can set `bold`, `italic`, `underline`, `color`, `background`, `align`, `valign`, `border`, `comment`, `readOnly` and `className`. Use `allowFormat: false` and `allowComment: false` to remove these from the menu.
+A format can set `bold`, `italic`, `underline`, `fontSize`, `color`, `background`, `align`, `valign`, `border`, `comment`, `readOnly` and `className`. Use `allowFormat: false` and `allowComment: false` to remove these from the menu.
+
+`fontSize` is in points, as in Excel. 11 is the normal size of the table, so 22 is twice as large. Rows grow to fit larger text, unless their height was set by hand. For sizes from `cells`, turn on `autoRowHeight`.
+
+```ts
+grid.setFormat({ fontSize: 16, bold: true })
+```
 
 ## Formulas
 
@@ -1395,6 +1401,7 @@ Format and comment of one cell. It belongs to the row, so it follows sorting and
 | `bold` | `boolean` |  |
 | `italic` | `boolean` |  |
 | `underline` | `boolean` |  |
+| `fontSize` | `number` | Text size in points, as in Excel. 11 is the normal size of the table, and 22 is twice as large |
 | `color` | `string` |  |
 | `background` | `string` |  |
 | `border` | `{ top?: string; right?: string; bottom?: string; left?: string }` | CSS for each side, for example '2px solid #333' |

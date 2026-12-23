@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Font size of cells: `fontSize` of a format, also in the context menu. Rows grow to fit larger text, and `.xlsx` files keep the size in both directions
+
 ## 0.8.0
 
 - Icons (`icons`), bars (`bar`) and lines (`type: 'sparkline'`) in cells, with column settings alone. `writeXlsx` keeps them as icon sets, data bars and sparklines of Excel
