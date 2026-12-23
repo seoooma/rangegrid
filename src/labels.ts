@@ -1,34 +1,4 @@
-const ja = {
-  copy: 'コピー', cut: '切り取り', undo: '元に戻す', redo: 'やり直す', clear: '値を消去',
-  insertAbove: '上に行を挿入', insertBelow: '下に行を挿入', removeRows: '行を削除',
-  insertLeft: '左に列を挿入', insertRight: '右に列を挿入', removeCols: '列を削除', rename: '列名を変更', newColumn: '新しい列',
-  hide: 'この列を隠す', showHidden: '隠した列をすべて表示', freeze: 'この列まで固定', unfreeze: '列の固定を解除',
-  empty: 'データがありません', noMatch: '条件に合う行がありません', pager: 'ページ送り', page: 'ページ', perPage: '1ページの行数', rowsPerPage: '行', firstPage: '最初のページ', prevPage: '前のページ', nextPage: '次のページ', lastPage: '最後のページ',
-  expand: '開く', collapse: 'たたむ', addChild: '子の行を追加', expandAll: 'すべて開く', collapseAll: 'すべてたたむ',
-  copyWithTitles: '列名ごとコピー',
-  groupBy: 'この列でグループ化', ungroup: 'グループ化を解除', subtotal: '小計', pending: '読み込み中', loadFailed: '読み込めませんでした', copyPending: 'まだ届いていない行があります。読み込みが終わったら、もう一度コピーしてください', copyReady: '読み込みました。もう一度コピーしてください', notLoaded: 'まだ届いていない行があるため、書き出せません', copyTooMany: '届いていない行が多いため、コピーできません。範囲を狭めてください', aggregate: '集計方法',
-  panelColumns: '列', panelFilters: '絞り込み', findColumn: '列を検索', allColumns: 'すべての列', moveUp: '上へ', moveDown: '下へ', groups: 'グループ化', addGroup: '列を選んで追加', filtered: '絞り込み中', checked: '選択した行',
-  rowsOf: (total: string, shown?: string) => (shown === undefined ? `${total} 行` : `${total} 行中 ${shown} 行`),
-  table: '表', rowAt: (n: string) => `${n}行目`, areaOf: (rows: string, cols: string) => `${rows}行 ${cols}列を選択`, readOnly: '編集できません', commented: 'コメントあり', opened: '開いています', closed: '閉じています',
-  copied: (cells: string) => `${cells}セルをコピーしました`, sortedBy: (cols: string) => (cols ? `${cols}で並べ替えました` : '並べ替えを解除しました'), asc: '昇順', desc: '降順',
-  sums: { sum: '合計', avg: '平均', min: '最小', max: '最大', count: '件数' },
-  hideRows: '行を隠す', showRows: '隠した行をすべて表示', freezeRows: 'この行まで固定', unfreezeRows: '行の固定を解除', checkAll: 'すべての行を選ぶ',
-  thenAsc: '次の条件に昇順を追加', thenDesc: '次の条件に降順を追加', summary: '集計',
-  find: '表の中を検索', findPrev: '前へ', findNext: '次へ', close: '閉じる',
-  comment: 'コメントを追加', editComment: 'コメントを編集', removeComment: 'コメントを削除', save: '保存', loading: '読み込み中…',
-  format: '書式', bold: '太字', italic: '斜体', underline: '下線', align: '配置', left: '左揃え', center: '中央揃え', right: '右揃え',
-  top: '上揃え', middle: '上下中央', bottom: '下揃え', color: '文字の色', background: '背景の色', none: 'なし',
-  border: '罫線', borderOuter: '外枠', borderAll: '格子', borderBottom: '下線だけ', clearFormat: '書式をクリア',
-  lockCells: '編集を禁止', required: '入力してください', condition: '条件',
-  colors: { red: '赤', orange: 'オレンジ', yellow: '黄', green: '緑', blue: '青', purple: '紫', gray: '灰' },
-  ops: { empty: '空白', notEmpty: '空白でない', eq: '等しい', neq: '等しくない', contains: '含む', notContains: '含まない', startsWith: 'で始まる', endsWith: 'で終わる', gt: 'より大きい', gte: '以上', lt: 'より小さい', lte: '以下', between: '範囲内' },
-  merge: 'セルを結合', unmerge: '結合を解除',
-  sortAsc: '昇順で並べ替え', sortDesc: '降順で並べ替え', sortNone: '並べ替えを解除',
-  search: '値を検索', all: 'すべて選択', blank: '（空白）', apply: '適用', clearFilter: '絞り込みを解除',
-  more: (n: string) => `ほか ${n} 件は検索で表示`,
-  columnMenu: '並べ替えと絞り込み', invalid: '入力値が正しくありません', cell: 'セル',
-}
-const en: typeof ja = {
+export const en = {
   copy: 'Copy', cut: 'Cut', undo: 'Undo', redo: 'Redo', clear: 'Clear values',
   insertAbove: 'Insert row above', insertBelow: 'Insert row below', removeRows: 'Remove rows',
   insertLeft: 'Insert column left', insertRight: 'Insert column right', removeCols: 'Remove columns', rename: 'Rename column', newColumn: 'New column',
@@ -58,8 +28,7 @@ const en: typeof ja = {
   more: (n: string) => `${n} more, search to show`,
   columnMenu: 'Sort and filter', invalid: 'Invalid value', cell: 'Cell',
 }
-export type Labels = typeof ja
-export const labels = { ja, en }
+export type Labels = typeof en
 
 /** 画面の文字と、その言語での数の書き方 */
 export interface Language {
@@ -69,7 +38,7 @@ export interface Language {
   t: Labels & { number: (n: number, options?: Intl.NumberFormatOptions) => string }
 }
 
-const registry = new Map<string, Labels>([['en', en], ['ja', ja]])
+const registry = new Map<string, Labels>([['en', en]])
 
 /** Makes more languages available to the locale option, keyed by language tag. */
 export function registerLocales(texts: Record<string, Labels>): void {

@@ -1,4 +1,4 @@
-// 説明サイト（site-dist）と、API.md、API.ja.md を作る。
+// 説明サイト（site-dist）とと API.md を作る。
 // 設定やメソッドの一覧は、型定義の説明（英語）と site/reference.ja.json（日本語）から作るので、書き漏れはここで止まる。
 // --data を付けると、開発用に site/reference.js だけを作る
 import { cp, mkdir, readFile, rm, writeFile } from 'node:fs/promises'
@@ -56,47 +56,43 @@ if (process.argv.includes('--data')) process.exit()
 
 const slug = (s) => s.toLowerCase().replace(/[^\p{L}\p{N}\s-]/gu, '').trim().replace(/\s/g, '-')
 const cell = (s) => s.replaceAll('|', '\\|')
-const heads = [['Name', 'Type', 'Description', 'default'], ['名前', '型', '説明', '既定']]
 const dedent = (s) => {
   const lines = s.replace(/^\n+|\s+$/g, '').split('\n')
   const n = Math.min(...lines.filter((l) => l.trim()).map((l) => /^ */.exec(l)[0].length))
   return lines.map((l) => l.slice(n)).join('\n')
 }
-for (const [at, file] of ['API.md', 'API.ja.md'].entries()) {
-  const pick = (p) => p[at]
-  const readable = (s) => s
-    .replace(/\bt\('((?:[^'\\]|\\.)*)', '((?:[^'\\]|\\.)*)'\)/g, (_, ...p) => `'${p[at]}'`)
-    .replace(/\bt\(([\d.]+), ([\d.]+)\)/g, (_, ...p) => p[at])
-    .replace(/(?<![.\w])log\(/g, 'console.log(')
-  const table = (items) => `| ${heads[at].slice(0, 3).join(' | ')} |\n|---|---|---|\n${items.map((i) => `| \`${i.name}\` | ${i.type ? `\`${cell(i.type)}\`` : ''} | ${cell((at ? i.ja : i.en) ?? '')}${i.def ? ` (${heads[at][3]}: \`${i.def}\`)` : ''} |`).join('\n')}`
-  const parts = {
-    ex: (name) => {
-      const ex = examples[name]
-      const s = ex.options.toString()
-      const code = [`${name === 'start' ? "import { Grid } from 'rangegrid'\nimport 'rangegrid/style.css'\n\n" : ''}const grid = new Grid(element, {\n${readable(dedent(s.slice(s.indexOf('=> ({') + 5, s.lastIndexOf('})')))).replace(/^(?=.)/gm, '  ')}\n})`]
-      for (const a of ex.actions ?? []) {
-        const r = a.run.toString()
-        code.push(`// ${pick(a.label)}\n${readable(dedent(r.slice(r.indexOf('=> {') + 4, r.lastIndexOf('}'))))}`)
-      }
-      return `\`\`\`ts\n${code.join('\n\n')}\n\`\`\``
-    },
-    api: (name) => (name !== 'types' ? table(reference[name]) : reference.types.map((x) => [`### ${x.name}`, at ? x.ja : x.en, x.items.length ? table(x.items) : `\`\`\`ts\n${x.code}\n\`\`\``].filter(Boolean).join('\n\n')).join('\n\n')),
-  }
-  const title = (id) => pick(pages[id].title)
-  const body = (id) => pick(pages[id].body).trim()
-    .replace(/^## /gm, '### ')
-    .replace(/<<[^>]*>>/g, '')
-    .replace(/\n{3,}/g, '\n\n')
-    .replace(/\{\{(ex|api):(\w+)\}\}/g, (_, kind, name) => parts[kind](name))
-    .replace(/\]\(#([\w-]+)\)/g, (_, id) => `](#${slug(title(id))})`)
-  const out = [
-    pick(['# rangegrid guide and API', '# rangegrid の使い方と API']),
-    pick(['[日本語](API.ja.md) / [README](README.md)', '[English](API.md) / [README](README.md)']),
-    groups.map((g) => `- ${pick(g.title)}: ${g.pages.map((p) => `[${title(p)}](#${slug(title(p))})`).join(pick([', ', '、']))}`).join('\n'),
-    ...groups.flatMap((g) => g.pages.map((p) => `## ${title(p)}\n\n${body(p)}`)),
-  ]
-  await writeFile(file, `<!-- scripts/site.mjs -->\n${out.join('\n\n')}\n`)
+const readable = (s) => s
+  .replace(/\bt\('((?:[^'\\]|\\.)*)', '((?:[^'\\]|\\.)*)'\)/g, (_, ...p) => `'${p[0]}'`)
+  .replace(/\bt\(([\d.]+), ([\d.]+)\)/g, (_, en) => en)
+  .replace(/(?<![.\w])log\(/g, 'console.log(')
+const table = (items) => `| Name | Type | Description |\n|---|---|---|\n${items.map((i) => `| \`${i.name}\` | ${i.type ? `\`${cell(i.type)}\`` : ''} | ${cell(i.en ?? '')}${i.def ? ` (default: \`${i.def}\`)` : ''} |`).join('\n')}`
+const parts = {
+  ex: (name) => {
+    const ex = examples[name]
+    const s = ex.options.toString()
+    const code = [`${name === 'start' ? "import { Grid } from 'rangegrid'\nimport 'rangegrid/style.css'\n\n" : ''}const grid = new Grid(element, {\n${readable(dedent(s.slice(s.indexOf('=> ({') + 5, s.lastIndexOf('})')))).replace(/^(?=.)/gm, '  ')}\n})`]
+    for (const a of ex.actions ?? []) {
+      const r = a.run.toString()
+      code.push(`// ${a.label[0]}\n${readable(dedent(r.slice(r.indexOf('=> {') + 4, r.lastIndexOf('}'))))}`)
+    }
+    return `\`\`\`ts\n${code.join('\n\n')}\n\`\`\``
+  },
+  api: (name) => (name !== 'types' ? table(reference[name]) : reference.types.map((x) => [`### ${x.name}`, x.en, x.items.length ? table(x.items) : `\`\`\`ts\n${x.code}\n\`\`\``].filter(Boolean).join('\n\n')).join('\n\n')),
 }
+const title = (id) => pages[id].title[0]
+const body = (id) => pages[id].body[0].trim()
+  .replace(/^## /gm, '### ')
+  .replace(/<<[^>]*>>/g, '')
+  .replace(/\n{3,}/g, '\n\n')
+  .replace(/\{\{(ex|api):(\w+)\}\}/g, (_, kind, name) => parts[kind](name))
+  .replace(/\]\(#([\w-]+)\)/g, (_, id) => `](#${slug(title(id))})`)
+const out = [
+  '# rangegrid guide and API',
+  '[README](README.md) / [Changelog](CHANGELOG.md)',
+  groups.map((g) => `- ${g.title[0]}: ${g.pages.map((p) => `[${title(p)}](#${slug(title(p))})`).join(', ')}`).join('\n'),
+  ...groups.flatMap((g) => g.pages.map((p) => `## ${title(p)}\n\n${body(p)}`)),
+]
+await writeFile('API.md', `<!-- scripts/site.mjs -->\n${out.join('\n\n')}\n`)
 
 // ---------------------------------------------------------------- サイト
 

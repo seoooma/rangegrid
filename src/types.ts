@@ -488,8 +488,8 @@ export interface GridOptions extends EventOptions {
   search?: boolean
   /** Colors. 'auto' follows the device */
   theme?: 'light' | 'dark' | 'auto'
-  /** Language of the interface and numbers. 'auto' uses the lang of the page, then the browser's language. en and ja are built in, and registerLocales adds more */
-  locale?: 'auto' | 'en' | 'ja' | (string & {})
+  /** Language of the interface and numbers. 'auto' uses the lang of the page, then the browser's language. English is built in, and registerLocales adds the others */
+  locale?: 'auto' | 'en' | (string & {})
   /** Replaces parts of the interface text */
   labels?: Partial<Labels>
   /** Makes the object for a new row */

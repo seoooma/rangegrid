@@ -67,13 +67,13 @@ function numberFormat(c: Column, whole = false): string {
   if (c.type === 'datetime') return 'yyyy/mm/dd hh:mm'
   const f = c.format
   if (c.type !== 'numeric' || !f) return ''
-  const { minimumFractionDigits: min, maximumFractionDigits: max } = new Intl.NumberFormat('ja-JP', f).resolvedOptions()
+  const { minimumFractionDigits: min, maximumFractionDigits: max } = new Intl.NumberFormat('en', f).resolvedOptions()
   // 整数に #.### を当てると Excel では「12.」と出るため、省ける桁は付けない
   const digits = '0'.repeat(min ?? 0) + (whole ? '' : '#'.repeat(Math.max(0, (max ?? 0) - (min ?? 0))))
   const body = `${f.useGrouping === false ? '0' : '#,##0'}${digits ? `.${digits}` : ''}`
   if (f.style === 'percent') return `${body}%`
   if (f.style !== 'currency') return body
-  const mark = new Intl.NumberFormat('ja-JP', { ...f, currencyDisplay: 'narrowSymbol' }).formatToParts(0).find((p) => p.type === 'currency')?.value ?? ''
+  const mark = new Intl.NumberFormat('en', { ...f, currencyDisplay: 'narrowSymbol' }).formatToParts(0).find((p) => p.type === 'currency')?.value ?? ''
   return `"${mark}"${body}`
 }
 

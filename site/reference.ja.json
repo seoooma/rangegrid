@@ -149,7 +149,7 @@
   "GridOptions.allowColumnLayout": "列見出しのメニューとドラッグによる、列の移動・非表示・固定",
   "GridOptions.search": "Ctrl+F で、グリッド内の検索欄を開く（画面外の行はブラウザの検索では見つからないため）",
   "GridOptions.theme": "配色。'auto' は端末の設定に合わせる",
-  "GridOptions.locale": "画面の言語。'auto' はページの lang、なければブラウザの言語に合わせる。en と ja のほかは registerLocales で足す",
+  "GridOptions.locale": "画面の言語。'auto' はページの lang、なければブラウザの言語に合わせる。英語のほかは registerLocales で足す",
   "GridOptions.labels": "画面の文字の差し替え。locale の文字に重ねる",
   "GridOptions.createRow": "追加する行の中身を作る",
   "GridOptions.createColumn": "追加する列の設定。key を省略すると、重ならない名前を付ける",

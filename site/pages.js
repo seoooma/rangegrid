@@ -1,4 +1,4 @@
-// 説明の本文。サイトと API.md / API.ja.md の両方を、ここから作る（scripts/site.mjs）。
+// 説明の本文。サイトと API.md の両方を、ここから作る（scripts/site.mjs）。
 // <<…>> はサイトだけに出す文。{{ex:名前}} は examples.js の例、{{api:名前}} は型定義から作る一覧に置き換わる。
 export const groups = [
   { title: ['Getting started', 'はじめに'], pages: ['quick-start', 'react', 'vue', 'angular'] },
@@ -934,7 +934,7 @@ The grid uses the \`lang\` of your page, or the language of the browser. Set \`l
 
 {{ex:language}}
 
-English and Japanese are built in. Import the others you need:
+English is built in. Import the others you need:
 
 \`\`\`ts
 import { Grid, registerLocales } from 'rangegrid'
@@ -949,9 +949,9 @@ grid.updateOptions({ locale: 'fr' }) // switch at any time
 | Tag | Language | Import |
 |---|---|---|
 | \`en\` | English | built in |
-| \`ja\` | Japanese | built in |
 | \`zh-CN\` | Chinese, simplified | \`zhCN\` |
 | \`zh-TW\` | Chinese, traditional | \`zhTW\` |
+| \`ja\` | Japanese | \`ja\` |
 | \`ko\` | Korean | \`ko\` |
 | \`de\` | German | \`de\` |
 | \`fr\` | French | \`fr\` |
@@ -981,7 +981,7 @@ Dates are always shown as \`2027-01-05\`. Use \`formatter\` for another style. R
 
 {{ex:language}}
 
-英語と日本語は最初から入っています。ほかは、必要なものを読み込みます。
+英語は最初から入っています。ほかは、必要なものを読み込みます。
 
 \`\`\`ts
 import { Grid, registerLocales } from 'rangegrid'
@@ -996,9 +996,9 @@ grid.updateOptions({ locale: 'fr' }) // いつでも切り替えられる
 | 指定 | 言語 | 読み込む名前 |
 |---|---|---|
 | \`en\` | 英語 | 最初から入っている |
-| \`ja\` | 日本語 | 最初から入っている |
 | \`zh-CN\` | 中国語（簡体字） | \`zhCN\` |
 | \`zh-TW\` | 中国語（繁体字） | \`zhTW\` |
+| \`ja\` | 日本語 | \`ja\` |
 | \`ko\` | 韓国語 | \`ko\` |
 | \`de\` | ドイツ語 | \`de\` |
 | \`fr\` | フランス語 | \`fr\` |

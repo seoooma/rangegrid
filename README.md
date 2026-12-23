@@ -93,7 +93,7 @@ Pivot tables, charts and right-to-left layout are not available.
 
 ## Language
 
-English and Japanese are built in. Add others with one import, and switch at any time.
+English is built in. Add others with one import, and switch at any time.
 
 ```ts
 import { Grid, registerLocales } from 'rangegrid'
@@ -103,7 +103,7 @@ registerLocales({ de, fr })
 new Grid(element, { data, columns, locale: 'de' })
 ```
 
-Also included: Chinese (simplified and traditional), Korean, Spanish and Portuguese. See [Language](API.md#language).
+Also included: Chinese (simplified and traditional), Japanese, Korean, Spanish and Portuguese. See [Language](API.md#language).
 
 ## Browsers
 
