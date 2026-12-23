@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.8.0
 
 - Icons (`icons`), bars (`bar`) and lines (`type: 'sparkline'`) in cells, with column settings alone. `writeXlsx` keeps them as icon sets, data bars and sparklines of Excel
 
