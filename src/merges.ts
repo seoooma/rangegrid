@@ -1,4 +1,3 @@
-import type { RowItem } from './rowModel'
 import type { Range } from './types'
 
 export const intersects = (a: Range, b: Range): boolean =>
@@ -38,7 +37,7 @@ export function cleanMerges(merges: Range[], rows: number, cols: number): Range[
 }
 
 /** 行の挿入・削除に合わせて結合をずらす。途中への挿入では広がり、途中の削除では縮む */
-export function shiftMerges(merges: Range[], type: 'insert' | 'remove', items: RowItem[]): Range[] {
+export function shiftMerges(merges: Range[], type: 'insert' | 'remove', items: { source: number }[]): Range[] {
   const at = items.map((i) => i.source).sort((a, b) => a - b)
   if (type === 'insert') {
     const moved = (row: number) => {
@@ -55,6 +54,12 @@ export function shiftMerges(merges: Range[], type: 'insert' | 'remove', items: R
     return next.bottom < next.top || isOneCell(next) ? [] : [next]
   })
 }
+
+const flip = (m: Range): Range => ({ top: m.left, left: m.top, bottom: m.right, right: m.bottom })
+
+/** 列の増減に合わせてずらす */
+export const shiftMergeColumns = (merges: Range[], type: 'insert' | 'remove', cols: number[]): Range[] =>
+  shiftMerges(merges.map(flip), type, cols.map((source) => ({ source }))).map(flip)
 
 const escape = (s: string) =>
   s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')

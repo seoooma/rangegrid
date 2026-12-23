@@ -51,6 +51,13 @@ export interface Change {
   newValue: unknown
 }
 
+export interface FieldChange {
+  type: 'insert' | 'remove'
+  /** 行が配列のときは位置。以降の列の key は 1 つずつずれる */
+  key: Key
+  source: ChangeSource
+}
+
 export interface RowsChange {
   type: 'insert' | 'remove'
   /** 元データでの行番号 */
@@ -112,6 +119,10 @@ export interface GridOptions {
   /** 行の追加（貼り付けでの自動追加を含む）と削除 */
   allowInsertRow?: boolean
   allowRemoveRow?: boolean
+  /** 列の追加、削除、列名の変更。画面からは、読み取り専用の列は削除も改名もできない */
+  allowInsertColumn?: boolean
+  allowRemoveColumn?: boolean
+  allowRenameColumn?: boolean
   /** 結合しておくセル。行は元データの行番号、列は左からの番号。setData のたびに適用し直す */
   merges?: Range[]
   /** 利用者による結合と解除（右クリックメニュー、Ctrl+M） */
@@ -125,6 +136,8 @@ export interface GridOptions {
   theme?: 'light' | 'dark' | 'auto'
   locale?: 'ja' | 'en'
   createRow?: () => Row
+  /** 追加する列の設定。key を省略すると、重ならない名前を付ける */
+  createColumn?: () => Column
   /** セルごとの設定 */
   cells?: (ctx: CellContext) => CellMeta | undefined
   /** 反映の直前に呼ばれる。newValue の書き換えができ、false を返すと取り消す */
@@ -133,7 +146,9 @@ export interface GridOptions {
   onRowsChange?: (change: RowsChange) => void
   /** 結合、解除、または行の増減で結合の位置が変わったとき。いまの結合をすべて渡す */
   onMergesChange?: (merges: Range[], source: ChangeSource) => void
-  /** 列の順番、表示、幅、固定が変わったとき */
+  /** 列が追加・削除されたとき。いまの列の設定は getColumns で取れる */
+  onFieldsChange?: (change: FieldChange) => void
+  /** 列の順番、表示、幅、固定、見出しが変わったとき */
   onColumnsChange?: (state: ColumnState) => void
   onSelect?: (ranges: Range[]) => void
 }

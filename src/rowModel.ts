@@ -11,7 +11,9 @@ export type Op =
   | { type: 'set'; source: number; key: Key; from: unknown; to: unknown }
   | { type: 'insert' | 'remove'; items: RowItem[] }
   | { type: 'merge'; from: Range[]; to: Range[] }
-  | { type: 'columns'; from: Column[]; to: Column[] }
+  | { type: 'columns'; from: Column[]; to: Column[]; fromFixed: number; toFixed: number }
+  /** 全行の項目を増減する。values は元データの行順で、null なら空 */
+  | { type: 'field'; action: 'insert' | 'remove'; key: Key; values: unknown[] | null }
 
 export const readCell = (row: Row, key: Key): unknown => (row as Record<Key, unknown>)[key]
 
@@ -56,8 +58,21 @@ export class RowModel {
   apply(op: Op): void {
     if (op.type === 'set') (this.rows[op.source] as Record<Key, unknown>)[op.key] = op.to
     else if (op.type === 'merge') this.merges = op.to
+    else if (op.type === 'field') this.applyField(op.action, op.key, op.values)
     else if (op.type === 'insert') this.insert(op.items)
     else if (op.type === 'remove') this.remove(op.items)
+  }
+
+  private applyField(action: 'insert' | 'remove', key: Key, values: unknown[] | null): void {
+    this.rows.forEach((row, i) => {
+      const value = values ? values[i] : null
+      if (Array.isArray(row)) {
+        const at = Number(key)
+        if (action === 'remove') row.splice(at, 1)
+        else if (at < row.length || (at === row.length && value !== undefined)) row.splice(at, 0, value)
+      } else if (action === 'remove') delete (row as Record<Key, unknown>)[key]
+      else if (value !== undefined) (row as Record<Key, unknown>)[key] = value
+    })
   }
 
   private insert(items: RowItem[]): void {
@@ -107,6 +122,8 @@ export function invert(ops: Op[]): Op[] {
   return ops
     .map((op): Op => {
       if ('items' in op) return { type: op.type === 'insert' ? 'remove' : 'insert', items: op.items }
+      if (op.type === 'field') return { ...op, action: op.action === 'insert' ? 'remove' : 'insert' }
+      if (op.type === 'columns') return { ...op, from: op.to, to: op.from, fromFixed: op.toFixed, toFixed: op.fromFixed }
       return { ...op, from: op.to, to: op.from } as Op
     })
     .reverse()
