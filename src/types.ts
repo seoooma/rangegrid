@@ -1,6 +1,6 @@
 export type Key = string | number
 export type Row = Record<Key, unknown> | unknown[]
-export type ChangeSource = 'edit' | 'paste' | 'cut' | 'clear' | 'fill' | 'undo' | 'redo' | 'api'
+export type ChangeSource = 'edit' | 'paste' | 'cut' | 'clear' | 'fill' | 'merge' | 'undo' | 'redo' | 'api'
 
 export interface CellContext {
   /** 画面上の行番号（並べ替え・絞り込み後） */
@@ -96,6 +96,10 @@ export interface GridOptions {
   /** 行の追加（貼り付けでの自動追加を含む）と削除 */
   allowInsertRow?: boolean
   allowRemoveRow?: boolean
+  /** 結合しておくセル。行は元データの行番号、列は左からの番号。setData のたびに適用し直す */
+  merges?: Range[]
+  /** 利用者による結合と解除（右クリックメニュー、Ctrl+M） */
+  allowMerge?: boolean
   /** 選択中に Enter を押したとき。Excel と同じ動きにするなら 'move' */
   enterKey?: 'edit' | 'move'
   theme?: 'light' | 'dark' | 'auto'
@@ -107,5 +111,7 @@ export interface GridOptions {
   beforeChange?: (changes: Change[], source: ChangeSource) => boolean | void
   onChange?: (changes: Change[], source: ChangeSource) => void
   onRowsChange?: (change: RowsChange) => void
+  /** 結合、解除、または行の増減で結合の位置が変わったとき。いまの結合をすべて渡す */
+  onMergesChange?: (merges: Range[], source: ChangeSource) => void
   onSelect?: (ranges: Range[]) => void
 }

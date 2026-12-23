@@ -1,4 +1,6 @@
 import type { Axis } from './axis'
+import { covers, intersects } from './merges'
+import type { Range } from './types'
 
 export interface Span {
   from: number
@@ -32,33 +34,42 @@ export class Pane {
     this.layer.style.transform = `translate(${dx}px, ${dy}px)`
   }
 
-  draw(rows: Span, cols: Span, rowAxis: Axis, colAxis: Axis, originX: number, originY: number, repaint: boolean): void {
+  draw(rows: Span, cols: Span, rowAxis: Axis, colAxis: Axis, originX: number, originY: number, repaint: boolean, merges: Range[] = []): void {
+    const seen = { top: rows.from, bottom: rows.to, left: cols.from, right: cols.to }
+    const empty = rows.to < rows.from || cols.to < cols.from
+    const joined = empty ? [] : merges.filter((m) => intersects(m, seen))
+    const joinAt = (r: number, c: number) => (joined.length ? joined.find((m) => covers(m, r, c)) : undefined)
     const stale: HTMLElement[] = []
     for (const [k, el] of this.cells) {
       const r = Math.floor(k / COLS)
       const c = k % COLS
-      if (r < rows.from || r > rows.to || c < cols.from || c > cols.to) {
+      const m = joinAt(r, c)
+      // 結合の左上は、スクロールで見えなくなっても一部が見えている限り残す
+      const needed = m ? r === m.top && c === m.left : r >= rows.from && r <= rows.to && c >= cols.from && c <= cols.to
+      if (!needed) {
         stale.push(el)
         this.cells.delete(k)
       }
     }
-    for (let r = rows.from; r <= rows.to; r++) {
-      const top = rowAxis.offset(r) - originY
-      const height = rowAxis.size(r)
-      for (let c = cols.from; c <= cols.to; c++) {
-        const k = r * COLS + c
-        let el = this.cells.get(k)
-        if (el && !repaint) continue
-        if (!el) {
-          el = stale.pop()
-          if (!el) this.layer.append((el = document.createElement('div')))
-          this.cells.set(k, el)
-        }
-        el.removeAttribute('title')
-        el.style.cssText = `left:${colAxis.offset(c) - originX}px;top:${top}px;width:${colAxis.size(c)}px;height:${height}px`
-        this.paint(el, r, c)
+    const put = (r: number, c: number, bottom: number, right: number) => {
+      const k = r * COLS + c
+      let el = this.cells.get(k)
+      if (el && !repaint) return
+      if (!el) {
+        el = stale.pop()
+        if (!el) this.layer.append((el = document.createElement('div')))
+        this.cells.set(k, el)
       }
+      const x = colAxis.offset(c)
+      const y = rowAxis.offset(r)
+      el.removeAttribute('title')
+      el.style.cssText = `left:${x - originX}px;top:${y - originY}px;width:${colAxis.offset(right + 1) - x}px;height:${rowAxis.offset(bottom + 1) - y}px`
+      this.paint(el, r, c)
     }
+    for (let r = rows.from; r <= rows.to; r++) {
+      for (let c = cols.from; c <= cols.to; c++) if (!joinAt(r, c)) put(r, c, r, c)
+    }
+    for (const m of joined) put(m.top, m.left, m.bottom, m.right)
     for (const el of stale) el.remove()
   }
 }

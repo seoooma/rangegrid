@@ -1,0 +1,23 @@
+import { expect, it } from 'vitest'
+import { cleanMerges, expand, shiftMerges, toHtmlTable } from '../src/merges'
+
+const m = (top: number, left: number, bottom: number, right: number) => ({ top, left, bottom, right })
+const items = (...rows: number[]) => rows.map((source) => ({ source, visual: source, row: [] }))
+
+it('連鎖して触れる結合まで広げる', () => {
+  expect(expand(m(0, 0, 0, 1), [m(2, 3, 5, 3), m(0, 1, 2, 3)])).toEqual(m(0, 0, 5, 3))
+})
+it('行の増減でずらす', () => {
+  const a = [m(3, 0, 5, 1)]
+  expect(shiftMerges(a, 'insert', items(3, 4))).toEqual([m(5, 0, 7, 1)])
+  expect(shiftMerges(a, 'insert', items(4))).toEqual([m(3, 0, 6, 1)])
+  expect(shiftMerges(a, 'insert', items(6))).toEqual(a)
+  expect(shiftMerges(a, 'remove', items(0, 3, 9))).toEqual([m(2, 0, 3, 1)])
+  expect(shiftMerges([m(3, 0, 4, 0)], 'remove', items(4))).toEqual([])
+})
+it('不正な結合を捨てる', () => {
+  expect(cleanMerges([m(0, 0, 1, 1), m(1, 1, 2, 2), m(3, 0, 3, 0), m(0, 2, 0, 9)], 5, 4)).toEqual([m(0, 0, 1, 1)])
+})
+it('HTML は値をエスケープする', () => {
+  expect(toHtmlTable([['<b>', ''], ['x', 'y']], [m(0, 0, 0, 1)])).toBe('<table><tr><td rowspan="1" colspan="2">&lt;b&gt;</td></tr><tr><td>x</td><td>y</td></tr></table>')
+})
