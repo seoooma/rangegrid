@@ -79,7 +79,7 @@ Import `rangegrid/style.css` once in your app. In React and Vue, keep `data` and
 | Area | What you get |
 |---|---|
 | [Editing](API.md#selection-and-clipboard) | Ranges, copy and paste, autofill, moving cells, undo and redo, also by touch |
-| [Cells](API.md#cell-types) | Text, number, date, time, choices, checkbox and link types, [validation](API.md#validation), [your own renderers and editors](API.md#custom-cells) |
+| [Cells](API.md#cell-types) | Text, number, date, time, choices, checkbox and link types, [validation](API.md#validation), [icons, bars and sparklines](API.md#icons-bars-and-sparklines), [your own renderers and editors](API.md#custom-cells) |
 | [Merge and format](API.md#merge-cells) | Merged cells, colors, borders, [comments](API.md#formatting-and-comments) |
 | [Formulas](API.md#formulas) | Over 110 functions, with references that follow moved rows and columns |
 | [Rows and columns](API.md#rows-and-columns) | Insert, remove, move, hide, freeze and resize |
@@ -89,7 +89,7 @@ Import `rangegrid/style.css` once in your app. In React and Vue, keep `data` and
 | [Files](API.md#excel-and-csv) | Read and write `.xlsx`, write CSV |
 | [Look](API.md#theme) | Light and dark themes, CSS variables, side panel, status bar |
 
-Pivot tables, charts and right-to-left layout are not available.
+Pivot tables, full charts and right-to-left layout are not available.
 
 ## Language
 

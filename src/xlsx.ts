@@ -1,7 +1,8 @@
-import { isEmpty, safeUrl, toOption } from './cellTypes'
+import { isEmpty, isNumbers, parseNumbers, safeUrl, toOption } from './cellTypes'
 import { columnName, isFormula, rewriteRefs, shiftFormula } from './formula'
 import type { Grid } from './grid'
 import type { CellFormat, Column, FormattedCell, GridOptions, Range } from './types'
+import { barOptions, iconOptions } from './visuals'
 import { unzip, zip } from './zip'
 
 export interface XlsxWriteOptions {
@@ -30,6 +31,10 @@ const EPOCH = Date.UTC(1899, 11, 30)
 const HEAD = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n'
 const NS = 'http://schemas.openxmlformats.org/spreadsheetml/2006/main'
 const REL = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships'
+const X14 = 'http://schemas.microsoft.com/office/spreadsheetml/2009/9/main'
+const XM = 'http://schemas.microsoft.com/office/excel/2006/main'
+/** 折れ線の元の数を置く、隠しシートの名前。読み込むときは飛ばす */
+const LINES = 'rangegrid lines'
 const PKG = 'http://schemas.openxmlformats.org/package/2006'
 
 const two = (n: number) => String(n).padStart(2, '0')
@@ -136,7 +141,73 @@ class Styles {
 
 const textCell = (ref: string, style: number, text: string) => `<c r="${ref}" s="${style}" t="inlineStr"><is><t xml:space="preserve">${esc(text.slice(0, 32767))}</t></is></c>`
 
-function sheetXml(grid: Grid, o: XlsxWriteOptions, styles: Styles): string {
+/** 折れ線の元の数。Excel のスパークラインはセルの範囲しか参照できないので、全シートの分を 1 枚に並べる */
+class Lines {
+  readonly rows: string[] = []
+
+  constructor(readonly name: string) {}
+
+  add(values: (number | null)[]): string {
+    const row = this.rows.length
+    // Excel の列数の上限まで
+    const cells = values.slice(0, 16384)
+    this.rows.push(`<row r="${row + 1}">${cells.map((v, i) => (v === null ? '' : `<c r="${refOf(row, i)}"><v>${v}</v></c>`)).join('')}</row>`)
+    return `'${this.name}'!${refOf(row, 0)}:${refOf(row, cells.length - 1)}`
+  }
+
+  xml(): string {
+    return `${HEAD}<worksheet xmlns="${NS}"><sheetData>${this.rows.join('')}</sheetData></worksheet>`
+  }
+}
+
+const ICON_SETS = { arrows: '3Arrows', triangles: '3Triangles', lights: '3TrafficLights1', marks: '3Symbols2' } as const
+
+/** アイコンと棒を、Excel の条件付き書式にする。ext は Excel 2010 からの書き方で、三角のアイコンと、棒の単色や負の色に要る */
+function conditionalXml(columns: Column[], top: number, bottom: number, sheet: number): { main: string; ext: string } {
+  const main: string[] = []
+  const ext: string[] = []
+  let priority = 0
+  const guid = () => `{52414E47-4547-4944-${sheet.toString(16).toUpperCase().padStart(4, '0')}-${priority.toString(16).toUpperCase().padStart(12, '0')}}`
+  columns.forEach((c, x) => {
+    if (c.type !== 'numeric' || c.renderer) return
+    const range = `${refOf(top, x)}:${refOf(bottom, x)}`
+    const put = (rule: string) => main.push(`<conditionalFormatting sqref="${range}">${rule}</conditionalFormatting>`)
+    const putExt = (rule: string) => ext.push(`<x14:conditionalFormatting xmlns:xm="${XM}">${rule}<xm:sqref>${range}</xm:sqref></x14:conditionalFormatting>`)
+    if (c.icons) {
+      priority++
+      const { set, limits, reverse, showValue } = iconOptions(c.icons)
+      const attrs = `iconSet="${ICON_SETS[set]}"${showValue === false ? ' showValue="0"' : ''}${reverse ? ' reverse="1"' : ''}`
+      const steps = [['percent', 0, ''], ['num', limits?.[0] ?? 0, ''], ['num', limits?.[1] ?? 0, limits ? '' : ' gte="0"']]
+      if (set === 'triangles') {
+        putExt(`<x14:cfRule type="iconSet" priority="${priority}" id="${guid()}"><x14:iconSet ${attrs}>${steps.map(([type, v, gte]) => `<x14:cfvo type="${type}"${gte}><xm:f>${v}</xm:f></x14:cfvo>`).join('')}</x14:iconSet></x14:cfRule>`)
+      } else put(`<cfRule type="iconSet" priority="${priority}"><iconSet ${attrs}>${steps.map(([type, v, gte]) => `<cfvo type="${type}" val="${v}"${gte}/>`).join('')}</iconSet></cfRule>`)
+    }
+    const bar = barOptions(c.bar)
+    if (bar) {
+      priority++
+      const { min, max } = bar
+      const end = (v: number | undefined, auto: string) => (v === undefined ? `<cfvo type="${auto}"/>` : `<cfvo type="num" val="${v}"/>`)
+      const endExt = (v: number | undefined, auto: string) => (v === undefined ? `<x14:cfvo type="${auto}"/>` : `<x14:cfvo type="num"><xm:f>${v}</xm:f></x14:cfvo>`)
+      const show = bar.showValue === false ? ' showValue="0"' : ''
+      put(`<cfRule type="dataBar" priority="${priority}"><dataBar${show}>${end(min, 'min')}${end(max, 'max')}<color rgb="${argb(bar.color) ?? 'FFBACFF1'}"/></dataBar><extLst><ext xmlns:x14="${X14}" uri="{B025F937-C7B1-47D3-B67F-A62EFF666E3E}"><x14:id>${guid()}</x14:id></ext></extLst></cfRule>`)
+      putExt(`<x14:cfRule type="dataBar" id="${guid()}"><x14:dataBar minLength="0" maxLength="100"${show} gradient="0">${endExt(min, 'autoMin')}${endExt(max, 'autoMax')}<x14:negativeFillColor rgb="${argb(bar.negativeColor) ?? 'FFF2C4C0'}"/><x14:axisColor rgb="FF808080"/></x14:dataBar></x14:cfRule>`)
+    }
+  })
+  return { main: main.join(''), ext: ext.length ? `<ext xmlns:x14="${X14}" uri="{78C0D931-6437-407d-A8EE-F0AAD7539E65}"><x14:conditionalFormattings>${ext.join('')}</x14:conditionalFormattings></ext>` : '' }
+}
+
+/** 折れ線を、列ごとに 1 組のスパークラインにする */
+function sparklineXml(columns: Column[], cells: string[][]): string {
+  const groups = columns.flatMap((c, x) => {
+    if (!cells[x].length) return []
+    const { color, min, max } = c.sparkline ?? {}
+    const attrs = `${max === undefined ? '' : ` manualMax="${max}"`}${min === undefined ? '' : ` manualMin="${min}"`} lineWeight="1.5" displayEmptyCellsAs="gap" displayHidden="1"${min === undefined ? '' : ' minAxisType="custom"'}${max === undefined ? '' : ' maxAxisType="custom"'}`
+    return [`<x14:sparklineGroup${attrs}><x14:colorSeries rgb="${argb(color) ?? 'FF1A5FD0'}"/><x14:sparklines>${cells[x].join('')}</x14:sparklines></x14:sparklineGroup>`]
+  })
+  return groups.length ? `<ext xmlns:x14="${X14}" uri="{05C60535-1F16-4fd2-B633-F4F36F0B64E0}"><x14:sparklineGroups xmlns:xm="${XM}">${groups.join('')}</x14:sparklineGroups></ext>` : ''
+}
+
+function sheetXml(grid: Grid, o: XlsxWriteOptions, styles: Styles, lines: Lines, index: number): string {
   grid.assertLoaded()
   const { hidden, widths, fixedCols } = grid.getColumnState()
   const all = grid.getColumns()
@@ -175,6 +246,7 @@ function sheetXml(grid: Grid, o: XlsxWriteOptions, styles: Styles): string {
   const codes = shown.map(({ c }) => [numberFormat(c), numberFormat(c, true)])
   // 行や列を抜くと参照がずれるので、全部を元の順で書き出すときだけ、数式のまま出す
   const exact = shown.length === all.length && rows.length === grid.getSourceRowCount() && rows.every((r, i) => r === i)
+  const sparklines: string[][] = shown.map(() => [])
   rows.forEach((r, y) => {
     const row = y + depth
     const cells = shown.map(({ c, i }, x) => {
@@ -182,7 +254,10 @@ function sheetXml(grid: Grid, o: XlsxWriteOptions, styles: Styles): string {
       const cell = grid.getSourceCell(r, key)!
       const f = cell.format
       const value = c.type === 'password' ? null : cell.value
-      const id = styles.id(f, codes[x][Number(Number.isInteger(value))], f.align ?? c.align, !!c.wrap || (typeof value === 'string' && value.includes('\n')))
+      const line = c.type === 'sparkline' && !c.renderer && isNumbers(value) && value.length > 0
+      if (line) sparklines[x].push(`<x14:sparkline><xm:f>${esc(lines.add(value))}</xm:f><xm:sqref>${refOf(row, x)}</xm:sqref></x14:sparkline>`)
+      // 折れ線の下には、読み直せるように数を文字で置き、書式 ;;; で見えなくする
+      const id = styles.id(f, line ? ';;;' : codes[x][Number(Number.isInteger(value))], f.align ?? c.align, !!c.wrap || (typeof value === 'string' && value.includes('\n')))
       const ref = refOf(row, x)
       if (cell.formula && exact) {
         const f = esc(rewriteRefs(cell.formula, (q) => ({ ...q, top: q.bottom === Infinity ? q.top : q.top + depth, bottom: q.bottom + depth })).slice(1))
@@ -218,8 +293,11 @@ function sheetXml(grid: Grid, o: XlsxWriteOptions, styles: Styles): string {
   const pane = top || pinned
     ? `<pane${pinned ? ` xSplit="${pinned}"` : ''}${top ? ` ySplit="${top}"` : ''} topLeftCell="${refOf(top, pinned)}" activePane="${top && pinned ? 'bottomRight' : top ? 'bottomLeft' : 'topRight'}" state="frozen"/>`
     : ''
+  const columns = shown.map(({ c }) => c)
+  const conditional = rows.length ? conditionalXml(columns, depth, depth + rows.length - 1, index) : { main: '', ext: '' }
+  const ext = conditional.ext + sparklineXml(columns, sparklines)
   const cols = shown.map(({ c }, x) => `<col min="${x + 1}" max="${x + 1}" width="${(((width.get(c.key!) ?? c.width ?? 110) - 5) / 7).toFixed(2)}" customWidth="1"/>`)
-  return `${HEAD}<worksheet xmlns="${NS}"><sheetViews><sheetView workbookViewId="0">${pane}</sheetView></sheetViews>${cols.length ? `<cols>${cols.join('')}</cols>` : ''}<sheetData>${out.join('')}</sheetData>${merges.length ? `<mergeCells count="${merges.length}">${merges.join('')}</mergeCells>` : ''}</worksheet>`
+  return `${HEAD}<worksheet xmlns="${NS}"><sheetViews><sheetView workbookViewId="0">${pane}</sheetView></sheetViews>${cols.length ? `<cols>${cols.join('')}</cols>` : ''}<sheetData>${out.join('')}</sheetData>${merges.length ? `<mergeCells count="${merges.length}">${merges.join('')}</mergeCells>` : ''}${conditional.main}${ext ? `<extLst>${ext}</extLst>` : ''}</worksheet>`
 }
 
 /**
@@ -230,19 +308,27 @@ export async function writeXlsx(grids: Grid | { grid: Grid; options?: XlsxWriteO
   const list = Array.isArray(grids) ? grids : [{ grid: grids, options }]
   const styles = new Styles()
   const used = new Set<string>()
-  const names = list.map((s, i) => {
-    // Excel のシート名に使えない文字と長さを直し、重ならないようにする
-    const base = (s.options?.sheetName ?? `Sheet${i + 1}`).replace(/[\\/?*[\]:]/g, ' ').replace(/^'+|'+$/g, '').trim().slice(0, 31) || `Sheet${i + 1}`
+  const unique = (base: string) => {
     let name = base
     for (let n = 2; used.has(name.toLowerCase()); n++) name = `${base.slice(0, 27)} (${n})`
     used.add(name.toLowerCase())
     return name
+  }
+  const names = list.map((s, i) => {
+    // Excel のシート名に使えない文字と長さを直し、重ならないようにする
+    const base = (s.options?.sheetName ?? `Sheet${i + 1}`).replace(/[\\/?*[\]:]/g, ' ').replace(/^'+|'+$/g, '').trim().slice(0, 31) || `Sheet${i + 1}`
+    return unique(base)
   })
-  const sheets = list.map((s) => sheetXml(s.grid, s.options ?? {}, styles))
+  const lines = new Lines(unique(LINES))
+  const sheets = list.map((s, i) => sheetXml(s.grid, s.options ?? {}, styles, lines, i))
+  if (lines.rows.length) {
+    names.push(lines.name)
+    sheets.push(lines.xml())
+  }
   const files: Record<string, string> = {
     '[Content_Types].xml': `${HEAD}<Types xmlns="${PKG}/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="${MIME}.main+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>${sheets.map((_, i) => `<Override PartName="/xl/worksheets/sheet${i + 1}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>`).join('')}</Types>`,
     '_rels/.rels': `${HEAD}<Relationships xmlns="${PKG}/relationships"><Relationship Id="rId1" Type="${REL}/officeDocument" Target="xl/workbook.xml"/></Relationships>`,
-    'xl/workbook.xml': `${HEAD}<workbook xmlns="${NS}" xmlns:r="${REL}"><sheets>${names.map((n, i) => `<sheet name="${esc(n)}" sheetId="${i + 1}" r:id="rId${i + 1}"/>`).join('')}</sheets></workbook>`,
+    'xl/workbook.xml': `${HEAD}<workbook xmlns="${NS}" xmlns:r="${REL}"><sheets>${names.map((n, i) => `<sheet name="${esc(n)}" sheetId="${i + 1}"${i >= list.length ? ' state="hidden"' : ''} r:id="rId${i + 1}"/>`).join('')}</sheets></workbook>`,
     'xl/_rels/workbook.xml.rels': `${HEAD}<Relationships xmlns="${PKG}/relationships">${sheets.map((_, i) => `<Relationship Id="rId${i + 1}" Type="${REL}/worksheet" Target="worksheets/sheet${i + 1}.xml"/>`).join('')}<Relationship Id="rId${sheets.length + 1}" Type="${REL}/styles" Target="styles.xml"/></Relationships>`,
     'xl/styles.xml': styles.xml(),
   }
@@ -366,6 +452,7 @@ export async function readXlsx(file: Blob | ArrayBuffer, { formulas = false }: {
   for (const s of children(child(book, 'sheets'), 'sheet')) {
     const rel = rels.get(s.getAttributeNS(REL, 'id') ?? s.getAttribute('r:id'))
     if (!rel?.getAttribute('Type')?.endsWith('/worksheet')) continue
+    if (s.getAttribute('state') === 'hidden' && s.getAttribute('name')?.startsWith(LINES)) continue
     const sheet = (await load(pathOf(rel.getAttribute('Target')!)))?.documentElement
     if (!sheet) continue
     const rows: unknown[][] = []
@@ -466,7 +553,7 @@ export function sheetToOptions(sheet: XlsxSheet, { header = false, columns }: { 
       data: body.map((line) => Object.fromEntries(columns.map((c, i) => {
         const value = line[from[i]] ?? null
         const label = Array.isArray(c.options) ? c.options.map(toOption).find((o) => o.label === value) : undefined
-        return [c.key ?? i, label ? label.value : value]
+        return [c.key ?? i, label ? label.value : c.type === 'sparkline' && typeof value === 'string' ? parseNumbers(value) : value]
       }))),
     }
   }

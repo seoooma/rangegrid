@@ -87,6 +87,16 @@ export function parseTime(text: string): string | null {
   return `${two(h)}:${two(min)}${m[3] ? `:${two(sec)}` : ''}`
 }
 
+/** 「3, 5, 4」を数の配列にする。空けた所は null。数でないものが混ざれば文字列のまま返す */
+export function parseNumbers(text: string): (number | null)[] | string | null {
+  if (!text.trim()) return null
+  const all = text.split(/[,、;\n]/).map((s) => parseNumber(s))
+  return all.some((v) => typeof v === 'string') ? text : (all as (number | null)[])
+}
+
+export const isNumbers = (v: unknown): v is (number | null)[] =>
+  Array.isArray(v) && v.every((n) => n === null || (typeof n === 'number' && Number.isFinite(n)))
+
 const isTime = (v: unknown): boolean => typeof v === 'string' && /^([01]\d|2[0-3]):[0-5]\d(:[0-5]\d)?$/.test(v)
 
 export function parseDateTime(text: string): string | null {
@@ -154,6 +164,7 @@ export const cellTypes: Record<NonNullable<Column['type']>, CellType> = {
     validate: (v) => isEmpty(v) || (typeof v === 'string' && isIsoDate(v.slice(0, 10)) && v[10] === ' ' && isTime(v.slice(11))),
   },
   password: { parse: (t) => (t === '' ? null : t), format: (v) => (isEmpty(v) ? '' : '●●●●●●●●'), validate: () => true },
+  sparkline: { parse: parseNumbers, format: valueToText, validate: (v) => isEmpty(v) || isNumbers(v) },
   link: { parse: (t) => (t === '' ? null : t), format: valueToText, validate: (v) => isEmpty(v) || !!safeUrl(v) },
   date: { parse: (t) => parseDate(t), format: valueToText, validate: (v) => isEmpty(v) || isIsoDate(v) },
 }

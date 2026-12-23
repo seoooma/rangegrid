@@ -4,7 +4,7 @@
 [README](README.md) / [Changelog](CHANGELOG.md)
 
 - Getting started: [Quick start](#quick-start), [React](#react), [Vue](#vue), [Angular](#angular)
-- Data and columns: [Data](#data), [Columns](#columns), [Cell types](#cell-types), [Validation](#validation), [Custom cells](#custom-cells), [Events](#events)
+- Data and columns: [Data](#data), [Columns](#columns), [Cell types](#cell-types), [Icons, bars and sparklines](#icons-bars-and-sparklines), [Validation](#validation), [Custom cells](#custom-cells), [Events](#events)
 - Editing: [Selection and clipboard](#selection-and-clipboard), [Merge cells](#merge-cells), [Formatting and comments](#formatting-and-comments), [Formulas](#formulas), [Rows and columns](#rows-and-columns)
 - Viewing: [Sort and filter](#sort-and-filter), [Grouping and subtotals](#grouping-and-subtotals), [Tree rows](#tree-rows), [Row detail](#row-detail), [Panels and menus](#panels-and-menus), [Pagination](#pagination)
 - Large data and files: [Load from a server](#load-from-a-server), [Live updates](#live-updates), [Excel and CSV](#excel-and-csv)
@@ -281,12 +281,73 @@ const grid = new Grid(element, {
 | `checkbox` | true / false | Change the stored values with `checkedValue` and `uncheckedValue` |
 | `select` | string or number | `strict: false` also accepts free text. `options` can be a function that searches a server |
 | `multiselect` | array | |
+| `sparkline` | array of numbers | Drawn as a line. See [Icons, bars and sparklines](#icons-bars-and-sparklines) |
 | `date` | `'2027-01-05'` | Accepts `2027/1/5` and `1/5` (month/day). Opens a calendar |
 | `time` / `datetime` | `'09:30'` / `'2027-01-05 09:30'` | Accepts `9:30 PM` and similar |
 | `link` | string | Only http, https, mailto and tel become links |
 | `password` | string | Shown as dots and never copied |
 
 Text that cannot be read as the type is kept and marked as an error, so users can see and fix it. Set `allowInvalid: false` to reject it instead.
+
+## Icons, bars and sparklines
+
+Show the meaning of numbers at a glance with column settings alone.
+
+```ts
+const grid = new Grid(element, {
+  data: [
+    { shop: 'Shibuya', diff: 0.12, sales: 4200, profit: 380, done: 0.95, trend: [12, 14, 13, 18, 21, 24] },
+    { shop: 'Ueno', diff: -0.08, sales: 2600, profit: -150, done: 0.4, trend: [20, 19, 15, 16, 12, 11] },
+    { shop: 'Umeda', diff: 0, sales: 3900, profit: 210, done: 0.7, trend: [15, 17, 14, 16, 15, 16] },
+    { shop: 'Namba', diff: 0.03, sales: 1300, profit: -40, done: 0.82, trend: [6, 9, 8, null, 10, 13] },
+  ],
+  columns: [
+    { key: 'shop', title: 'Store', width: 100 },
+    { key: 'diff', title: 'Change', type: 'numeric', format: { style: 'percent' }, width: 100, icons: 'arrows' },
+    { key: 'done', title: 'Target', type: 'numeric', format: { style: 'percent' }, width: 100, icons: { set: 'lights', limits: [0.5, 0.8] } },
+    { key: 'sales', title: 'Sales', type: 'numeric', format: { useGrouping: true }, width: 130, bar: true },
+    { key: 'profit', title: 'Profit', type: 'numeric', width: 130, bar: true },
+    { key: 'trend', title: '6 months', type: 'sparkline', width: 150 },
+  ],
+})
+```
+
+| Setting | Column | What it draws |
+|---|---|---|
+| `icons` | `type: 'numeric'` | One of three icons, chosen by the value |
+| `bar` | `type: 'numeric'` | A bar behind the value. Negative values grow to the left |
+| `type: 'sparkline'` | an array of numbers | A line. `null` leaves a gap |
+
+`icons` and `bar` can be used together. A `renderer` replaces all of them.
+
+### Icons
+
+`icons` takes `'arrows'`, `'triangles'`, `'lights'` or `'marks'`. A name alone splits at 0: above, exactly 0, and below. To split elsewhere, give the smallest values for the middle and the high icon.
+
+```ts
+{ key: 'done', type: 'numeric', icons: { set: 'marks', limits: [0.5, 0.8] } } // 0.8 and above, 0.5 and above, below 0.5
+{ key: 'delay', type: 'numeric', icons: { set: 'lights', limits: [1, 7], reverse: true } } // less is better
+```
+
+`'lights'` differ only by color, so choose another set when color alone is not enough.
+
+### Bars
+
+With `bar: true`, the ends fit 0 and the values of the whole column, including rows hidden by a filter. Set `min` and `max` to fix them, for example `bar: { min: 0, max: 1 }` for percentages. Do this with `dataSource` too, since only loaded rows are known.
+
+### Sparklines
+
+Each line fits its own smallest and largest value. To compare rows, set the same range with `sparkline: { min: 0, max: 100 }`. To draw from other columns, combine it with `compute`.
+
+```ts
+{ key: 'trend', type: 'sparkline', compute: (row) => [row.jan, row.feb, row.mar] }
+```
+
+Users edit and paste the numbers as text, such as `3, 5, 4`.
+
+### In Excel files
+
+`writeXlsx` keeps them as features of Excel: icon sets, data bars and sparklines. Icons and bars change with the value there too. The numbers of the lines go to a hidden sheet, so edit that sheet to change a line. `readXlsx` reads the values, but not the icon, bar and line settings.
 
 ## Validation
 
@@ -787,7 +848,7 @@ download(await writeXlsx(grid, { sheetName: 'Orders' }), 'orders.xlsx')
 console.log(grid.toCsv())
 ```
 
-Values, types, formats, merged cells, widths, frozen panes and formulas are written. Pass an array of `{ grid, options }` to make several sheets.
+Values, types, formats, merged cells, widths, frozen panes, formulas, and [icons, bars and sparklines](#icons-bars-and-sparklines) are written. Pass an array of `{ grid, options }` to make several sheets.
 
 ### Open a file
 
@@ -844,6 +905,8 @@ Colors and the font are CSS variables. Set them on the container or any element 
 | `--rg-area` / `--rg-hit` | Selected area, highlighted headers |
 | `--rg-invalid` / `--rg-invalid-ink` | Errors |
 | `--rg-readonly` | Read-only text |
+| `--rg-good` / `--rg-fair` / `--rg-poor` | High, middle and low icons |
+| `--rg-bar` / `--rg-bar-negative` | Bars |
 
 Row height and header height are the options `rowHeight` and `headerHeight`.
 
@@ -954,7 +1017,7 @@ Reading and writing `.xlsx` needs Chrome 103, Safari 16.4, Firefox 113 or later.
 
 ### Not available yet
 
-Pivot tables, charts, right-to-left layout, table structure for screen readers, and `.xls` files.
+Pivot tables, full charts, right-to-left layout, table structure for screen readers, and `.xls` files.
 
 ## Options
 
@@ -1039,12 +1102,15 @@ Settings for each item of `columns`.
 |---|---|---|
 | `key` | `Key` | Property name in a row object, or the index in a row array. 'address.city' reads a nested value. Defaults to the column number |
 | `title` | `string` | Header text. Defaults to A, B, C… |
-| `type` | `'text' \| 'numeric' \| 'checkbox' \| 'select' \| 'multiselect' \| 'date' \| 'time' \| 'datetime' \| 'password' \| 'link'` | How the value is edited, checked and shown. time holds HH:MM, datetime holds YYYY-MM-DD HH:MM, and multiselect holds an array |
+| `type` | `'text' \| 'numeric' \| 'checkbox' \| 'select' \| 'multiselect' \| 'date' \| 'time' \| 'datetime' \| 'password' \| 'link' \| 'sparkline'` | How the value is edited, checked and shown. time holds HH:MM, datetime holds YYYY-MM-DD HH:MM, multiselect holds an array, and sparkline holds an array of numbers |
 | `width` | `number` | Width in pixels |
 | `minWidth` | `number` | Smallest width a user can drag to. Also the lower limit when stretchCols is on |
 | `readOnly` | `boolean` | Blocks editing by the user |
 | `align` | `'left' \| 'center' \| 'right'` | Horizontal alignment. Numbers are right-aligned by default |
 | `format` | `Intl.NumberFormatOptions` | Number format for type 'numeric', for example { style: 'currency', currency: 'USD' } |
+| `icons` | `IconSet \| IconOptions` | Icon chosen by the value, for type 'numeric'. A name alone splits at 0: above, exactly 0, and below |
+| `bar` | `boolean \| BarOptions` | Bar behind the value, for type 'numeric'. true fits the ends to 0 and the values of the column |
+| `sparkline` | `SparklineOptions` | Color and range of the line, for type 'sparkline' |
 | `options` | `(string \| Option)[] \| ((query: string, ctx: CellContext) => (string \| Option)[] \| Promise<(string \| Option)[]>)` | Choices for 'select' and 'multiselect'. With { value, label }, the label is shown and the value is stored. For 'select', a function receives the typed text and returns the choices, or a promise of them |
 | `checkedValue` | `unknown` | Value stored for a checked box, in place of true |
 | `uncheckedValue` | `unknown` | Value stored for an unchecked box, in place of false |
@@ -1275,6 +1341,41 @@ type ChangeSource = 'edit' | 'paste' | 'cut' | 'clear' | 'fill' | 'merge' | 'mov
 | `col` | `number` |  |
 | `column` | `Column` |  |
 | `rowData` | `any` |  |
+
+### IconSet
+
+Three icons each, listed from high to low: up, side and down for arrows and triangles, green, yellow and red for lights, and check, exclamation and cross for marks
+
+```ts
+type IconSet = 'arrows' | 'triangles' | 'lights' | 'marks'
+```
+
+### IconOptions
+
+| Name | Type | Description |
+|---|---|---|
+| `set` | `IconSet` |  |
+| `limits` | `[number, number]` | Smallest values for the middle icon and the high icon, for example [0.5, 0.8] |
+| `reverse` | `boolean` | Swaps the high and low icons, for values where less is better |
+| `showValue` | `boolean` | false shows only the icon |
+
+### BarOptions
+
+| Name | Type | Description |
+|---|---|---|
+| `min` | `number` | Value at the left end. Defaults to 0, or the smallest value if that is negative |
+| `max` | `number` | Value at the right end. Defaults to the largest value of the column |
+| `color` | `string` | Any CSS color. Excel files keep #rrggbb and rgb() |
+| `negativeColor` | `string` | Color of bars below 0, which grow to the left |
+| `showValue` | `boolean` | false shows only the bar |
+
+### SparklineOptions
+
+| Name | Type | Description |
+|---|---|---|
+| `color` | `string` | Any CSS color. Excel files keep #rrggbb and rgb() |
+| `min` | `number` | Value at the bottom. Defaults to the smallest value of each cell, so set it to compare rows |
+| `max` | `number` | Value at the top. Defaults to the largest value of each cell |
 
 ### Option
 

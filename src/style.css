@@ -11,6 +11,11 @@
   --rg-invalid: #fde4e1;
   --rg-invalid-ink: #a32014;
   --rg-readonly: #676d77;
+  --rg-good: #1f8a43;
+  --rg-fair: #b87900;
+  --rg-poor: #d23b2c;
+  --rg-bar: rgb(26 95 208 / 0.3);
+  --rg-bar-negative: rgb(210 59 44 / 0.3);
   --rg-shadow: 0 6px 24px rgb(0 0 0 / 0.18);
   --rg-font: 13px/1.4 system-ui, 'Hiragino Sans', 'Yu Gothic UI', 'Noto Sans JP', sans-serif;
   position: relative;
@@ -32,6 +37,11 @@
   --rg-invalid: #4a211d;
   --rg-invalid-ink: #ffb4a9;
   --rg-readonly: #9aa1ac;
+  --rg-good: #5cc47e;
+  --rg-fair: #e5b04a;
+  --rg-poor: #ff8a7c;
+  --rg-bar: rgb(122 169 255 / 0.4);
+  --rg-bar-negative: rgb(255 138 124 / 0.4);
   --rg-shadow: 0 6px 24px rgb(0 0 0 / 0.6);
   color-scheme: dark;
 }
@@ -49,6 +59,11 @@
     --rg-invalid: #4a211d;
     --rg-invalid-ink: #ffb4a9;
     --rg-readonly: #9aa1ac;
+    --rg-good: #5cc47e;
+    --rg-fair: #e5b04a;
+    --rg-poor: #ff8a7c;
+    --rg-bar: rgb(122 169 255 / 0.4);
+    --rg-bar-negative: rgb(255 138 124 / 0.4);
     --rg-shadow: 0 6px 24px rgb(0 0 0 / 0.6);
     color-scheme: dark;
   }
@@ -116,6 +131,20 @@
   border-width: 0 2px 2px 0;
   transform: rotate(45deg);
 }
+.rg-marked { padding-left: 28px; }
+.rg-mark { position: absolute; left: 8px; top: calc(50% - 7px); width: 14px; height: 14px; fill: currentColor; }
+.rg-mark.rg-alone { position: static; vertical-align: middle; }
+.rg-level2 { color: var(--rg-good); }
+.rg-level1 { color: var(--rg-fair); }
+.rg-level0 { color: var(--rg-poor); }
+/* 棒は、セルの背景より上、文字より下に置く */
+.rg-barred { isolation: isolate; }
+.rg-bar, .rg-axis { position: absolute; z-index: -1; top: 4px; bottom: 4px; }
+.rg-bar { background: var(--rg-bar); border-radius: 2px; }
+.rg-bar.rg-negative { background: var(--rg-bar-negative); }
+.rg-axis { width: 1px; background: var(--rg-head-ink); opacity: 0.6; }
+.rg-line { position: absolute; left: 8px; top: 5px; width: calc(100% - 16px); height: calc(100% - 10px); overflow: visible; }
+.rg-line path { fill: none; stroke: var(--rg-accent); stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
 .rg-head { background: var(--rg-head); color: var(--rg-head-ink); }
 .rg-colname { display: flex; align-items: center; gap: 4px; padding-right: 4px; font-weight: 600; }
 .rg-colname > span { overflow: hidden; text-overflow: ellipsis; flex: 1; }

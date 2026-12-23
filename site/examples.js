@@ -108,6 +108,24 @@ export const examples = {
       ],
     }),
   },
+  visuals: {
+    options: (t) => ({
+      data: [
+        { shop: t('Shibuya', '渋谷'), diff: 0.12, sales: 4200, profit: 380, done: 0.95, trend: [12, 14, 13, 18, 21, 24] },
+        { shop: t('Ueno', '上野'), diff: -0.08, sales: 2600, profit: -150, done: 0.4, trend: [20, 19, 15, 16, 12, 11] },
+        { shop: t('Umeda', '梅田'), diff: 0, sales: 3900, profit: 210, done: 0.7, trend: [15, 17, 14, 16, 15, 16] },
+        { shop: t('Namba', '難波'), diff: 0.03, sales: 1300, profit: -40, done: 0.82, trend: [6, 9, 8, null, 10, 13] },
+      ],
+      columns: [
+        { key: 'shop', title: t('Store', '店舗'), width: 100 },
+        { key: 'diff', title: t('Change', '前月比'), type: 'numeric', format: { style: 'percent' }, width: 100, icons: 'arrows' },
+        { key: 'done', title: t('Target', '達成率'), type: 'numeric', format: { style: 'percent' }, width: 100, icons: { set: 'lights', limits: [0.5, 0.8] } },
+        { key: 'sales', title: t('Sales', '売上'), type: 'numeric', format: { useGrouping: true }, width: 130, bar: true },
+        { key: 'profit', title: t('Profit', '利益'), type: 'numeric', width: 130, bar: true },
+        { key: 'trend', title: t('6 months', '6か月の推移'), type: 'sparkline', width: 150 },
+      ],
+    }),
+  },
   events: {
     options: (t, { log }) => ({
       data: [[t('Apple', 'りんご'), 3], [t('Pear', '梨'), 5], [t('Plum', 'すもも'), 8]],

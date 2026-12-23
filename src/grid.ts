@@ -1,6 +1,6 @@
 import { addDays, drawCalendar } from './calendar'
 import { Axis } from './axis'
-import { cellTypes, isEmpty, safeUrl, sameValue, staticOptions, toOption, valueToText } from './cellTypes'
+import { cellTypes, isEmpty, isNumbers, safeUrl, sameValue, staticOptions, toOption, valueToText } from './cellTypes'
 import { parseTsv, toDelimited } from './clipboard'
 import { compileCondition, operatorsFor } from './conditions'
 import { createFiller } from './fill'
@@ -18,6 +18,7 @@ import { SidePanel, type PanelName } from './sidePanel'
 import { StatusBar } from './statusBar'
 import { summarize } from './summary'
 import { arrangeTree, type TreeInfo } from './tree'
+import { barOptions, barScale, drawBar, drawIcon, drawLine, iconOptions } from './visuals'
 import type {
   CellContext, CellEvent, CellFormat, CellMeta, Change, ChangeSource, Column, ColumnState, CsvOptions, DataChanges, EditorContext, Filter, FormattedCell, GridEvents, GridOptions, GridState, GroupInfo, RowsSync, SelectionStats, InvalidCell, Key, MenuItem, Option, PageState, Range, Row, Sort,
 } from './types'
@@ -104,6 +105,8 @@ const defaults = {
 const MAX_SCROLL = 15_000_000
 /** CSS の座標は大きくなると精度が落ちるため、この単位で原点をずらす */
 const ORIGIN_STEP = 100_000
+/** アイコンの分だけ文字をずらす幅。style.css の rg-marked と合わせる */
+const MARK = 20
 const HISTORY_LIMIT = 200
 const RESIZE_ZONE = 5
 const BORDER_ZONE = 3
@@ -136,6 +139,8 @@ export class Grid {
   private headSpans: Range[] = []
   private footAxis!: Axis
   private summaries: string[] | null = null
+  /** 棒の両端の値。列の値から決めるので、値が変わったら求め直す */
+  private scales = new Map<Key, [number, number]>()
   private model = new RowModel()
   private rowAxis!: Axis
   private colAxis!: Axis
@@ -594,8 +599,13 @@ export class Grid {
   /** Draws again, for when outside values used by cells or renderer change */
   refresh(): void {
     this.staleFormulas()
-    this.summaries = null
+    this.staleTotals()
     this.schedule(true, true)
+  }
+
+  private staleTotals(): void {
+    this.summaries = null
+    this.scales.clear()
   }
 
   /** Copy of all rows in source order */
@@ -1359,7 +1369,7 @@ export class Grid {
         this.model.resize(size)
         if (summary) this.remoteSummary = summary
         if (first && !this.opts.columns && !this.cols.length) this.setupColumns()
-        this.summaries = null
+        this.staleTotals()
         if (size !== before || first) this.layout()
         else this.schedule(true, true)
         this.rescan()
@@ -1467,7 +1477,7 @@ export class Grid {
       || (!!this.opts.tree && (changed.has(this.opts.tree.id) || changed.has(this.opts.tree.parent)))
     if (fresh.length || remove.length || (changed.size && ordered && (this.model.view || this.nested))) this.refreshKeepingPlace()
     else if (changed.size) {
-      this.summaries = null
+      this.staleTotals()
       for (const x of model.extras) x.values.clear()
       if (this.opts.autoRowHeight) this.layout()
       else this.schedule(true)
@@ -2373,7 +2383,7 @@ export class Grid {
     }
     this.model.view = view
     this.copied = null
-    this.summaries = null
+    this.staleTotals()
     if (quiet) this.keepSelections = true
     this.layout()
     this.keepSelections = false
@@ -2547,7 +2557,7 @@ export class Grid {
         const els: HTMLElement[] = []
         this.cols.forEach((c, col) => {
           const width = this.colAxis.size(col)
-          if (!width || c.renderer || c.type === 'checkbox' || c.type === 'password' || (this.merges.length && !isOneCell(this.areaOf({ row, col })))) return
+          if (!width || c.renderer || c.type === 'checkbox' || c.type === 'password' || c.type === 'sparkline' || (this.merges.length && !isOneCell(this.areaOf({ row, col })))) return
           const text = this.displayText(this.read(data, c.key), c)
           if (!text.includes('\n') && (!c.wrap || this.textWidth(text) < width - 20)) return
           const el = document.createElement('div')
@@ -2945,10 +2955,35 @@ export class Grid {
     } else if (type === 'checkbox' && !(error && !isEmpty(value))) {
       el.textContent = ''
       el.append(checkMark(this.isChecked(value, column)))
+    } else if (type === 'sparkline' && isNumbers(value) && value.length) {
+      el.replaceChildren(drawLine(value, column.sparkline))
+      if (!error) el.title = this.displayText(value, column)
     } else {
       el.textContent = this.displayText(value, column)
+      if (type === 'numeric' && typeof value === 'number' && Number.isFinite(value)) this.paintVisuals(el, value, this.cols[col], !!error)
     }
     if (col === this.treeCol) this.paintTree(el, row)
+  }
+
+  /** 値に応じたアイコンと棒を、値の文字に添える */
+  private paintVisuals(el: HTMLElement, value: number, column: FullColumn, error: boolean): void {
+    const icons = column.icons && iconOptions(column.icons)
+    const bar = barOptions(column.bar)
+    if (!icons && !bar) return
+    const alone = icons?.showValue === false || bar?.showValue === false
+    if (alone) {
+      if (!error) el.title = el.textContent!
+      el.textContent = ''
+    }
+    if (icons) {
+      el.prepend(drawIcon(value, icons, alone))
+      if (!alone) el.classList.add('rg-marked')
+    }
+    if (!bar) return
+    let scale = this.scales.get(column.key)
+    if (!scale) this.scales.set(column.key, (scale = barScale(bar, () => this.model.rows.map((r) => this.read(r, column.key)))))
+    el.classList.add('rg-barred')
+    el.prepend(...drawBar(value, bar, scale))
   }
 
   private paintExtra(el: HTMLElement, x: Extra, col: number): void {
@@ -2972,7 +3007,10 @@ export class Grid {
 
   /** 段の深さだけ字下げして、開閉の印を付ける。open が null なら印なし */
   private addToggle(el: HTMLElement, level: number, open: boolean | null): void {
-    el.style.paddingLeft = `${26 + level * 18}px`
+    const left = 26 + level * 18
+    const mark = el.querySelector<SVGElement>('.rg-mark:not(.rg-alone)')
+    if (mark) mark.style.left = `${left}px`
+    el.style.paddingLeft = `${left + (mark ? MARK : 0)}px`
     if (open === null) return
     const b = document.createElement('span')
     b.className = `rg-toggle${open ? ' rg-open' : ''}`
@@ -3405,7 +3443,7 @@ export class Grid {
     }
     flush()
     if (formatted.length) events.push(() => this.emit('formatChange', formatted, source))
-    this.summaries = null
+    this.staleTotals()
     this.allChecked = null
     for (const x of this.model.extras) x.values.clear()
     this.staleFormulas()
@@ -4862,11 +4900,13 @@ export class Grid {
     const first = this.rowAxis.indexAt(this.scrollY)
     const last = Math.min(this.rowCount, first + 200)
     let w = this.textWidth(this.titleOf(col)) + 44
+    // 折れ線の幅は中身では決まらない
+    if (column.type === 'sparkline') return Math.ceil(clamp(Math.max(w, this.opts.colWidth), column.minWidth ?? 40, 600))
     for (let r = first; r < last; r++) {
       const area = this.areaOf({ row: r, col })
       if (area.left !== area.right) continue
       const text = this.displayText(this.getValue(r, column.key), column)
-      for (const line of text.split('\n')) w = Math.max(w, this.textWidth(line) + (column.type === 'select' ? 34 : 18))
+      for (const line of text.split('\n')) w = Math.max(w, this.textWidth(line) + (column.type === 'select' ? 34 : 18) + (column.type === 'numeric' && column.icons ? MARK : 0))
     }
     return Math.ceil(clamp(w, column.minWidth ?? 40, 600))
   }

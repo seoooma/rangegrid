@@ -2,7 +2,7 @@
 // <<…>> はサイトだけに出す文。{{ex:名前}} は examples.js の例、{{api:名前}} は型定義から作る一覧に置き換わる。
 export const groups = [
   { title: ['Getting started', 'はじめに'], pages: ['quick-start', 'react', 'vue', 'angular'] },
-  { title: ['Data and columns', 'データと列'], pages: ['data', 'columns', 'cell-types', 'validation', 'custom-cells', 'events'] },
+  { title: ['Data and columns', 'データと列'], pages: ['data', 'columns', 'cell-types', 'icons-and-bars', 'validation', 'custom-cells', 'events'] },
   { title: ['Editing', '編集'], pages: ['selection', 'merge-cells', 'formatting', 'formulas', 'rows-and-columns'] },
   { title: ['Viewing', '見せ方'], pages: ['sort-and-filter', 'grouping', 'tree', 'row-detail', 'panels-and-menus', 'pagination'] },
   { title: ['Large data and files', '大量データとファイル'], pages: ['server-data', 'live-updates', 'excel-and-csv'] },
@@ -389,6 +389,7 @@ grid.on('filter', save)
 | \`checkbox\` | true / false | Change the stored values with \`checkedValue\` and \`uncheckedValue\` |
 | \`select\` | string or number | \`strict: false\` also accepts free text. \`options\` can be a function that searches a server |
 | \`multiselect\` | array | |
+| \`sparkline\` | array of numbers | Drawn as a line. See [Icons, bars and sparklines](#icons-and-bars) |
 | \`date\` | \`'2027-01-05'\` | Accepts \`2027/1/5\` and \`1/5\` (month/day). Opens a calendar |
 | \`time\` / \`datetime\` | \`'09:30'\` / \`'2027-01-05 09:30'\` | Accepts \`9:30 PM\` and similar |
 | \`link\` | string | Only http, https, mailto and tel become links |
@@ -407,12 +408,99 @@ Text that cannot be read as the type is kept and marked as an error, so users ca
 | \`checkbox\` | true / false | \`checkedValue\` と \`uncheckedValue\` で、保存する値を変えられる |
 | \`select\` | 文字列か数値 | \`strict: false\` で自由入力も受け付ける。\`options\` を関数にすると、サーバーに候補を問い合わせられる |
 | \`multiselect\` | 配列 | |
+| \`sparkline\` | 数の配列 | 折れ線で描く。[アイコン、棒、折れ線](#icons-and-bars)を参照 |
 | \`date\` | \`'2027-01-05'\` | \`2027/1/5\`、\`2027年1月5日\`、\`1/5\` も受け付ける。カレンダーが開く |
 | \`time\` / \`datetime\` | \`'09:30'\` / \`'2027-01-05 09:30'\` | \`午後9:30\` なども受け付ける |
 | \`link\` | 文字列 | http、https、mailto、tel だけがリンクになる |
 | \`password\` | 文字列 | 伏せ字で表示し、コピーされない |
 
 その種類として読めない入力は、残したままエラーの印を付けるので、利用者が見て直せます。受け付けないようにするには \`allowInvalid: false\` を指定します。
+`],
+  },
+  'icons-and-bars': {
+    title: ['Icons, bars and sparklines', 'アイコン、棒、折れ線'],
+    body: [`
+Show the meaning of numbers at a glance with column settings alone.
+
+{{ex:visuals}}
+
+| Setting | Column | What it draws |
+|---|---|---|
+| \`icons\` | \`type: 'numeric'\` | One of three icons, chosen by the value |
+| \`bar\` | \`type: 'numeric'\` | A bar behind the value. Negative values grow to the left |
+| \`type: 'sparkline'\` | an array of numbers | A line. \`null\` leaves a gap |
+
+\`icons\` and \`bar\` can be used together. A \`renderer\` replaces all of them.
+
+## Icons
+
+\`icons\` takes \`'arrows'\`, \`'triangles'\`, \`'lights'\` or \`'marks'\`. A name alone splits at 0: above, exactly 0, and below. To split elsewhere, give the smallest values for the middle and the high icon.
+
+\`\`\`ts
+{ key: 'done', type: 'numeric', icons: { set: 'marks', limits: [0.5, 0.8] } } // 0.8 and above, 0.5 and above, below 0.5
+{ key: 'delay', type: 'numeric', icons: { set: 'lights', limits: [1, 7], reverse: true } } // less is better
+\`\`\`
+
+\`'lights'\` differ only by color, so choose another set when color alone is not enough.
+
+## Bars
+
+With \`bar: true\`, the ends fit 0 and the values of the whole column, including rows hidden by a filter. Set \`min\` and \`max\` to fix them, for example \`bar: { min: 0, max: 1 }\` for percentages. Do this with \`dataSource\` too, since only loaded rows are known.
+
+## Sparklines
+
+Each line fits its own smallest and largest value. To compare rows, set the same range with \`sparkline: { min: 0, max: 100 }\`. To draw from other columns, combine it with \`compute\`.
+
+\`\`\`ts
+{ key: 'trend', type: 'sparkline', compute: (row) => [row.jan, row.feb, row.mar] }
+\`\`\`
+
+Users edit and paste the numbers as text, such as \`3, 5, 4\`.
+
+## In Excel files
+
+\`writeXlsx\` keeps them as features of Excel: icon sets, data bars and sparklines. Icons and bars change with the value there too. The numbers of the lines go to a hidden sheet, so edit that sheet to change a line. \`readXlsx\` reads the values, but not the icon, bar and line settings.
+`, `
+列の設定だけで、数の意味をひと目で伝えられます。
+
+{{ex:visuals}}
+
+| 設定 | 使う列 | 描くもの |
+|---|---|---|
+| \`icons\` | \`type: 'numeric'\` | 値に応じた 3 種類のアイコン |
+| \`bar\` | \`type: 'numeric'\` | 値の後ろの棒。負の値は左へ伸びる |
+| \`type: 'sparkline'\` | 数の配列 | 折れ線。\`null\` の所は線が切れる |
+
+\`icons\` と \`bar\` は一緒に使えます。\`renderer\` を書いた列では、どれも描かれません。
+
+## アイコン
+
+\`icons\` には \`'arrows'\`、\`'triangles'\`、\`'lights'\`、\`'marks'\` を指定します。名前だけなら、0 より上、ちょうど 0、0 より下で分けます。ほかの値で分けるには、中のアイコンと上のアイコンの下限を渡します。
+
+\`\`\`ts
+{ key: 'done', type: 'numeric', icons: { set: 'marks', limits: [0.5, 0.8] } } // 0.8 以上、0.5 以上、0.5 未満
+{ key: 'delay', type: 'numeric', icons: { set: 'lights', limits: [1, 7], reverse: true } } // 小さいほど良い
+\`\`\`
+
+\`'lights'\` は色だけが違うので、色だけでは伝わらないときは、ほかの種類を選んでください。
+
+## 棒
+
+\`bar: true\` では、0 と列全体の値（絞り込みで隠れた行も含む）に両端を合わせます。両端を決めておくには \`min\` と \`max\` を指定します。たとえば割合なら \`bar: { min: 0, max: 1 }\` です。\`dataSource\` では読み込んだ行の値しかわからないので、同じように指定してください。
+
+## 折れ線
+
+線はセルごとに、その最小と最大に合わせて描きます。行どうしを比べるには、\`sparkline: { min: 0, max: 100 }\` のように範囲をそろえます。ほかの列の値から描くには \`compute\` と組み合わせます。
+
+\`\`\`ts
+{ key: 'trend', type: 'sparkline', compute: (row) => [row.jan, row.feb, row.mar] }
+\`\`\`
+
+利用者は、\`3, 5, 4\` のような文字で数を編集し、貼り付けられます。
+
+## Excel ファイル
+
+\`writeXlsx\` は、Excel の機能（アイコンセット、データバー、スパークライン）として残します。アイコンと棒は、Excel で値を変えても付いてきます。折れ線の元の数は隠しシートに入るので、線を変えるにはそのシートを編集します。\`readXlsx\` は値を読みますが、アイコン、棒、折れ線の設定は読みません。
 `],
   },
   validation: {
@@ -844,7 +932,7 @@ Reading and writing \`.xlsx\` is in a separate entry, \`rangegrid/xlsx\`, so it 
 
 {{ex:files}}
 
-Values, types, formats, merged cells, widths, frozen panes and formulas are written. Pass an array of \`{ grid, options }\` to make several sheets.
+Values, types, formats, merged cells, widths, frozen panes, formulas, and [icons, bars and sparklines](#icons-and-bars) are written. Pass an array of \`{ grid, options }\` to make several sheets.
 
 ## Open a file
 
@@ -865,7 +953,7 @@ To load into columns you already have, pass \`columns\` to \`sheetToOptions\`: v
 
 {{ex:files}}
 
-値、種類、書式、結合、列幅、固定、数式を書き出します。\`{ grid, options }\` の配列を渡すと、複数のシートになります。
+値、種類、書式、結合、列幅、固定、数式、[アイコン、棒、折れ線](#icons-and-bars)を書き出します。\`{ grid, options }\` の配列を渡すと、複数のシートになります。
 
 ## ファイルを開く
 
@@ -909,6 +997,8 @@ Colors and the font are CSS variables. Set them on the container or any element 
 | \`--rg-area\` / \`--rg-hit\` | Selected area, highlighted headers |
 | \`--rg-invalid\` / \`--rg-invalid-ink\` | Errors |
 | \`--rg-readonly\` | Read-only text |
+| \`--rg-good\` / \`--rg-fair\` / \`--rg-poor\` | High, middle and low icons |
+| \`--rg-bar\` / \`--rg-bar-negative\` | Bars |
 
 Row height and header height are the options \`rowHeight\` and \`headerHeight\`.
 `, `
@@ -935,6 +1025,8 @@ Row height and header height are the options \`rowHeight\` and \`headerHeight\`.
 | \`--rg-area\` / \`--rg-hit\` | 選択範囲、強調した見出し |
 | \`--rg-invalid\` / \`--rg-invalid-ink\` | エラー |
 | \`--rg-readonly\` | 読み取り専用の文字 |
+| \`--rg-good\` / \`--rg-fair\` / \`--rg-poor\` | 上・中・下のアイコン |
+| \`--rg-bar\` / \`--rg-bar-negative\` | 棒 |
 
 行と見出しの高さは、設定の \`rowHeight\` と \`headerHeight\` で変えます。
 `],
@@ -1120,7 +1212,7 @@ Reading and writing \`.xlsx\` needs Chrome 103, Safari 16.4, Firefox 113 or late
 
 ## Not available yet
 
-Pivot tables, charts, right-to-left layout, table structure for screen readers, and \`.xls\` files.
+Pivot tables, full charts, right-to-left layout, table structure for screen readers, and \`.xls\` files.
 `, `
 自動テストはすべて Chrome で行っています。主な操作は、Firefox 162、macOS の WebKit（Safari のエンジン）、WebKitGTK でも確かめ、Android の実機でもデモを手で操作して確かめました。
 
@@ -1134,7 +1226,7 @@ Pivot tables, charts, right-to-left layout, table structure for screen readers, 
 
 ## まだないもの
 
-ピボット、グラフ、右から左へ書く言語の配置、スクリーンリーダー向けの表の構造、\`.xls\` 形式。
+ピボット、本格的なグラフ、右から左へ書く言語の配置、スクリーンリーダー向けの表の構造、\`.xls\` 形式。
 `],
   },
   options: {
