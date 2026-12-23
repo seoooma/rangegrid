@@ -7,7 +7,7 @@ export default defineConfig({
   plugins: [{
     name: 'demo-source',
     enforce: 'pre',
-    resolveId: (id) => (id === './masume.js' ? new URL('./src/index.ts', import.meta.url).pathname : undefined),
-    transformIndexHtml: (html) => html.replace('href="masume.css"', 'href="/@fs' + new URL('./src/style.css', import.meta.url).pathname + '"'),
+    resolveId: (id) => (id === './index.js' ? new URL('./src/index.ts', import.meta.url).pathname : undefined),
+    transformIndexHtml: (html) => html.replace('href="style.css"', 'href="/@fs' + new URL('./src/style.css', import.meta.url).pathname + '"'),
   }],
 })

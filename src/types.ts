@@ -1,6 +1,8 @@
+import type { Labels } from './labels'
+
 export type Key = string | number
 export type Row = Record<Key, unknown> | unknown[]
-export type ChangeSource = 'edit' | 'paste' | 'cut' | 'clear' | 'fill' | 'merge' | 'undo' | 'redo' | 'api'
+export type ChangeSource = 'edit' | 'paste' | 'cut' | 'clear' | 'fill' | 'merge' | 'move' | 'auto' | 'undo' | 'redo' | 'api'
 
 export interface CellContext {
   /** 画面上の行番号（並べ替え・絞り込み後） */
@@ -13,12 +15,14 @@ export interface CellContext {
 }
 
 export interface Column {
-  /** 行オブジェクトのキー、または配列の添字。省略時は列番号 */
+  /** 行オブジェクトのキー、または配列の添字。'address.city' のように書くと入れ子の中を指す。省略時は列番号 */
   key?: Key
   title?: string
   /** time は HH:MM、datetime は YYYY-MM-DD HH:MM の文字列、multiselect は文字列の配列を値に持つ */
   type?: 'text' | 'numeric' | 'checkbox' | 'select' | 'multiselect' | 'date' | 'time' | 'datetime' | 'password' | 'link'
   width?: number
+  /** 手で狭められる下限。stretchCols で広げるときの下限にもなる */
+  minWidth?: number
   readOnly?: boolean
   align?: 'left' | 'center' | 'right'
   /** type: 'numeric' の表示形式。例 { style: 'currency', currency: 'JPY' } */
@@ -50,6 +54,8 @@ export interface Column {
   validator?: (value: unknown, ctx: CellContext) => boolean | string
   /** 追加した行に最初から入れる値。関数にすると行ごとに呼ぶ */
   defaultValue?: unknown
+  /** 行のほかの値から求める列。データには保存されず、編集もできない。並べ替えや集計はできる */
+  compute?: (row: any) => unknown
   /** 表示用の文字列を作る。絞り込みと検索もこの文字列で行う */
   formatter?: (value: unknown) => string
   /** 入力・貼り付けされた文字列を値に変換する */
@@ -138,6 +144,23 @@ export interface RowsChange {
   source: ChangeSource
 }
 
+export interface RowsMove {
+  /** 動かした先頭の行と行数。to は動かしたあとの先頭の位置（どれも元データの行番号） */
+  from: number
+  count: number
+  to: number
+  source: ChangeSource
+}
+
+export interface CsvOptions {
+  /** 既定はカンマ */
+  separator?: string
+  /** false にすると列名の行を付けない */
+  headers?: boolean
+  /** Excel で開いたときに数式として動かないよう、= や @ などで始まる文字の前に ' を付ける */
+  sanitize?: boolean
+}
+
 export interface Range {
   top: number
   left: number
@@ -166,6 +189,8 @@ export interface ColumnState {
   hidden: Key[]
   widths: [Key, number][]
   fixedCols: number
+  /** たたんだ見出しグループ。上の段からの名前 */
+  folded?: string[][]
 }
 
 export interface InvalidCell {
@@ -192,6 +217,13 @@ export interface GridState {
   sort?: Sort[]
   filters?: [Key, Filter][]
   selection?: Range
+  /** 元データの行番号 */
+  hiddenRows?: number[]
+  checkedRows?: number[]
+  rowHeights?: [number, number][]
+  /** 閉じている行の id */
+  collapsedRows?: unknown[]
+  page?: number
 }
 
 /** 読み込み、または markSaved からの差分 */
@@ -199,6 +231,36 @@ export interface DataChanges {
   added: Row[]
   updated: { sourceRow: number; row: Row; changes: { key: Key; oldValue: unknown; newValue: unknown }[] }[]
   removed: Row[]
+}
+
+/** 行の親子。行は平らに並べ、親の id を持たせる */
+export interface TreeOptions {
+  /** 行を見分ける項目 */
+  id: Key
+  /** 親の id を入れた項目。空か、見つからない id なら最上位になる */
+  parent: Key
+  /** 開閉の印を出す列。省略時は左端の列 */
+  column?: Key
+  /** 最初から閉じておく */
+  collapsed?: boolean
+}
+
+export interface PageState {
+  /** 1 から数える */
+  page: number
+  pageCount: number
+  pageSize: number
+  /** 絞り込み後の行数 */
+  total: number
+}
+
+export interface PaginationOptions {
+  /** 既定は 100 */
+  pageSize?: number
+  /** 利用者が選べる行数。2 つ以上あると選択欄が出る */
+  pageSizes?: number[]
+  /** remoteData のときの、全体の行数 */
+  total?: number
 }
 
 /** 画面に見えている行の範囲（固定行を除く） */
@@ -219,6 +281,13 @@ export interface GridEvents {
   invalid: [cells: InvalidCell[], source: ChangeSource]
   /** 行が増減した */
   rowsChange: [change: RowsChange]
+  rowsMove: [move: RowsMove]
+  /** 隠している行が変わった。元データの行番号をすべて渡す */
+  hiddenRowsChange: [sourceRows: number[]]
+  /** チェックを付けた行が変わった。元データの行番号をすべて渡す */
+  checkedRowsChange: [sourceRows: number[]]
+  /** 行の高さを変えた。null は既定の高さに戻した */
+  rowResize: [sourceRow: number, height: number | null]
   /** 列が増減した。いまの列の設定は getColumns で取れる */
   fieldsChange: [change: FieldChange]
   /** 列の順番、表示、幅、固定、見出しが変わった */
@@ -243,6 +312,10 @@ export interface GridEvents {
   paste: [data: string[][], range: Range]
   /** 見えている行が変わった。続きの読み込みなどに使う */
   visibleRowsChange: [rows: VisibleRows]
+  /** 親子の行を開け閉めした。閉じている行の id をすべて渡す */
+  collapse: [ids: unknown[]]
+  /** ページか、1 ページの行数が変わった */
+  page: [state: PageState]
   focus: []
   blur: []
 }
@@ -254,12 +327,23 @@ export interface GridOptions extends EventOptions {
   /** 省略時はデータの1行目から作る */
   columns?: Column[]
   colHeaders?: boolean
-  rowHeaders?: boolean
+  /** 行番号。関数にすると、返した文字を出す */
+  rowHeaders?: boolean | ((row: { row: number; sourceRow: number; rowData: Row }) => string)
+  rowHeaderWidth?: number
+  /** 行番号の横に、行を選ぶチェックを出す */
+  rowCheck?: boolean
+  /** wrap の列と改行を含むセルに合わせて、行の高さを広げる。手で変えた高さは優先する */
+  autoRowHeight?: boolean
   rowHeight?: number
   colWidth?: number
   headerHeight?: number
+  /** 横に余白があるとき、最後の列（last）か、すべての列（all）を広げて埋める */
+  stretchCols?: 'last' | 'all'
   fixedRows?: number
   fixedCols?: number
+  /** 下端と右端に固定する数 */
+  fixedRowsBottom?: number
+  fixedColsEnd?: number
   readOnly?: boolean
   /** 右クリックメニュー。関数にすると、標準の項目を受け取って並べ替えや追加ができる */
   contextMenu?: boolean | ((items: (MenuItem | null)[], cell: CellEvent | null) => (MenuItem | null)[])
@@ -289,11 +373,46 @@ export interface GridOptions extends EventOptions {
   search?: boolean
   theme?: 'light' | 'dark' | 'auto'
   locale?: 'ja' | 'en'
+  /** 画面の文字の差し替え。locale の文字に重ねる */
+  labels?: Partial<Labels>
   createRow?: () => Row
   /** 追加する列の設定。key を省略すると、重ならない名前を付ける */
   createColumn?: () => Column
   /** セルごとの設定 */
   cells?: (ctx: CellContext) => CellMeta | undefined
+  /** 行の移動、非表示、固定（行見出しのドラッグと右クリックメニュー） */
+  allowRowLayout?: boolean
+  /** 選択範囲の枠をドラッグして、セルを移動する（Ctrl を押しながらなら複製） */
+  allowMoveCells?: boolean
+  /** フィルハンドル。'vertical' / 'horizontal' にすると、その向きにだけ延ばせる */
+  fillHandle?: boolean | 'vertical' | 'horizontal'
+  /** 選べる範囲。single は 1 セル、range は 1 つの範囲、multiple は Ctrl で複数の範囲 */
+  selectionMode?: 'single' | 'range' | 'multiple'
+  /** グリッドの外を押したら選択を外す */
+  outsideClickDeselects?: boolean
+  /** 末尾に、常に空けておく行の数 */
+  minSpareRows?: number
+  /** 行数の下限と上限、列数の上限 */
+  minRows?: number
+  maxRows?: number
+  maxCols?: number
+  /** 読み込み中の表示。文字を渡すと、その文字を出す。表示中は操作できない */
+  loading?: boolean | string
+  /** 行が 1 つもないときの文字。false で出さない */
+  emptyText?: string | false
+  /** 行を親子で並べて、開け閉めできるようにする。結合と行の移動は使えなくなる */
+  tree?: TreeOptions
+  /** 見出しのグループをたためるようにする。たたむと、先頭の列だけが残る */
+  foldGroups?: boolean
+  /** = で始まる文字を数式として計算する。A1 形式で書き、行は元データの行番号、列は左からの順 */
+  formulas?: boolean
+  /** ページに分けて表示する。結合と行の移動は使えなくなる */
+  pagination?: boolean | PaginationOptions
+  /**
+   * 並べ替え、絞り込み、ページ送りをサーバーに任せる。グリッドは条件を覚えて知らせるだけになるので、
+   * onSort、onFilter、onPage を受けて setData で入れ替える
+   */
+  remoteData?: boolean
   /** データがないとき、最初に並べる空行の数 */
   initialRows?: number
   /** 最初の並べ替え、絞り込み、列の見た目、選択。あとから変えても反映しない（setState を使う） */
@@ -304,6 +423,9 @@ export interface GridOptions extends EventOptions {
   // 直前に呼ばれ、false を返すと取り消せるもの
   /** newValue の書き換えもできる */
   beforeChange?: (changes: Change[], source: ChangeSource) => boolean | void
+  /** 並べ替え、絞り込みの前（画面からの操作だけ） */
+  beforeSort?: (sort: Sort[]) => boolean | void
+  beforeFilter?: (key: Key, filter: Filter | null) => boolean | void
   /** キー操作の前。false を返すと、グリッドは何もしない */
   beforeKeyDown?: (event: KeyboardEvent) => boolean | void
   beforeEdit?: (ctx: CellContext) => boolean | void
@@ -312,5 +434,7 @@ export interface GridOptions extends EventOptions {
   /** 別の表を返すと、その内容を貼り付ける */
   beforePaste?: (data: string[][], range: Range) => string[][] | false | void
   beforeRowsRemove?: (sourceRows: number[], source: ChangeSource) => boolean | void
+  /** to は、動かしたあとの先頭の位置 */
+  beforeRowsMove?: (from: number, count: number, to: number) => boolean | void
   beforeColumnsRemove?: (keys: Key[], source: ChangeSource) => boolean | void
 }

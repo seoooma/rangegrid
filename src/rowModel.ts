@@ -10,6 +10,8 @@ export interface RowItem {
 export type Op =
   | { type: 'set'; source: number; key: Key; from: unknown; to: unknown }
   | { type: 'insert' | 'remove'; items: RowItem[] }
+  /** from から count 行を抜き、抜いたあとの to の位置に入れる */
+  | { type: 'move'; from: number; count: number; to: number }
   | { type: 'merge'; from: Range[]; to: Range[] }
   | { type: 'format'; source: number; key: Key; from: CellFormat | undefined; to: CellFormat | undefined }
   | { type: 'columns'; from: Column[]; to: Column[]; fromFixed: number; toFixed: number }
@@ -18,7 +20,33 @@ export type Op =
 
 const copyRow = (r: Row): Row => (Array.isArray(r) ? r.slice() : { ...r })
 
-export const readCell = (row: Row, key: Key): unknown => (row as Record<Key, unknown>)[key]
+type Bag = Record<Key, unknown>
+
+/** 'address.city' のように、入れ子の中を指す key か。その名前の項目がじかにあれば、そちらを使う */
+const isPath = (row: Row, key: Key): key is string => typeof key === 'string' && key.includes('.') && !Array.isArray(row) && !Object.hasOwn(row, key)
+
+export function readCell(row: Row, key: Key): unknown {
+  if (!isPath(row, key)) return (row as Bag)[key]
+  return key.split('.').reduce<unknown>((v, k) => (v === null || v === undefined || !Object.hasOwn(Object(v), k) ? undefined : (v as Bag)[k]), row)
+}
+
+const UNSAFE = new Set(['__proto__', 'constructor', 'prototype'])
+
+/** 入れ子の途中は作り直し、渡されたデータの中身を書き換えない */
+export function writeCell(row: Row, key: Key, value: unknown): void {
+  if (!isPath(row, key)) {
+    ;(row as Bag)[key] = value
+    return
+  }
+  const path = key.split('.')
+  if (path.some((k) => UNSAFE.has(k))) return
+  let at = row as Bag
+  for (const k of path.slice(0, -1)) {
+    const inner = at[k]
+    at = at[k] = (Array.isArray(inner) ? inner.slice() : inner && typeof inner === 'object' ? { ...inner } : {}) as Bag
+  }
+  at[path[path.length - 1]] = value
+}
 
 /** 元データの行と、並べ替え・絞り込み後の見え方の対応を持つ */
 export class RowModel {
@@ -28,14 +56,26 @@ export class RowModel {
   heights = new Map<number, number>()
   /** 結合セル。行は元データの行番号 */
   merges: Range[] = []
+  /** 隠した行と、チェックを付けた行。行そのものを鍵にするので、並びが変わってもずれない */
+  hidden = new Set<Row>()
+  checked = new Set<Row>()
+  /** 中身に合わせて測った高さ */
+  autoHeights = new WeakMap<Row, number>()
 
   load(rows: readonly Row[]): void {
     this.rows = rows.map(copyRow)
     this.view = null
     this.heights.clear()
     this.merges = []
+    this.hidden.clear()
+    this.checked.clear()
+    this.autoHeights = new WeakMap()
     this.markSaved()
     this.clearFormats()
+  }
+
+  append(rows: readonly Row[]): void {
+    for (const r of rows) this.rows.push(copyRow(r))
   }
 
   /** 行そのものを鍵にするので、並べ替えや行の増減で番号が変わってもずれない */
@@ -70,9 +110,10 @@ export class RowModel {
   /** 列の削除で外した「変更前の値」。削除を元に戻したときに使う */
   private stash = new WeakMap<unknown[], Map<Row, unknown>>()
 
-  markSaved(): void {
+  /** unsaved に当たる行は、追加したままとして残す */
+  markSaved(unsaved: (row: Row) => boolean = () => false): void {
     this.originals.clear()
-    this.added.clear()
+    this.added = new Set([...this.added].filter(unsaved))
     this.removed.clear()
   }
 
@@ -148,21 +189,25 @@ export class RowModel {
     return this.rows[this.source(visual)]
   }
 
-  visualHeights(): Map<number, number> {
-    if (!this.view || !this.heights.size) return new Map(this.heights)
+  visualHeights(auto: boolean): Map<number, number> {
+    if (!this.view && !this.hidden.size && !auto) return new Map(this.heights)
     const out = new Map<number, number>()
-    this.view.forEach((s, v) => {
-      const h = this.heights.get(s)
+    if (!this.heights.size && !this.hidden.size && !auto) return out
+    for (let v = 0; v < this.length; v++) {
+      const s = this.source(v)
+      const h = this.hidden.has(this.rows[s]) ? 0 : (this.heights.get(s) ?? (auto ? this.autoHeights.get(this.rows[s]) : undefined))
       if (h !== undefined) out.set(v, h)
-    })
+    }
     return out
   }
 
   apply(op: Op): void {
     if (op.type === 'set') {
       this.trackSet(this.rows[op.source], op.key)
-      ;(this.rows[op.source] as Record<Key, unknown>)[op.key] = op.to
+      this.autoHeights.delete(this.rows[op.source])
+      writeCell(this.rows[op.source], op.key, op.to)
     } else if (op.type === 'merge') this.merges = op.to
+    else if (op.type === 'move') this.move(op.from, op.count, op.to)
     else if (op.type === 'format') this.setFormat(this.rows[op.source], op.key, op.to)
     else if (op.type === 'field') this.applyField(op.action, op.key, op.values)
     else if (op.type === 'insert') this.insert(op.items)
@@ -178,8 +223,10 @@ export class RowModel {
         const at = Number(key)
         if (action === 'remove') row.splice(at, 1)
         else if (at < row.length || (at === row.length && value !== undefined)) row.splice(at, 0, value)
-      } else if (action === 'remove') delete (row as Record<Key, unknown>)[key]
-      else if (value !== undefined) (row as Record<Key, unknown>)[key] = value
+      } else if (action === 'insert') {
+        if (value !== undefined) writeCell(row, key, value)
+      } else if (isPath(row, key)) writeCell(row, key, undefined)
+      else delete (row as Bag)[key]
     })
   }
 
@@ -221,6 +268,13 @@ export class RowModel {
     this.moveHeights((s) => moved[s])
   }
 
+  private move(from: number, count: number, to: number): void {
+    const rest = [...this.rows.slice(0, from), ...this.rows.slice(from + count)]
+    this.rows = [...rest.slice(0, to), ...this.rows.slice(from, from + count), ...rest.slice(to)]
+    this.view = this.view && this.view.map((s) => movedTo(s, from, count, to))
+    this.moveHeights((s) => movedTo(s, from, count, to))
+  }
+
   private moveHeights(to: (source: number) => number): void {
     const old = [...this.heights]
     this.heights.clear()
@@ -228,10 +282,18 @@ export class RowModel {
   }
 }
 
+/** 行をまとめて動かしたあとの番号 */
+export function movedTo(i: number, from: number, count: number, to: number): number {
+  if (i >= from && i < from + count) return i - from + to
+  const rest = i < from ? i : i - count
+  return rest < to ? rest : rest + count
+}
+
 export function invert(ops: Op[]): Op[] {
   return ops
     .map((op): Op => {
       if ('items' in op) return { type: op.type === 'insert' ? 'remove' : 'insert', items: op.items }
+      if (op.type === 'move') return { ...op, from: op.to, to: op.from }
       if (op.type === 'field') return { ...op, action: op.action === 'insert' ? 'remove' : 'insert' }
       if (op.type === 'columns') return { ...op, from: op.to, to: op.from, fromFixed: op.toFixed, toFixed: op.fromFixed }
       return { ...op, from: op.to, to: op.from } as Op

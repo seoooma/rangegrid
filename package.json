@@ -1,27 +1,51 @@
 {
   "name": "masume",
-  "version": "0.3.0",
-  "description": "Excelのように編集できる、依存ゼロのTypeScript製データグリッド",
+  "version": "0.4.0",
+  "description": "Excel-like editable data grid with range copy & paste, merged cells, formulas and xlsx I/O. Zero dependencies, TypeScript.",
   "type": "module",
   "license": "MIT",
+  "author": "seoooma",
+  "keywords": [
+    "data-grid",
+    "datagrid",
+    "spreadsheet",
+    "excel",
+    "table",
+    "editable-table",
+    "grid",
+    "xlsx",
+    "copy-paste",
+    "merge-cells",
+    "formula",
+    "virtual-scroll",
+    "typescript",
+    "react"
+  ],
   "private": true,
   "files": [
     "dist",
-    "API.md"
+    "API.md",
+    "CHANGELOG.md",
+    "README.ja.md"
   ],
-  "main": "./dist/masume.js",
-  "module": "./dist/masume.js",
+  "main": "./dist/index.js",
+  "module": "./dist/index.js",
   "types": "./dist/index.d.ts",
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",
-      "import": "./dist/masume.js"
+      "default": "./dist/index.js"
     },
     "./react": {
       "types": "./dist/react.d.ts",
-      "import": "./dist/react.js"
+      "default": "./dist/react.js"
     },
-    "./style.css": "./dist/masume.css"
+    "./xlsx": {
+      "types": "./dist/xlsx.d.ts",
+      "default": "./dist/xlsx.js"
+    },
+    "./style.css": "./dist/style.css",
+    "./package.json": "./package.json"
   },
   "sideEffects": [
     "*.css"
@@ -29,9 +53,10 @@
   "scripts": {
     "dev": "vite -c vite.demo.config.ts",
     "typecheck": "tsc --noEmit",
-    "build": "vite build && tsc -p tsconfig.build.json && cp src/style.css dist/masume.css",
+    "build": "vite build && tsc -p tsconfig.build.json && node scripts/finish-types.mjs && cp src/style.css dist/style.css",
     "test": "vitest run",
-    "test:e2e": "npm run build && node test/e2e.mjs"
+    "test:e2e": "npm run build && node test/e2e.mjs",
+    "prepublishOnly": "npm run typecheck && npm test && npm run build"
   },
   "peerDependencies": {
     "react": ">=18"
@@ -50,5 +75,11 @@
     "typescript": "^7.1.2",
     "vite": "^8.4.5",
     "vitest": "^5.1.2"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "engines": {
+    "node": ">=18"
   }
 }

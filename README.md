@@ -1,63 +1,89 @@
-# masume（仮称）
+# masume
 
-Excel のように編集できる、依存ゼロの TypeScript 製データグリッドです。素の JS/TS でも React でも使えます。
-Handsontable のソースコードは使わず、ゼロから書いています。
+An Excel-like editable data grid with zero dependencies, written in TypeScript. Works with plain JavaScript or React. MIT licensed, free for commercial use.
+
+[日本語](README.ja.md) / [API reference (Japanese)](API.md) / [Changelog](CHANGELOG.md)
+
+```sh
+npm install masume
+```
 
 ```ts
 import { Grid } from 'masume'
 import 'masume/style.css'
 
-const grid = new Grid(document.getElementById('grid')!, {   // 高さは CSS で指定する
-  data: [{ name: 'ボルト', qty: 10, due: '2027-01-05' }],
+const grid = new Grid(document.getElementById('grid')!, {   // give the element a height in CSS
+  locale: 'en',
+  data: [{ name: 'Bolt', qty: 10, due: '2027-01-05' }],
   columns: [
-    { key: 'name', title: '品名', width: 160 },
-    { key: 'qty', title: '数量', type: 'numeric', validator: (v) => Number(v) > 0 || '1以上にしてください' },
-    { key: 'due', title: '納期', type: 'date' },
+    { key: 'name', title: 'Item', width: 160 },
+    { key: 'qty', title: 'Qty', type: 'numeric', validator: (v) => Number(v) > 0 || 'Must be 1 or more' },
+    { key: 'due', title: 'Due', type: 'date' },
   ],
   fixedCols: 1,
   onChange: (changes, source) => console.log(source, changes),
 })
 ```
 
-```tsx
-import { DataGrid } from 'masume/react'
+## React
 
-<DataGrid data={rows} columns={columns} style={{ height: 400 }} onChange={save} />
+```tsx
+import { useState } from 'react'
+import { DataGrid } from 'masume/react'
+import 'masume/style.css'
+
+export function Orders({ rows }) {
+  const [columns] = useState([{ key: 'name', title: 'Item' }])
+  return <DataGrid locale="en" data={rows} columns={columns} style={{ height: 400 }} onChange={(changes) => console.log(changes)} />
+}
 ```
 
-`data` と `columns` は参照が変わると読み込み直すので、コンポーネントの外か `useMemo` で作ってください。
+The grid reloads when the `data` or `columns` reference changes, so keep them outside the component or in `useMemo` / `useState`. Use a `ref` to call `Grid` methods.
 
-## できること
+## Excel files
 
-- 範囲選択（ドラッグ、Shift、Ctrl で複数範囲、行・列全体）
-- コピー、切り取り、貼り付け（Excel 形式のタブ区切り。繰り返し貼り付け、末尾での行の自動追加）
-- セル結合（右クリックか Ctrl+M。コピペと行の増減に追従。並べ替え・絞り込み中は一時的に外れる）
-- オートフィル（数値、日付、連番つき文字列、曜日、月）、Ctrl+D / Ctrl+R
-- 日本語入力（1文字目から変換でき、変換確定の Enter ではセルが確定しない）
-- 元に戻す / やり直す（200回）
-- 並べ替え（複数列）、値での絞り込み、右クリックメニュー、行と列の追加・削除、列名の変更
-- 列の移動、非表示、固定と、その状態の保存（`getColumnState` / `setColumnState`）
-- 見出しのグループ化（`group`）、集計行（`summary`）、表の中の検索（Ctrl+F）
-- 行・列の固定、列幅と行高の変更、100万行の仮想スクロール
-- セルの型: text / numeric / checkbox / select（`strict: false` で自由入力も可） / date（カレンダーつき）。検証、読み取り専用、独自の描画とエディター
-- ライト / ダークテーマ（`--msm-*` の CSS 変数で変更可）、日本語 / 英語
+```ts
+import { download, readXlsx, sheetToOptions, writeXlsx } from 'masume/xlsx'
 
-設定の一覧は `src/types.ts` の `GridOptions` と `Column` にあります。
+download(await writeXlsx(grid), 'orders.xlsx')
 
-## まだないもの
+const [sheet] = await readXlsx(file)
+new Grid(element, sheetToOptions(sheet, { header: true }))
+```
 
-数式、行の移動、セルのコメント、Excel ファイルの読み書き、スクリーンリーダー向けの表構造。
+## Features
 
-## 組み込み
+- **Selection and clipboard**: multiple ranges, whole rows and columns, copy and paste to and from Excel, fill handle, drag to move cells
+- **Editing**: IME-friendly input, undo and redo, validation, read-only cells, custom editors and renderers
+- **Cell types**: text, numeric, checkbox, select, multiselect, date, datetime, time, link, password
+- **Merged cells, formatting, borders, comments**: from the context menu or the API
+- **Formulas**: over 110 functions such as `SUM`, `VLOOKUP` and `XLOOKUP`; references follow inserted, removed and moved rows and columns
+- **Files**: read and write `.xlsx` (values, formats, merges, widths, frozen panes, formulas), write CSV
+- **Rows and columns**: insert, remove, move, hide, freeze on all four sides, resize, auto height, row checkboxes
+- **Views**: multi-column sort, filter by condition or value, search, summary row, collapsible column groups, tree rows, pagination
+- **Large data**: virtual scrolling up to 1,000,000 rows, server-side sort and filter
+- **Look**: light and dark themes, CSS variables, English and Japanese, replaceable labels
 
-初期値、イベント、値の取得と変更は [API.md](API.md) にまとめています。
+## Browser support
 
-## 開発
+Automated tests run in Chrome. Recent Safari and Firefox are expected to work but have not been tested yet.
+Reading and writing `.xlsx` needs `CompressionStream` with `deflate-raw` (Chrome 103, Safari 16.4, Firefox 113 or later).
+The modules can be imported on a server, but rendering happens in the browser.
+
+Not available yet: table semantics for screen readers, right-to-left layout, charts, `.xls` files.
+
+## Development
 
 ```sh
 npm install
-npm run dev        # デモを開く
+npm run dev        # open the demo
 npm run typecheck
-npm test           # ロジックのテスト
-npm run test:e2e   # 実ブラウザの操作テスト（CHROME=/path/to/chrome で実行ファイルを指定可）
+npm test
+npm run test:e2e   # browser tests; set CHROME=/path/to/chrome to choose the executable
 ```
+
+Written from scratch, without source code from other grid libraries.
+
+## License
+
+[MIT](LICENSE)

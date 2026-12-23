@@ -12,7 +12,7 @@ await cp('dist', dir, { recursive: true })
 await cp('demo/index.html', join(dir, 'index.html'))
 // React ラッパーの確認用ページ
 await build({ configFile: false, logLevel: 'error', define: { 'process.env.NODE_ENV': '"development"' }, build: { outDir: dir, emptyOutDir: false, lib: { entry: 'test/react-page.js', formats: ['es'], fileName: 'react-page' } } })
-await writeFile(join(dir, 'react.html'), '<!DOCTYPE html><link rel="stylesheet" href="masume.css"><div id="app"></div><script type="module" src="react-page.js"></script>')
+await writeFile(join(dir, 'react.html'), '<!DOCTYPE html><link rel="stylesheet" href="style.css"><div id="app"></div><script type="module" src="react-page.js"></script>')
 await mkdir('test/shots', { recursive: true })
 const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css' }
 const server = createServer(async (q, s) => {
@@ -382,7 +382,7 @@ await test('列の増減: 絞り込み中の列を消すと絞り込みも外れ
 })
 await test('列の増減: 配列データではデータの位置もずれ、A, B, C を振り直す', async () => {
   await page.evaluate(async () => {
-    const { Grid } = await import('./masume.js'); grid.destroy()
+    const { Grid } = await import('./index.js'); grid.destroy()
     window.grid = new Grid(document.getElementById('grid'), { data: [['a', 'b', 'c'], ['d', 'e', 'f'], ['g']], fixedCols: 1 }); grid.focus()
   }); await settle()
   assert.deepEqual(await titles(), ['A', 'B', 'C'])
@@ -399,7 +399,7 @@ await test('列の増減: 配列データではデータの位置もずれ、A, 
 /** デモの代わりに、指定した設定のグリッドを作る。log にイベントを記録する */
 const mount = async (fn) => {
   await page.evaluate(async (code) => {
-    const { Grid } = await import('./masume.js'); grid.destroy(); window.log = []
+    const { Grid } = await import('./index.js'); grid.destroy(); window.log = []
     window.grid = new Grid(document.getElementById('grid'), (0, eval)(`(${code})`)())
     for (const n of ['change', 'invalid', 'rowsChange', 'select', 'sort', 'filter', 'history', 'editStart', 'editEnd', 'cellClick', 'cellDoubleClick', 'headerClick', 'copy', 'paste', 'formatChange', 'focus', 'blur']) grid.on(n, (...a) => log.push([n, ...a]))
   }, String(fn)); await settle()
@@ -463,9 +463,9 @@ const cellAt = async (r, c) => { const [x, y] = await at(r, c); return page.eval
 const styleOf = async (r, c, k) => (await cellAt(r, c)).evaluate((e, k) => getComputedStyle(e)[k], k)
 await test('書式: メニューとキーで付け、並べ替えと貼り付けでも付いてくる', async () => {
   await pick(0, 2, 1, 3); await press('Control+b'); assert.equal(await styleOf(1, 3, 'fontWeight'), '700')
-  await page.mouse.click(...await at(0, 2), { button: 'right' }); await page.getByText('背景の色').click(); await page.locator('.msm-color[aria-label="背景の色 黄"]').click(); await settle()
+  await page.mouse.click(...await at(0, 2), { button: 'right' }); await page.locator('.msm-popup').getByText('背景の色').click(); await page.locator('.msm-color[aria-label="背景の色 黄"]').click(); await settle()
   assert.equal(await styleOf(0, 2, 'backgroundColor'), 'rgb(255, 241, 168)')
-  await page.mouse.click(...await at(0, 2), { button: 'right' }); await page.getByText('罫線').click(); await page.screenshot({ path: 'test/shots/format.png' }); await page.getByText('外枠').click(); await settle()
+  await page.mouse.click(...await at(0, 2), { button: 'right' }); await page.locator('.msm-popup').getByText('罫線').click(); await page.screenshot({ path: 'test/shots/format.png' }); await page.locator('.msm-popup').getByText('外枠').click(); await settle()
   assert.equal(await styleOf(0, 2, 'borderTopWidth'), '2px'); assert.notEqual(await styleOf(0, 2, 'borderBottomWidth'), '2px')
   await press('Control+c'); await pick(4, 2); await press('Control+v'); assert.equal(await styleOf(5, 3, 'fontWeight'), '700')
   await press('Control+z'); assert.notEqual(await styleOf(5, 3, 'fontWeight'), '700'); assert.notEqual(await val(4, 'product'), await val(0, 'product'))
@@ -515,6 +515,192 @@ await test('キー: 一括入力、行と列の選択、メニュー', async () 
   await press('Shift+Space'); assert.deepEqual(await sel(), [0, 0, 2, 8]); await pick(0, 3); await press('Control+Space'); assert.deepEqual(await sel(), [0, 3, 99999, 3])
   await pick(0, 3); await press('Shift+F10'); assert.equal(await page.locator('.msm-popup').count(), 1); await press('Escape'); await press('Alt+Shift+ArrowDown'); assert.equal(await page.locator('.msm-filter').count(), 1); await press('Escape')
   await run(() => grid.updateOptions({ beforeKeyDown: (e) => e.key !== 'Delete' })); const v = await val(0, 'qty'); await press('Delete'); assert.equal(await val(0, 'qty'), v)
+})
+/** 行見出しの中心の座標。side はチェックの位置を選ぶときの左からの px */
+const rowHead = async (r, side) => { const [, y] = await at(r, 0); const b = await page.locator('.msm-pane-origin').boundingBox(); return [b.x + (side ?? b.width - 14), y] }
+const small = () => mount(() => ({
+  data: Array.from({ length: 8 }, (_, i) => ({ a: `a${i}`, b: i, c: `c${i}` })),
+  columns: [{ key: 'a', width: 110 }, { key: 'b', type: 'numeric', width: 140 }, { key: 'c', width: 170 }], rowCheck: true,
+}))
+const colA = () => run(() => grid.getData().map((r) => r.a).join(''))
+await test('行: 見出しをつかんで移動し、書式も付いていき、元に戻る', async () => {
+  await small(); await run(() => { window.moves = []; grid.on('rowsMove', (m) => moves.push(m)); grid.setFormat({ bold: true }, { top: 1, left: 0, bottom: 1, right: 0 }) })
+  await page.mouse.click(...await rowHead(1)); await page.keyboard.down('Shift'); await page.mouse.click(...await rowHead(2)); await page.keyboard.up('Shift'); await settle(); assert.deepEqual(await sel(), [1, 0, 2, 2])
+  const [x, y] = await rowHead(1); await page.mouse.move(x, y); await page.mouse.down(); await page.mouse.move(x, y + 28 * 4 + 6, { steps: 5 }); await settle(); await page.screenshot({ path: 'test/shots/rowmove.png' }); await page.mouse.up(); await settle()
+  assert.equal(await colA(), 'a0a3a4a5a1a2a6a7'); assert.deepEqual(await sel(), [4, 0, 5, 2]); assert.deepEqual(await run(() => moves), [{ from: 1, count: 2, to: 4, source: 'move' }]); assert.equal(await run(() => grid.getFormat(4, 'a').bold), true)
+  await press('Control+z'); assert.equal(await colA(), 'a0a1a2a3a4a5a6a7'); await press('Control+y'); assert.equal(await colA(), 'a0a3a4a5a1a2a6a7')
+  await run(() => grid.merge({ top: 0, left: 0, bottom: 1, right: 0 })); assert.equal(await run(() => grid.moveRows(3, 1, 1)), false); assert.equal(await run(() => grid.moveRows(0, 2, 4)), true); assert.deepEqual(await merges(), [[2, 0, 3, 0]])
+  await run(() => grid.setSort({ key: 'b', order: 'desc' })); assert.equal(await run(() => grid.moveRows(0, 1, 3)), false); await press('Control+z'); await run(() => grid.setSort(null)); assert.deepEqual(await merges(), [[0, 0, 1, 0]])
+})
+await test('行: 隠すと矢印でも飛ばし、番号の間に印が出て、戻せる', async () => {
+  await small(); await page.mouse.click(...await rowHead(2)); await page.keyboard.down('Shift'); await page.mouse.click(...await rowHead(3)); await page.keyboard.up('Shift')
+  await page.mouse.click(...await rowHead(2), { button: 'right' }); await page.getByText('行を隠す').click(); await settle()
+  assert.deepEqual(await run(() => grid.getHiddenRows()), [2, 3]); assert.equal(await page.locator('.msm-pane-main .msm-cell').count(), 18); assert.equal(await page.locator('.msm-rowgap').textContent(), '2')
+  await pick(1, 0); await press('ArrowDown'); assert.deepEqual(await sel(), [4, 0, 4, 0]); await press('ArrowUp'); assert.deepEqual(await sel(), [1, 0, 1, 0]); await press('Enter', 'Enter'); assert.deepEqual(await sel(), [4, 0, 4, 0])
+  await page.mouse.click(...await rowHead(1)); await page.mouse.click(...await rowHead(1), { button: 'right' }); await page.getByText('隠した行をすべて表示').click(); await settle(); assert.equal(await page.locator('.msm-pane-main .msm-cell').count(), 24)
+})
+await test('行: チェックで選び、並べ替えても外れない', async () => {
+  await small(); await run(() => { window.checks = []; grid.on('checkedRowsChange', (c) => checks.push(c)) })
+  await page.mouse.click(...await rowHead(1, 28)); await page.keyboard.down('Shift'); await page.mouse.click(...await rowHead(3, 28)); await page.keyboard.up('Shift'); await settle()
+  assert.deepEqual(await run(() => checks.at(-1)), [1, 2, 3]); assert.equal(await page.locator('.msm-pane-origin .msm-part').count(), 1); await page.screenshot({ path: 'test/shots/check.png' })
+  await run(() => { grid.setSort({ key: 'b', order: 'desc' }); grid.removeRows(0) }); assert.deepEqual(await run(() => grid.getCheckedRows().map((r) => r.data.a)), ['a1', 'a2', 'a3'])
+  const o = await page.locator('.msm-pane-origin .msm-check').boundingBox(); await page.mouse.click(o.x + 5, o.y + 5); await settle(); assert.equal(await run(() => grid.getCheckedRows().length), 7); await page.mouse.click(o.x + 5, o.y + 5); assert.equal(await run(() => grid.getCheckedRows().length), 0)
+  await page.mouse.click(...await rowHead(0)); await press('Space'); assert.equal(await run(() => grid.getCheckedRows().length), 1)
+})
+await test('行: 折り返しと改行に合わせて高さが決まり、上へ戻っても位置が飛ばない', async () => {
+  await mount(() => ({ autoRowHeight: true, data: Array.from({ length: 5000 }, (_, i) => ({ a: i, b: i % 3 ? 'x' : 'long text '.repeat(12) })), columns: [{ key: 'a', width: 110 }, { key: 'b', wrap: true, width: 140 }] }))
+  const h = () => page.evaluate(() => { const row = (n) => [...document.querySelectorAll('.msm-rownum')].find((e) => e.textContent === String(n)); return [row(1).offsetHeight, row(2).offsetHeight] })
+  const [big, line] = await h(); assert.ok(big > 100, String(big)); assert.equal(line, 28)
+  await run(() => grid.setValue(1, 'b', 'p\nq\nr')); await settle(); assert.ok((await h())[1] > 50); await pick(0, 0); await press('Control+z'); assert.equal((await h())[1], 28)
+  await run(() => grid.setColumnWidth('b', 400)); await settle(); assert.ok((await h())[0] < 70)
+  await run(() => grid.scrollTo(3000, 0)); await settle()
+  const seen = () => page.evaluate(() => { const v = document.querySelector('.msm-pane-rowhead[data-row=main]').getBoundingClientRect(); return Object.fromEntries([...document.querySelectorAll('.msm-pane-rowhead[data-row=main] .msm-rownum')].map((e) => [e.textContent, e.getBoundingClientRect().top - v.top])) })
+  await page.mouse.move(...await at(5, 1)); const a = await seen(); await page.mouse.wheel(0, -60); await page.waitForTimeout(250); const b = await seen()
+  const k = Object.keys(a).filter((n) => n in b)[4]; assert.ok(Math.abs(b[k] - a[k] - 60) <= 1, `${a[k]} ${b[k]}`)
+})
+await test('下端と右端の固定', async () => {
+  await run(() => grid.updateOptions({ fixedRowsBottom: 2, fixedColsEnd: 1, fixedRows: 1 })); await settle(); await page.screenshot({ path: 'test/shots/pinned.png' })
+  const last = page.locator('.msm-pane-rowhead[data-row=bottom] .msm-rownum'); assert.deepEqual((await last.allTextContents()).sort(), ['100000', '99999'])
+  const cell = await page.locator('.msm-pane-fixed[data-row=bottom][data-col=right] .msm-cell').last().boundingBox(); await page.mouse.click(cell.x + 20, cell.y + 10); await settle(); assert.deepEqual(await sel(), [99999, 8, 99999, 8])
+  assert.equal(await page.locator('.msm-pane-fixed[data-row=bottom][data-col=right] .msm-active').count(), 1); await page.keyboard.type('end'); const i = await page.locator('.msm-input').boundingBox(); assert.ok(Math.abs(i.y - cell.y) <= 1); await press('Enter'); assert.equal(await val(99999, 'note'), 'end')
+  await run(() => grid.scrollTo(99997, 7)); await settle(); const r = await page.locator('.msm-pane-main .msm-rownum, .msm-pane-rowhead[data-row=main] .msm-rownum').last().boundingBox(); assert.ok(r.y + r.height <= cell.y + 28)
+  await pick(50000, 2); await press('ArrowDown'); assert.equal(await page.locator('.msm-pane-main .msm-active').count(), 1)
+})
+await test('枠をつかんでセルを移動、Ctrl で複製', async () => {
+  await small(); await pick(0, 0, 1, 1); await run(() => grid.setFormat({ bold: true }))
+  const edge = async (r, c) => { const [x, y] = await at(r, c); return [x, y - 12] }
+  await dragTo(await edge(0, 0), await edge(4, 0)); assert.deepEqual(await sel(), [4, 0, 5, 1]); assert.equal(await colA(), 'a2a3a0a1a6a7'); assert.equal(await val(5, 'b'), 1); assert.equal(await run(() => grid.getFormat(5, 'b').bold), true); assert.deepEqual(await run(() => grid.getFormat(0, 'a')), {})
+  await press('Control+z'); assert.equal(await colA(), 'a0a1a2a3a4a5a6a7'); assert.equal(await run(() => grid.getFormat(0, 'a').bold), true)
+  await pick(0, 0); await page.keyboard.down('Control'); await dragTo(await edge(0, 0), await edge(2, 2)); await page.keyboard.up('Control'); assert.deepEqual([await val(0, 'a'), await val(2, 'c')], ['a0', 'a0'])
+  await pick(1, 0, 2, 0); const [x, y] = await at(1, 0); await page.mouse.click(x, y - 13); assert.deepEqual(await sel(), [1, 0, 1, 0]); await page.mouse.dblclick(x, y - 13); assert.equal(await run(() => grid.isEditing), true)
+})
+await test('空き行、行数の上限、選択の制限、外側を押したとき', async () => {
+  await mount(() => ({ data: [{ a: 1, b: null }], minSpareRows: 2, maxRows: 5, fillHandle: 'vertical', outsideClickDeselects: true }))
+  assert.equal(await run(() => grid.rowCount), 3); assert.equal(await run(() => grid.isDirty), false)
+  await pick(1, 0); await page.keyboard.type('x'); await press('Enter'); assert.equal(await run(() => grid.rowCount), 4); assert.equal(await run(() => grid.getChanges().added.length), 1)
+  await press('Control+z'); assert.equal(await run(() => grid.rowCount), 3)
+  await setClip('1\n2\n3\n4\n5\n6'); await pick(1, 0); await press('Control+v'); assert.equal(await run(() => grid.rowCount), 5)
+  await page.mouse.click(5, 5); assert.deepEqual(await run(() => grid.getSelection()), [])
+  await run(() => grid.updateOptions({ selectionMode: 'single' })); await dragTo(await at(0, 0), await at(2, 1)); assert.deepEqual(await sel(), [2, 1, 2, 1])
+  await run(() => { grid.updateOptions({ selectionMode: 'multiple' }); grid.selectRows(1, 2) }); assert.deepEqual(await sel(), [1, 0, 2, 1])
+})
+await test('Excel: 書き出した .xlsx を読み直すと、値、型、書式、結合、固定が戻る', async () => {
+  await mount(() => ({
+    data: [
+      { a: '青葉 <&"', n: 1234.5, d: '2026-02-28', t: '09:30', dt: '2026-01-05 18:45', c: true, s: 1, p: 'x', h: 'hidden' },
+      { a: '1行目\n2行目', n: -3, d: null, t: null, dt: null, c: false, s: 2, p: null, h: null }, { a: '007', n: null, d: null, t: '1:x', dt: null, c: false, s: null, p: null, h: null },
+    ],
+    columns: [{ key: 'a', title: '名前', group: '基本', width: 140 }, { key: 'n', title: '金額', group: '基本', type: 'numeric', format: { style: 'currency', currency: 'JPY' } }, { key: 'd', title: '日', type: 'date' }, { key: 't', title: '時刻', type: 'time' }, { key: 'dt', title: '日時', type: 'datetime' }, { key: 'c', title: '済', type: 'checkbox' }, { key: 's', title: '県', type: 'select', options: [{ value: 1, label: '東京' }, { value: 2, label: '大阪' }] }, { key: 'p', title: '秘密', type: 'password' }, { key: 'h', title: '隠し', hidden: true }],
+    merges: [{ top: 1, left: 5, bottom: 2, right: 5 }], fixedCols: 1, formats: [{ sourceRow: 0, key: 'a', format: { bold: true, background: '#fff1a8', color: '#d32f2f', border: { bottom: '2px solid #333333' }, align: 'center' } }],
+  }))
+  const r = await run(async () => {
+    const x = await import('./xlsx.js'); const blob = await x.writeXlsx(grid, { sheetName: '一覧/1' }); const [s] = await x.readXlsx(blob); window.x = x; window.sheet = s
+    return { s, b64: btoa(String.fromCharCode(...new Uint8Array(await blob.arrayBuffer()))), o: x.sheetToOptions(s, { header: 2 }) }
+  })
+  await writeFile('test/shots/out.xlsx', Buffer.from(r.b64, 'base64'))
+  assert.equal(r.s.name, '一覧 1'); assert.deepEqual([r.s.fixedRows, r.s.fixedCols, r.s.widths[0]], [2, 1, 140])
+  assert.deepEqual(r.s.rows.slice(1), [['名前', '金額', null, null, null, null, null, null], ['青葉 <&"', 1234.5, '2026-02-28', '09:30', '2026-01-05 18:45', true, '東京', null], ['1行目\n2行目', -3, null, null, null, false, '大阪', null], ['007', null, null, '1:x', null, false, null, null]])
+  assert.deepEqual(r.s.merges.at(-1), { top: 3, left: 5, bottom: 4, right: 5 })
+  assert.deepEqual(r.s.formats.find((f) => f.row === 2 && f.col === 0).format, { bold: true, color: '#d32f2f', background: '#fff1a8', border: { bottom: '2px solid #333333' }, align: 'center' })
+  assert.deepEqual(r.o.columns.map((c) => c.type ?? 'text'), ['text', 'numeric', 'date', 'text', 'datetime', 'checkbox', 'text', 'text']); assert.deepEqual(r.o.columns.map((c) => [c.group, c.title].flat().filter(Boolean).join('/')).slice(0, 3), ['基本/名前', '基本/金額', '日'])
+  await assert.rejects(run(() => x.readXlsx(new Blob(['nope']))), /Excel/)
+  const [d] = await Promise.all([page.waitForEvent('download'), run(() => x.download('a,b', 't.csv'))]); assert.equal(d.suggestedFilename(), 't.csv')
+})
+await test('ページ分け: 送る、行数を変える、並べ替え、集計と CSV は全ページ分', async () => {
+  await mount(() => ({ data: Array.from({ length: 95 }, (_, i) => ({ a: i, b: 95 - i })), columns: [{ key: 'a', type: 'numeric', summary: 'sum' }, { key: 'b', type: 'numeric' }], pagination: { pageSize: 20, pageSizes: [20, 50] } }))
+  await run(() => { window.pages = []; grid.on('page', (p) => pages.push(p.page)) })
+  const col = () => run(() => [grid.rowCount, grid.getValue(0, 'a')]); assert.deepEqual(await col(), [20, 0]); assert.match(await page.locator('.msm-pager > span').first().textContent(), /1–20 \/ 95/); await page.screenshot({ path: 'test/shots/pager.png' })
+  await page.getByLabel('次のページ').click(); assert.deepEqual(await col(), [20, 20]); await page.getByLabel('最後のページ').click(); assert.deepEqual(await col(), [15, 80]); assert.equal(await page.getByLabel('次のページ').isDisabled(), true)
+  assert.equal(await page.locator('.msm-pane-foot .msm-total').first().textContent(), '4465'); assert.equal(await run(() => grid.toCsv().split('\r\n').filter(Boolean).length), 96)
+  await page.getByLabel('ページ', { exact: true }).fill('２'); await press('Enter'); assert.deepEqual(await col(), [20, 20])
+  await page.getByLabel('1ページの行数').selectOption('50'); assert.deepEqual(await run(() => grid.getPage()), { page: 1, pageCount: 2, pageSize: 50, total: 95 }); await run(() => grid.setPage(2)); assert.deepEqual(await run(() => pages), [2, 5, 2, 1, 2])
+  await run(() => grid.setSort({ key: 'b', order: 'asc' })); assert.deepEqual(await col(), [50, 94]); await run(() => grid.setSort(null))
+  await run(() => grid.removeRows(0, 10)); assert.deepEqual(await col(), [50, 10]); await run(() => { grid.select({ top: 0, left: 0 }); grid.focus() }); await press('Control+z')
+  await run(() => grid.insertRows()); assert.deepEqual(await run(() => [grid.rowCount, grid.getData()[50].a, grid.getPage().total]), [50, null, 96])
+  await setClip('1\n2\n3'); await pick(48, 0); await press('Control+v'); assert.deepEqual(await run(() => [grid.rowCount, grid.getPage().total, grid.getValue(49, 'a')]), [50, 96, 2])
+})
+await test('読み込み中と空の表示、サーバー側での並べ替え', async () => {
+  await mount(() => ({ data: [{ a: 'x' }], columns: [{ key: 'a' }], loading: true, remoteData: true, pagination: { pageSize: 1, total: 3 } }))
+  assert.equal(await page.locator('.msm-loading').textContent(), '読み込み中…'); await run(() => { grid.select({ top: 0, left: 0 }); grid.focus() }); await press('Delete'); assert.equal(await val(0, 'a'), 'x')
+  await run(() => { grid.setLoading(false); grid.on('sort', (s) => { window.asked = s; grid.setData([]) }); grid.on('page', (p) => (window.p = p.page)) }); assert.equal(await page.locator('.msm-loading').count(), 0)
+  await page.getByLabel('次のページ').click(); assert.equal(await run(() => p), 2); assert.equal(await val(0, 'a'), 'x')
+  await run(() => grid.setSort({ key: 'a', order: 'asc' })); assert.deepEqual(await run(() => [asked, grid.getSort(), grid.getPage().page]), [[{ key: 'a', order: 'asc' }], [{ key: 'a', order: 'asc' }], 1]); assert.equal(await page.locator('.msm-cover').textContent(), 'データがありません')
+  await run(() => grid.updateOptions({ remoteData: false, pagination: false, data: [{ a: 1 }] })); assert.equal(await page.locator('.msm-cover, .msm-pager').count(), 0); await run(() => grid.setFilter('a', { contains: 'zzz' })); assert.equal(await page.locator('.msm-cover').textContent(), '条件に合う行がありません')
+})
+await test('親子の行: 開閉、並べ替え、絞り込み、子の追加、まとめて削除', async () => {
+  await mount(() => ({
+    data: [{ id: 1, up: null, a: '工事' }, { id: 4, up: 2, a: '杭' }, { id: 2, up: 1, a: '基礎' }, { id: 3, up: 1, a: '外装' }, { id: 5, up: null, a: '設計' }],
+    columns: [{ key: 'a', width: 110 }, { key: 'id', type: 'numeric', width: 140 }], tree: { id: 'id', parent: 'up' },
+  }))
+  const col = () => run(() => grid.getColumnValues('a').join()); assert.equal(await col(), '工事,基礎,杭,外装,設計'); await page.screenshot({ path: 'test/shots/tree.png' })
+  const pad = async (r) => (await cellAt(r, 0)).evaluate((e) => e.style.paddingLeft); assert.deepEqual([await pad(0), await pad(2)], ['26px', '62px'])
+  await page.locator('.msm-toggle').nth(1).click(); await settle(); assert.equal(await col(), '工事,基礎,外装,設計'); await pick(0, 0); await press('Alt+ArrowLeft'); assert.equal(await col(), '工事,設計'); await press('Alt+ArrowRight'); assert.equal(await col(), '工事,基礎,外装,設計')
+  await run(() => grid.expandAll()); await run(() => grid.setSort({ key: 'id', order: 'desc' })); assert.equal(await col(), '設計,工事,外装,基礎,杭'); await run(() => { grid.setSort(null); grid.setFilter('a', { contains: '杭' }) }); assert.equal(await col(), '工事,基礎,杭'); await run(() => grid.setFilter('a', null))
+  await pick(1, 0); await page.mouse.click(...await at(1, 0), { button: 'right' }); await page.getByText('子の行を追加').click(); await settle(); assert.deepEqual(await sel(), [3, 0, 3, 0]); await page.keyboard.type('型枠'); await press('Enter'); assert.equal(await col(), '工事,基礎,杭,型枠,外装,設計'); assert.equal(await run(() => grid.getRow(3).up), 2)
+  await run(() => grid.collapseAll()); await run(() => grid.removeRows(0)); assert.equal(await col(), '設計'); await pick(0, 0); await press('Control+z'); await run(() => grid.expandAll()); assert.equal(await col(), '工事,基礎,杭,型枠,外装,設計')
+  await run(() => grid.setValue(2, 'id', 1)); await run(() => grid.setValue(0, 'up', 2)); assert.equal(await run(() => grid.rowCount), 6)
+})
+await test('見出しのグループをたたむ', async () => {
+  const fold = page.locator('.msm-group', { hasText: '注文' }).locator('.msm-fold'); await run(() => grid.updateOptions({ foldGroups: true })); await settle(); const all = (await titles()).length
+  await fold.click(); await settle(); assert.deepEqual((await titles()).slice(0, 3), ['受注番号', '得意先', '納期']); await page.screenshot({ path: 'test/shots/fold.png' }); assert.deepEqual(await run(() => grid.getColumnState().folded), [['注文']])
+  await fold.click(); await settle(); assert.equal((await titles()).length, all)
+})
+const sheetOf = () => mount(() => ({
+  formulas: true, data: [{ a: 10, b: 2, c: '=A1*B1', d: null }, { a: 20, b: 3, c: '=A2*B2', d: null }, { a: 30, b: 4, c: '=A3*B3', d: '=SUM(C1:C3)' }, { a: null, b: null, c: null, d: null }],
+  columns: [{ key: 'a', title: '単価', type: 'numeric', width: 110 }, { key: 'b', title: '数', type: 'numeric', width: 140 }, { key: 'c', title: '金額', type: 'numeric', summary: 'sum', width: 170 }, { key: 'd', title: '計', type: 'numeric', width: 100 }],
+}))
+const raw = (r, k) => page.evaluate(([r, k]) => grid.getRawValue(r, k), [r, k])
+await test('数式: 計算、編集、貼り付けとフィルで参照がずれる', async () => {
+  await sheetOf(); assert.deepEqual([await val(0, 'c'), await val(2, 'd')], [20, 200]); assert.equal(await page.locator('.msm-pane-foot .msm-total').nth(2).textContent(), '200')
+  await pick(0, 0); await page.keyboard.type('100'); await press('Enter'); assert.equal(await val(2, 'd'), 380); await page.screenshot({ path: 'test/shots/formula.png' })
+  await pick(3, 3); await page.keyboard.type('=average(a1:a3)'); await press('Enter'); assert.equal(await val(3, 'd'), 50); await press('F2'); assert.equal(await page.locator('.msm-input').inputValue(), '=average(a1:a3)'); await press('Escape')
+  await pick(2, 2); await press('Control+c'); assert.equal(await clip(), '120'); await pick(3, 2); await press('Control+v'); assert.equal(await raw(3, 'c'), '=A4*B4'); await press('Control+z')
+  await pick(1, 2, 3, 2); await press('Control+d'); assert.equal(await raw(3, 'c'), '=A4*B4'); await press('Control+z')
+  await pick(2, 2); const h = await page.locator('.msm-pane-main .msm-handle').boundingBox(); await dragTo([h.x + 4, h.y + 4], await at(3, 2)); assert.equal(await raw(3, 'c'), '=A4*B4')
+  await run(() => grid.setValue(0, 'b', '=1/0')); await settle(); assert.equal(await val(2, 'd'), '#DIV/0!'); assert.ok(await page.locator('.msm-invalid').count() >= 3)
+  await run(() => grid.setSort({ key: 'c', order: 'asc' })); assert.deepEqual([await val(0, 'c'), await val(3, 'c')], [0, '#DIV/0!'])
+})
+await test('数式: 行と列の増減、移動に参照が付いていき、元に戻る', async () => {
+  await sheetOf(); const all = () => run(() => JSON.stringify(grid.getData().map((r) => Object.entries(r).sort()))); const before = await all()
+  await run(() => grid.insertRows(1)); assert.equal(await raw(3, 'd'), '=SUM(C1:C4)'); assert.equal(await raw(2, 'c'), '=A3*B3')
+  await run(() => grid.removeRows(0)); assert.equal(await raw(2, 'd'), '=SUM(C1:C3)'); assert.equal(await val(2, 'd'), 180)
+  await run(() => grid.moveColumns(0, 1, 3)); assert.equal(await raw(1, 'c'), '=C2*A2'); assert.equal(await val(2, 'd'), 180)
+  await run(() => grid.insertColumns(0)); assert.equal(await raw(2, 'd'), '=SUM(C1:C3)'); await run(() => grid.removeColumns(1)); assert.equal(await raw(1, 'c'), '=C2*#REF!'); assert.equal(await val(1, 'c'), '#REF!')
+  await run(() => grid.moveRows(1, 1, 3)); await run(() => { for (let i = 0; i < 6; i++) grid.undo() }); assert.equal(await all(), before); await run(() => { for (let i = 0; i < 6; i++) grid.redo(); for (let i = 0; i < 6; i++) grid.undo() }); assert.equal(await all(), before)
+  await run(() => grid.moveCells({ top: 0, left: 0, bottom: 0, right: 0 }, 3, 0)); assert.equal(await raw(0, 'c'), '=A4*B1'); assert.equal(await val(0, 'c'), 20)
+  await run(() => grid.undo()); const r = await run(async () => { const x = await import('./xlsx.js'); const b = await x.writeXlsx(grid); const [f] = await x.readXlsx(b, { formulas: true }); const [v] = await x.readXlsx(b); return { f: f.rows[3], v: v.rows[3], o: x.sheetToOptions(f, { header: true }).data[2], b64: btoa(String.fromCharCode(...new Uint8Array(await b.arrayBuffer()))) } })
+  await writeFile('test/shots/formula.xlsx', Buffer.from(r.b64, 'base64'))
+  assert.deepEqual([r.f, r.v, r.o], [[30, 4, '=A4*B4', '=SUM(C2:C4)'], [30, 4, 120, 200], [30, 4, '=A3*B3', '=SUM(C1:C3)']])
+})
+await test('計算列と、入れ子の項目', async () => {
+  await mount(() => { window.src = [{ n: { p: 100 }, q: 2 }, { n: null, q: 3 }]; return { data: src, columns: [{ key: 'n.p', type: 'numeric', width: 110 }, { key: 'q', type: 'numeric', width: 140 }, { key: 'total', type: 'numeric', compute: (r) => (r.n?.p ?? 0) * r.q, summary: 'sum', width: 170 }] } })
+  await pick(1, 0); await page.keyboard.type('5'); await press('Tab', 'Tab'); await page.keyboard.type('9'); await press('Delete'); assert.deepEqual(await run(() => grid.getData()), [{ n: { p: 100 }, q: 2 }, { n: { p: 5 }, q: 3 }]); assert.equal(await val(1, 'total'), 15)
+  await run(() => grid.setValue(0, 'n.p', 7)); assert.equal(await run(() => src[0].n.p), 100); await run(() => grid.setSort({ key: 'total', order: 'desc' })); assert.equal(await val(0, 'total'), 15); assert.equal(await page.locator('.msm-pane-foot .msm-total').nth(2).textContent(), '29')
+  await run(() => { grid.undo(); grid.undo() }); assert.deepEqual(await run(() => JSON.parse(JSON.stringify(grid.getData()))), [{ n: { p: 100 }, q: 2 }, { n: {}, q: 3 }])
+})
+await test('列幅: 余白を埋める、中身に合わせる、下限', async () => {
+  await mount(() => ({ data: [{ a: 'x'.repeat(40), b: 1 }], columns: [{ key: 'a' }, { key: 'b', minWidth: 90 }], stretchCols: 'all' }))
+  const w = () => page.locator('.msm-colname').evaluateAll((l) => l.map((e) => e.offsetWidth).sort((a, b) => a - b)); const g = await page.locator('#grid').evaluate((e) => e.clientWidth); const side = await page.locator('.msm-pane-origin').evaluate((e) => e.offsetWidth)
+  assert.equal((await w()).reduce((a, b) => a + b, 0), g - side); await run(() => grid.updateOptions({ stretchCols: undefined })); await run(() => grid.fitColumns()); await settle(); const [b, a] = await w(); assert.equal(b, 90); assert.ok(a > 200 && a < 400)
+  await run(() => grid.setColumnWidth('b', 10)); await settle(); assert.equal((await w())[0], 90)
+})
+await test('API: 読み足し、エラー、位置、CSV、文字の差し替え、並べ替えの取り消し', async () => {
+  await mount(() => ({ data: [{ a: '=1+1', b: -2 }], columns: [{ key: 'a', required: true, width: 110 }, { key: 'b', type: 'numeric', width: 140 }], labels: { copy: '写す' }, beforeSort: () => false }))
+  await run(() => grid.appendData([{ a: null, b: 3 }])); assert.deepEqual(await run(() => [grid.rowCount, grid.isDirty, grid.canUndo, grid.getError(1, 'a'), grid.getError(0, 'a')]), [2, false, false, '入力してください', ''])
+  assert.equal(await run(() => grid.toCsv({ sanitize: true, separator: '\t' })), "a\tb\r\n'=1+1\t-2\r\n\t3"); assert.equal(await run(() => grid.toCsv({ headers: false })), '=1+1,-2\r\n,3')
+  const box = await run(() => grid.getCellRect(1, 'b')); const [x, y] = await at(1, 1); assert.ok(Math.abs(box.x + box.width / 2 - x) < 1 && Math.abs(box.y + 14 - y) <= 1)
+  await openMenu('b'); await page.getByText('昇順で並べ替え').click(); assert.deepEqual(await run(() => grid.getSort()), [])
+  await pick(0, 0, 0, 1); await page.mouse.click(...await at(0, 0), { button: 'right' }); assert.equal(await page.locator('.msm-item', { hasText: '写す' }).count(), 1); await page.getByText('列名ごとコピー').click(); await settle(); assert.equal((await clip()).replace(/\r/g, ''), 'a\tb\n=1+1\t-2')
+})
+await test('デモの各表が開き、Excel に保存して開き直せる', async () => {
+  for (const n of ['estimate', 'tasks', 'pages']) {
+    await page.locator(`[data-sample=${n}]`).click(); await settle(); await page.screenshot({ path: `test/shots/demo-${n}.png` }); assert.ok(await run(() => grid.rowCount > 3))
+  }
+  await page.locator('[data-sample=estimate]').click(); assert.equal(await val(6, 'sum'), 890000 * 0 + 180000 + 490000 + 114000 + 26000 + 81000)
+  const [d] = await Promise.all([page.waitForEvent('download'), page.locator('#save').click()]); await d.saveAs('test/shots/demo.xlsx')
+  await page.locator('#open').setInputFiles('test/shots/demo.xlsx'); await page.waitForFunction(() => document.getElementById('log').textContent.includes('開きました'))
+  assert.equal(await val(6, 3), 891000); assert.equal(await run(() => grid.getFormat(6, 0).bold), true); await run(() => grid.setValue(0, 1, 2)); assert.equal(await val(6, 3), 1089000)
+  await page.locator('[data-sample=orders]').click(); const t = Date.now(); const [b] = await Promise.all([page.waitForEvent('download', { timeout: 60000 }), page.locator('#save').click()]); await b.saveAs('test/shots/big.xlsx'); console.log('     10万行の書き出し', Date.now() - t, 'ms')
 })
 await test('選択枠がどの列のセルよりも手前に描かれる', async () => {
   const z = await page.evaluate(() => [...new Set([...document.querySelectorAll('.msm-cell')].map((e) => getComputedStyle(e).zIndex))])

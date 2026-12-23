@@ -18,6 +18,12 @@ export class Axis {
     for (const i of this.idx) this.extra.push(this.extra[this.extra.length - 1] + sizes.get(i)! - this.base)
   }
 
+  /** 一部の大きさだけを変える */
+  resize(changed: Map<number, number>): void {
+    for (const [i, size] of changed) this.sizes.set(i, size)
+    this.reset(this.count, this.sizes)
+  }
+
   size(i: number): number {
     return this.sizes.get(i) ?? this.base
   }
