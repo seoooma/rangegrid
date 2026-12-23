@@ -33,7 +33,7 @@ const NS = 'http://schemas.openxmlformats.org/spreadsheetml/2006/main'
 const REL = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships'
 const X14 = 'http://schemas.microsoft.com/office/spreadsheetml/2009/9/main'
 const XM = 'http://schemas.microsoft.com/office/excel/2006/main'
-/** 折れ線の元の数を置く、隠しシートの名前。読み込むときは飛ばす */
+/** Name of the hidden sheet that holds the numbers of sparklines. Skipped when reading */
 const LINES = 'rangegrid lines'
 const PKG = 'http://schemas.openxmlformats.org/package/2006'
 
@@ -49,14 +49,14 @@ function readRef(ref: string): { row: number; col: number } {
   return { row: Number(m[2]) - 1, col: [...m[1]].reduce((n, c) => n * 26 + c.charCodeAt(0) - 64, 0) - 1 }
 }
 
-// XML で使えない制御文字は落とす
+// Drop control characters that XML does not allow
 const esc = (s: string) => s
   .replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\ufffe\uffff]/g, '')
   .replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!)
 
-// ---------------------------------------------------------------- 書き出し
+// ---------------------------------------------------------------- Writing
 
-/** CSS の色を AARRGGBB にする。読めない書き方なら null */
+/** Turns a CSS color into AARRGGBB, or null if it is written in a way that cannot be read */
 function argb(css: string | undefined): string | null {
   if (!css) return null
   const short = /^#([0-9a-f])([0-9a-f])([0-9a-f])$/i.exec(css)
@@ -67,7 +67,7 @@ function argb(css: string | undefined): string | null {
   return rgb ? `FF${rgb.slice(1).map((n) => Number(n).toString(16).padStart(2, '0')).join('')}`.toUpperCase() : null
 }
 
-/** 表示形式を Excel の書式記号にする */
+/** Turns a display format into an Excel number format */
 function numberFormat(c: Column, whole = false): string {
   if (c.type === 'date') return 'yyyy/mm/dd'
   if (c.type === 'time') return 'hh:mm'
@@ -75,7 +75,7 @@ function numberFormat(c: Column, whole = false): string {
   const f = c.format
   if (c.type !== 'numeric' || !f) return ''
   const { minimumFractionDigits: min, maximumFractionDigits: max } = new Intl.NumberFormat('en', f).resolvedOptions()
-  // 整数に #.### を当てると Excel では「12.」と出るため、省ける桁は付けない
+  // Excel shows an integer with #.### as "12.", so leave out optional digits
   const digits = '0'.repeat(min ?? 0) + (whole ? '' : '#'.repeat(Math.max(0, (max ?? 0) - (min ?? 0))))
   const body = `${f.useGrouping === false ? '0' : '#,##0'}${digits ? `.${digits}` : ''}`
   if (f.style === 'percent') return `${body}%`
@@ -92,7 +92,7 @@ function serial(value: string, type: Column['type']): number | null {
   }
   const t = Date.parse(type === 'datetime' ? `${value.replace(' ', 'T')}Z` : `${value}T00:00:00Z`)
   const n = (t - EPOCH) / DAY
-  // Excel は 1900年より前の日付を扱えない
+  // Excel cannot handle dates before 1900
   return Number.isFinite(n) && n >= 61 ? n : null
 }
 
@@ -109,9 +109,9 @@ class Styles {
     return i >= 0 ? i : list.push(xml) - 1
   }
 
-  /** 同じ見た目のセルは、同じ番号を使い回す */
+  /** Cells that look the same share one number */
   id(f: CellFormat, code: string, align: string | undefined, wrap: boolean): number {
-    // Excel が開ける大きさは 1〜409
+    // Excel can open sizes from 1 to 409
     const size = f.fontSize && Number.isFinite(f.fontSize) ? Math.min(409, Math.max(1, f.fontSize)) : FONT_SIZE
     const key = JSON.stringify([f.bold, f.italic, f.underline, size, f.color, f.background, f.border, f.valign, code, align, wrap])
     let id = this.seen.get(key)
@@ -145,7 +145,7 @@ class Styles {
 
 const textCell = (ref: string, style: number, text: string) => `<c r="${ref}" s="${style}" t="inlineStr"><is><t xml:space="preserve">${esc(text.slice(0, 32767))}</t></is></c>`
 
-/** 折れ線の元の数。Excel のスパークラインはセルの範囲しか参照できないので、全シートの分を 1 枚に並べる */
+/** Numbers of the sparklines. Excel sparklines can only refer to a range of cells, so those of all sheets go in one sheet */
 class Lines {
   readonly rows: string[] = []
 
@@ -153,7 +153,7 @@ class Lines {
 
   add(values: (number | null)[]): string {
     const row = this.rows.length
-    // Excel の列数の上限まで
+    // Up to the column limit of Excel
     const cells = values.slice(0, 16384)
     this.rows.push(`<row r="${row + 1}">${cells.map((v, i) => (v === null ? '' : `<c r="${refOf(row, i)}"><v>${v}</v></c>`)).join('')}</row>`)
     return `'${this.name}'!${refOf(row, 0)}:${refOf(row, cells.length - 1)}`
@@ -166,7 +166,7 @@ class Lines {
 
 const ICON_SETS = { arrows: '3Arrows', triangles: '3Triangles', lights: '3TrafficLights1', marks: '3Symbols2' } as const
 
-/** アイコン、棒、ヒートマップを、Excel の条件付き書式にする。ext は Excel 2010 からの書き方で、三角のアイコンと、棒の単色や負の色に要る */
+/** Turns icons, bars and heatmaps into conditional formatting of Excel. ext is the syntax since Excel 2010, needed for triangle icons and for solid and negative colors of bars */
 function conditionalXml(columns: Column[], top: number, bottom: number, sheet: number): { main: string; ext: string } {
   const main: string[] = []
   const ext: string[] = []
@@ -203,7 +203,7 @@ function conditionalXml(columns: Column[], top: number, bottom: number, sheet: n
       const colors = (heat.colors ?? ['#ffffff', '#f8696b']).map(rgbOf)
       const three = colors.length > 2 || mid !== undefined
       const end = (v: number | undefined, auto: string) => (v === undefined ? `<cfvo type="${auto}"/>` : `<cfvo type="num" val="${v}"/>`)
-      // Excel の割合は、決めた端ではなく列の値から数えるので、端を決めたときの真ん中は式にする
+      // Percentages in Excel count from the values of the column, not from fixed ends, so with fixed ends the middle is a formula
       const cells = `${absOf(top, x)}:${absOf(bottom, x)}`
       const half = min === undefined && max === undefined ? '<cfvo type="percent" val="50"/>' : `<cfvo type="formula" val="(${min ?? `MIN(${cells})`}+${max ?? `MAX(${cells})`})/2"/>`
       const middle = !three ? '' : mid === undefined ? half : `<cfvo type="num" val="${mid}"/>`
@@ -214,7 +214,7 @@ function conditionalXml(columns: Column[], top: number, bottom: number, sheet: n
   return { main: main.join(''), ext: ext.length ? `<ext xmlns:x14="${X14}" uri="{78C0D931-6437-407d-A8EE-F0AAD7539E65}"><x14:conditionalFormattings>${ext.join('')}</x14:conditionalFormattings></ext>` : '' }
 }
 
-/** 折れ線を、列ごとに 1 組のスパークラインにする */
+/** Turns sparklines into one sparkline group per column */
 function sparklineXml(columns: Column[], cells: string[][]): string {
   const groups = columns.flatMap((c, x) => {
     if (!cells[x].length) return []
@@ -262,7 +262,7 @@ function sheetXml(grid: Grid, o: XlsxWriteOptions, styles: Styles, lines: Lines,
   }
 
   const codes = shown.map(({ c }) => [numberFormat(c), numberFormat(c, true)])
-  // 行や列を抜くと参照がずれるので、全部を元の順で書き出すときだけ、数式のまま出す
+  // Leaving out rows or columns shifts references, so formulas are kept only when everything is written in the original order
   const exact = shown.length === all.length && rows.length === grid.getSourceRowCount() && rows.every((r, i) => r === i)
   const sparklines: string[][] = shown.map(() => [])
   rows.forEach((r, y) => {
@@ -274,7 +274,7 @@ function sheetXml(grid: Grid, o: XlsxWriteOptions, styles: Styles, lines: Lines,
       const value = c.type === 'password' ? null : cell.value
       const line = c.type === 'sparkline' && !c.renderer && isNumbers(value) && value.length > 0
       if (line) sparklines[x].push(`<x14:sparkline><xm:f>${esc(lines.add(value))}</xm:f><xm:sqref>${refOf(row, x)}</xm:sqref></x14:sparkline>`)
-      // 折れ線の下には、読み直せるように数を文字で置き、書式 ;;; で見えなくする
+      // Under a sparkline, put the numbers as text so that they can be read back, and hide it with the format ;;;
       const id = styles.id(f, line ? ';;;' : codes[x][Number(Number.isInteger(value))], f.align ?? c.align, !!c.wrap || (typeof value === 'string' && value.includes('\n')))
       const ref = refOf(row, x)
       if (cell.formula && exact) {
@@ -333,7 +333,7 @@ export async function writeXlsx(grids: Grid | { grid: Grid; options?: XlsxWriteO
     return name
   }
   const names = list.map((s, i) => {
-    // Excel のシート名に使えない文字と長さを直し、重ならないようにする
+    // Fix characters and lengths that Excel does not allow in sheet names, and avoid duplicates
     const base = (s.options?.sheetName ?? `Sheet${i + 1}`).replace(/[\\/?*[\]:]/g, ' ').replace(/^'+|'+$/g, '').trim().slice(0, 31) || `Sheet${i + 1}`
     return unique(base)
   })
@@ -354,12 +354,12 @@ export async function writeXlsx(grids: Grid | { grid: Grid; options?: XlsxWriteO
   return zip(files, MIME)
 }
 
-// ---------------------------------------------------------------- 読み込み
+// ---------------------------------------------------------------- Reading
 
 const children = (el: Element | undefined | null, name: string): Element[] => (el ? [...el.children].filter((c) => c.localName === name) : [])
 const child = (el: Element | undefined | null, name: string): Element | undefined => children(el, name)[0]
 
-/** ふりがな（rPh）を除いた文字 */
+/** Text without furigana (rPh) */
 function richText(el: Element | undefined): string {
   if (!el) return ''
   return [...el.children].map((c) => (c.localName === 't' ? c.textContent : c.localName === 'r' ? (child(c, 't')?.textContent ?? '') : '')).join('')
@@ -367,7 +367,7 @@ function richText(el: Element | undefined): string {
 
 const BUILT_IN: Record<number, string> = { 9: '0%', 10: '0.00%', 14: 'yyyy/m/d', 18: 'h:mm', 19: 'h:mm', 20: 'h:mm', 21: 'h:mm:ss', 22: 'yyyy/m/d h:mm', 45: 'mm:ss', 46: '[h]:mm:ss', 47: 'mm:ss' }
 
-/** 書式記号から、日付や時刻として読むべきかを決める */
+/** Decides from a number format whether to read the value as a date or time */
 function dateKind(id: number, code: string): 'date' | 'time' | 'datetime' | null {
   if ((id >= 27 && id <= 31) || id === 36 || (id >= 50 && id <= 58)) return 'date'
   if (id >= 32 && id <= 35) return 'time'
@@ -378,7 +378,7 @@ function dateKind(id: number, code: string): 'date' | 'time' | 'datetime' | null
 }
 
 function fromSerial(n: number, kind: 'date' | 'time' | 'datetime', base: number): string {
-  // 小数の誤差で 59 秒などにならないよう、秒に丸める
+  // Round to seconds, so that decimal errors do not give 59 seconds and the like
   const d = new Date(base + Math.round(n * 86400) * 1000)
   const date = `${d.getUTCFullYear()}-${two(d.getUTCMonth() + 1)}-${two(d.getUTCDate())}`
   const time = `${two(d.getUTCHours())}:${two(d.getUTCMinutes())}${d.getUTCSeconds() ? `:${two(d.getUTCSeconds())}` : ''}`
@@ -404,7 +404,7 @@ function readStyles(doc: Document | null): ReadStyle[] {
   }
   const fontList = children(child(root, 'fonts'), 'font')
   const sizeOf = (f: Element | undefined) => Number(child(f, 'sz')?.getAttribute('val')) || undefined
-  // 標準の文字サイズはファイルごとに違うので、それと同じセルには付けない
+  // The default font size differs between files, so do not set it on cells of the same size
   const normal = sizeOf(fontList[Number(child(child(root, 'cellStyleXfs'), 'xf')?.getAttribute('fontId') ?? 0)]) ?? FONT_SIZE
   const fonts = fontList.map((f): CellFormat => {
     const size = sizeOf(f)
@@ -482,7 +482,7 @@ export async function readXlsx(file: Blob | ArrayBuffer, { formulas = false }: {
     if (!sheet) continue
     const rows: unknown[][] = []
     const formats: XlsxSheet['formats'] = []
-    /** 下へ写しただけの数式は、最初の 1 つにしか式が書かれていない */
+    /** For formulas that were only filled down, just the first cell holds the formula */
     const shared = new Map<string | null, { row: number; col: number; text: string }>()
     let nextRow = 0
     for (const r of children(child(sheet, 'sheetData'), 'row')) {
@@ -541,7 +541,7 @@ export async function readXlsx(file: Blob | ArrayBuffer, { formulas = false }: {
   return out
 }
 
-/** 列の値がすべて同じ種類なら、その型にする */
+/** If all values of a column are of one kind, uses that type */
 function guessType(values: unknown[]): Column['type'] {
   const some = values.filter((v) => !isEmpty(v) && !isFormula(v))
   if (!some.length) return values.some(isFormula) ? 'numeric' : undefined
@@ -565,11 +565,11 @@ export function sheetToOptions(sheet: XlsxSheet, { header = false, columns }: { 
   for (const m of sheet.merges) {
     for (let r = m.top; r <= Math.min(m.bottom, skip - 1); r++) for (let c = m.left; c <= m.right; c++) heads[r][c] = heads[m.top][m.left]
   }
-  // 縦に結合した見出しは、同じ名前が続くので 1 つにまとめる
+  // A vertically merged heading repeats the same name, so reduce it to one
   const names = sheet.widths.map((_, c) => heads.map((l) => l[c]).filter((v, i, all) => v && v !== all[i - 1]))
   const titles = names.map((n) => n[n.length - 1] ?? '')
   const width = sheet.widths.length
-  // 見出しの行を外した分だけ、数式の参照も上へずらす
+  // Shift references in formulas up by the number of heading rows taken out
   if (skip) for (const line of body) line.forEach((v, i) => isFormula(v) && (line[i] = rewriteRefs(v, (r) => (r.bottom === Infinity ? r : r.bottom < skip ? null : { ...r, top: Math.max(0, r.top - skip), bottom: r.bottom - skip }))))
   if (columns) {
     const from = columns.map((c, i) => (header ? titles.indexOf(c.title ?? String(c.key)) : i))

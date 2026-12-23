@@ -1,5 +1,5 @@
-// 説明の本文。サイトと API.md の両方を、ここから作る（scripts/site.mjs）。
-// <<…>> はサイトだけに出す文。{{ex:名前}} は examples.js の例、{{api:名前}} は型定義から作る一覧に置き換わる。
+// Text of the docs. Both the site and API.md are made from this (scripts/site.mjs).
+// <<...>> is text only for the site. {{ex:name}} is replaced with an example in examples.js, and {{api:name}} with a list made from the types.
 export const groups = [
   { title: ['Getting started', 'はじめに'], pages: ['quick-start', 'react', 'vue', 'angular'] },
   { title: ['Data and columns', 'データと列'], pages: ['data', 'columns', 'cell-types', 'icons-and-bars', 'heatmap', 'validation', 'custom-cells', 'events'] },

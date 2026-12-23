@@ -29,7 +29,7 @@ interface Pos {
   row: number
   col: number
 }
-/** anchor は選択を始めた角、head は動いている側の角、active は入力を受けるセル */
+/** anchor is the corner where the selection started, head is the corner that moves, and active is the cell that takes input */
 interface Selection {
   anchor: Pos
   head: Pos
@@ -45,7 +45,7 @@ interface CellInput {
   col: number
   value: unknown
 }
-/** lettered は、見出しを位置に応じて A, B, C… と付ける列 */
+/** lettered marks columns whose headers are named A, B, C... by position */
 type FullColumn = Column & { key: Key; title: string; lettered?: boolean }
 
 const COLS = 1 << 14
@@ -105,13 +105,13 @@ const defaults = {
   locale: 'auto' as string,
 }
 
-/** ブラウザが扱える要素の高さには上限があるため、超える分はスクロール量を縮めて対応する */
+/** Browsers limit the height of an element, so beyond this the scroll distance is scaled down */
 const MAX_SCROLL = 15_000_000
-/** CSS の座標は大きくなると精度が落ちるため、この単位で原点をずらす */
+/** CSS coordinates lose precision as they grow, so the origin is shifted in steps of this size */
 const ORIGIN_STEP = 100_000
-/** アイコンの分だけ文字をずらす幅。style.css の rg-marked と合わせる */
+/** Width by which an icon pushes the text. Must match rg-marked in style.css */
 const MARK = 20
-/** メニューに並べる文字サイズ */
+/** Font sizes listed in the menu */
 const FONT_SIZES = [8, 10, 11, 12, 14, 18, 24, 36]
 const HISTORY_LIMIT = 200
 const RESIZE_ZONE = 5
@@ -141,15 +141,15 @@ export class Grid {
   private cols: FullColumn[] = []
   private widths = new Map<Key, number>()
   private hidden = new Set<Key>()
-  /** 列ごとのグループ名（上の段から） */
+  /** Group names of each column, from the top level */
   private groups: string[][] = []
-  /** 見出しの中でつながるマス */
+  /** Header cells joined into one */
   private headSpans: Range[] = []
   private footAxis!: Axis
   private summaries: string[] | null = null
-  /** 棒の両端の値。列の値から決めるので、値が変わったら求め直す */
+  /** Values at the two ends of the bars. They depend on the values of the column, so they are found again when values change */
   private scales = new Map<Key, [number, number]>()
-  /** ヒートマップの最初、中、最後の色にする値。棒と同じく求め直す */
+  /** Values for the first, middle and last colors of heatmaps. Found again in the same way as bars */
   private heats = new Map<Key, [number, number, number]>()
   private model = new RowModel()
   private rowAxis!: Axis
@@ -160,9 +160,9 @@ export class Grid {
   private scroller = document.createElement('div')
   private sizer = document.createElement('div')
   private view = document.createElement('div')
-  /** 常にフォーカスを持つ入力欄。日本語入力を1文字目から受け取れるよう、編集前から選択セルに重ねておく */
+  /** Input that always has the focus. It lies over the selected cell even before editing, so that IME input works from the first character */
   private input = document.createElement('textarea')
-  /** 上から見出し・固定行・本体・下端の固定行・集計、左から行番号・固定列・本体・右端の固定列に分けて描く */
+  /** Drawn in separate areas: header, frozen rows, body, frozen bottom rows and totals from the top; row numbers, frozen columns, body and frozen right columns from the left */
   private panes: { pane: Pane; row: RowBand; col: ColBand; marks: HTMLElement | null }[]
 
   private scrollX = 0
@@ -185,7 +185,7 @@ export class Grid {
   private popup: Popup | null = null
   private picker: { popup: Popup; items: Option[]; index: number; ask: number } | null = null
   private calendar: Popup | null = null
-  /** 最後に指やペンで触ったか。画面のキーボードを出すかどうかに使う */
+  /** Whether the last touch was by finger or pen. Decides whether to show the on-screen keyboard */
   private touch = !!globalThis.matchMedia?.('(hover: none) and (pointer: coarse)').matches
   private refocusing = false
   private find: { query: string; hits: number[]; timer: number; done: boolean } | null = null
@@ -253,9 +253,9 @@ export class Grid {
     this.observer.observe(this.scroller)
   }
 
-  // ---------------------------------------------------------------- イベント
+  // ---------------------------------------------------------------- Events
 
-  /** 生成中は通知しない。受け手がまだ grid を変数に受け取っていないため */
+  /** No events while the grid is being created, because the caller does not have it in a variable yet */
   private quiet = true
   private listeners = new Map<string, Set<unknown>>()
 
@@ -289,7 +289,7 @@ export class Grid {
       try {
         ;(fn as (...a: GridEvents[K]) => void)(...args)
       } catch (e) {
-        // 受け手の失敗で、グリッドの処理やほかの受け手を止めない
+        // An error in a listener must not stop the grid or the other listeners
         reportError(e)
       }
     }
@@ -300,7 +300,7 @@ export class Grid {
     this.emit('history', { canUndo: this.canUndo, canRedo: this.canRedo })
   }
 
-  // ---------------------------------------------------------------- 公開 API
+  // ---------------------------------------------------------------- Public API
 
   /** Number of rows after sorting and filtering */
   get rowCount(): number {
@@ -336,7 +336,7 @@ export class Grid {
   /** Returns only the rows that were added, updated or removed, for saving to a server */
   getChanges(): DataChanges {
     const changes = this.model.changes()
-    // 自動で足した空の行は、入力があるまで数えない
+    // Empty rows added automatically do not count until something is entered
     if (this.opts.minSpareRows || this.opts.minRows) changes.added = changes.added.filter((r) => !this.isEmptyRow(r))
     return changes
   }
@@ -529,7 +529,7 @@ export class Grid {
     if (ops.length) this.run(ops, source)
   }
 
-  /** 選択範囲がすべてその書式なら外し、そうでなければ付ける */
+  /** Removes the format if the whole selection has it, or else applies it */
   private toggleFormat(name: 'bold' | 'italic' | 'underline' | 'readOnly'): void {
     this.setFormat({ [name]: this.allFormatted(name) ? undefined : true }, undefined, 'edit')
   }
@@ -555,7 +555,7 @@ export class Grid {
     popup.show(x, y + h + 2, h + 4)
   }
 
-  /** セルの画面上の位置 */
+  /** Position of a cell on screen */
   private screenBox(p: Pos): { x: number; y: number; w: number; h: number } {
     const g = this.geometry()
     const area = this.areaOf(p)
@@ -643,7 +643,7 @@ export class Grid {
 
   /** Changes options after creation */
   updateOptions(options: GridOptions): void {
-    // React などで毎回作り直される関数を渡されても、編集中の内容や並びを変えない
+    // Functions that are recreated on every render, as in React, must not change what is being edited or the order of rows
     const light = (k: string) => /^(on|before|create|initial)[A-Z]/.test(k)
     const keys = Object.keys(options)
     if (keys.every((k) => light(k) || k === 'cells')) {
@@ -665,7 +665,7 @@ export class Grid {
     }
     this.opts = next as unknown as typeof this.opts
     if ('locale' in rest || 'labels' in rest) {
-      // 作ったときの言葉で出ている部品を、作り直させる
+      // Rebuild the parts that show text in the language they were created with
       for (const part of [this.pager, this.status, this.panel, this.toolbar, this.bar]) part?.el.remove()
       if (this.findBar) this.search('')
       this.findBar?.remove()
@@ -683,7 +683,7 @@ export class Grid {
     if (data) this.setData(data)
     else {
       if ('columns' in rest || 'merges' in rest) {
-        // 履歴には変更前の列番号と結合が入っているので、残すと食い違う
+        // The history holds the old column numbers and merges, so keeping it would cause mismatches
         this.clearHistory()
         this.resetMerges()
       }
@@ -717,7 +717,7 @@ export class Grid {
       const given = this.opts.createColumn?.() ?? {}
       let column: FullColumn
       if (isArray) {
-        // 挿入位置の列と同じ番号に入れ、それ以降の番号を後ろへずらす
+        // Insert at the number of the column at that position, and shift later numbers back
         const next = cols[at + i]?.key
         const key = typeof next === 'number' ? next : Math.max(Array.isArray(sample) ? sample.length : 0, ...cols.map((c) => Number(c.key) + 1))
         cols = cols.map((c) => (Number(c.key) >= key ? { ...c, key: Number(c.key) + 1 } : c))
@@ -870,7 +870,7 @@ export class Grid {
   private engine: FormulaEngine | null = null
   private rowNumbers: Map<Row, number> | null = null
 
-  /** 画面に出す値。計算列と数式は計算する */
+  /** Value to display. Computed columns and formulas are calculated */
   private read(row: Row, key: Key): unknown {
     if (row === PENDING) return undefined
     const extra = this.model.extra(row)
@@ -910,15 +910,15 @@ export class Grid {
     })
   }
 
-  /** 値か行列の並びが変わったので、数式を計算し直す */
+  /** Calculates formulas again, because values or the order of rows and columns changed */
   private staleFormulas(): void {
     this.engine?.clear()
     this.rowNumbers = null
   }
 
   /**
-   * 行や列の増減・移動に合わせて、数式の参照を直す。
-   * toRow と toCol は、消えた番号に -1 を返す。keyOf は変更後の列の key を返す。
+   * Adjusts references in formulas when rows or columns are added, removed or moved.
+   * toRow and toCol return -1 for removed numbers. keyOf returns the key of a column after the change.
    */
   private refit(toRow: (r: number) => number, toCol: (c: number) => number, keyOf: (key: Key) => Key = (k) => k): Op[] {
     if (!this.opts.formulas) return []
@@ -952,7 +952,7 @@ export class Grid {
 
   /** Inserts rows at a position, or at the end */
   insertRows(row = this.rowCount, rows: Row[] = [this.newRow()]): void {
-    // 並びはサーバーが決める。変えたあとは reloadRows で取り直す
+    // The server decides the order. After a change, load the rows again with reloadRows
     if (this.opts.dataSource) return
     const given = rows.slice(0, Math.max(0, this.opts.maxRows - this.model.rows.length))
     if (given.length) this.run([this.insertOp(row, given)], 'api')
@@ -960,7 +960,7 @@ export class Grid {
 
   /** Removes rows */
   removeRows(row: number, count = 1): void {
-    // 並びはサーバーが決める。変えたあとは reloadRows で取り直す
+    // The server decides the order. After a change, load the rows again with reloadRows
     if (this.opts.dataSource) return
     this.removeVisual(Array.from({ length: count }, (_, i) => row + i), 'api')
   }
@@ -1060,7 +1060,7 @@ export class Grid {
 
   private allChecked: 'all' | 'some' | 'none' | null = null
 
-  /** 見えている行のチェックの状態。見出しのチェックに使う */
+  /** State of the checks of the visible rows, for the checkbox in the header */
   private checkState(): 'all' | 'some' | 'none' {
     const { checked } = this.model
     if (!checked.size || !this.rowCount) return 'none'
@@ -1085,7 +1085,7 @@ export class Grid {
     this.checksChanged()
   }
 
-  /** 画面の 1 行が表すデータの行。グループの見出しなら、含まれるすべての行 */
+  /** Data rows that one row on screen stands for. For a group heading, all rows inside it */
   private dataRows(row: number): Row[] {
     const extra = this.model.extra(this.model.row(row))
     if (!extra) return [this.model.row(row)]
@@ -1143,7 +1143,7 @@ export class Grid {
     return true
   }
 
-  /** 動かすセルだけを指している、ほかの数式の参照を付いていかせる */
+  /** Makes references in other formulas follow, if they refer only to the cells being moved */
   private followMoved(from: Range, dr: number, dc: number, skip: Set<number>): CellInput[] {
     const out: CellInput[] = []
     this.model.rows.forEach((data, row) => this.cols.forEach((c, col) => {
@@ -1283,13 +1283,13 @@ export class Grid {
     this.input.focus({ preventScroll: true })
   }
 
-  /** 画面のキーボードは文字を打つときだけ出す。選ぶだけのときや、カレンダーと候補の一覧には重ねない */
+  /** Shows the on-screen keyboard only while typing text, not when just selecting or over the calendar and lists of choices */
   private showKeyboard(on: boolean): void {
     const mode = on || !this.touch ? '' : 'none'
     if (this.input.inputMode === mode) return
     this.input.inputMode = mode
     if (!on || !this.touch || document.activeElement !== this.input) return
-    // フォーカスしたままでは出てこないので、入れ直す
+    // It does not open while the input keeps the focus, so focus it again
     this.refocusing = true
     this.input.blur()
     this.focus()
@@ -1345,15 +1345,15 @@ export class Grid {
     this.refreshKeepingPlace()
   }
 
-  // ---------------------------------------------------------------- サーバーからの読み込みと、届いたデータの反映
+  // ---------------------------------------------------------------- Loading from a server, and applying incoming data
 
   private remote: BlockLoader | null = null
   private remoteSummary: Record<Key, unknown> | null = null
-  /** 全体の数がわからないとき、届いた分からわかった終わり */
+  /** The end found from loaded rows, when the total is not known */
   private remoteEnd = Infinity
   private touched = new Set<Row>()
 
-  /** 行の並びをサーバーが決めるので、手元で並びを変える機能は止める */
+  /** The server decides the order of rows, so features that change the order here are turned off */
   private restrictRemote(): void {
     if (!this.opts.dataSource) return
     Object.assign(this.opts, {
@@ -1374,7 +1374,7 @@ export class Grid {
       loaded: (start, { rows, total, summary }, first) => {
         const before = this.model.rows.length
         this.model.put(start, rows.slice(0, loader.size))
-        // 全体の数がわからないときは、いっぱいに届いた分だけ続きがあるとみなす
+        // When the total is not known, assume that more rows follow only if the block came back full
         const end = start + rows.length
         if (rows.length < loader.size) this.remoteEnd = Math.min(this.remoteEnd, end)
         const size = total ?? Math.min(this.remoteEnd, Math.max(before, end + 1))
@@ -1440,7 +1440,7 @@ export class Grid {
     if (remove.length && this.queue.upsert.length) this.flushSync()
     for (const r of upsert) this.queue.upsert.push(r)
     for (const r of remove) this.queue.remove.push(r)
-    // 行が多くて反映に時間がかかるときは、間隔を空けて操作の余裕を残す
+    // When there are many rows and applying them takes long, leave gaps so that the grid stays responsive
     this.queueTimer ||= setTimeout(() => this.flushSync(), Math.max(16, this.queueCost * 3)) as unknown as number
   }
 
@@ -1459,7 +1459,7 @@ export class Grid {
     if (remove.length) {
       const gone = new Set(remove.flatMap((v) => ids.get(v) ?? []) as Row[])
       for (const v of remove) ids.delete(v)
-      // 履歴の行番号がずれるので、戻せなくする
+      // Row numbers in the history would shift, so undo is no longer possible
       if (gone.size) {
         model.drop(gone)
         this.clearHistory()
@@ -1499,10 +1499,10 @@ export class Grid {
     this.queueCost = performance.now() - start
   }
 
-  /** 並びが変わっても、見ていた行と選んでいた範囲を動かさない */
+  /** Keeps the rows in view and the selection in place, even if the order changes */
   private refreshKeepingPlace(): void {
     const { first } = this.seenRows
-    // 見出しの行は作り直されるので、名前で見分ける
+    // Heading rows are rebuilt, so tell them apart by name
     const same = (r: number): unknown => {
       const x = this.extraAt(r)
       return x ? `${x.kind} ${x.id}` : this.model.row(r)
@@ -1518,7 +1518,7 @@ export class Grid {
     this.selections = selections.flatMap((s, i) => {
       if (s.kind === 'cols') return this.rowCount ? [{ ...s, head: { ...s.head, row: this.rowCount - 1 } }] : []
       const [a, h, c] = keep[i].map((r) => at.get(r))
-      // 途中に行が入って形が変わる範囲は、入力を受けるセルだけを残す
+      // For a range whose shape changes because rows came in between, keep only the cell that takes input
       if (a !== undefined && h !== undefined && c !== undefined && h - a === s.head.row - s.anchor.row) return [{ ...s, anchor: { ...s.anchor, row: a }, head: { ...s.head, row: h }, active: { ...s.active, row: c } }]
       return c === undefined ? [] : [{ kind: 'cells' as const, anchor: { ...s.active, row: c }, head: { ...s.active, row: c }, active: { ...s.active, row: c } }]
     })
@@ -1568,7 +1568,7 @@ export class Grid {
     try {
       for await (const part of source) {
         if (signal?.aborted || this.abort.signal.aborted) break
-        // 行が配列の表では、配列の配列だけを「複数の行」とみなす
+        // In a grid whose rows are arrays, only an array of arrays counts as several rows
         const rows = (Array.isArray(part) && (!part.length || typeof part[0] === 'object') ? part : [part]) as Row[]
         for (const r of rows) waiting.push(r)
         count += rows.length
@@ -1597,7 +1597,7 @@ export class Grid {
     return out
   }
 
-  /** 並べ替えと絞り込みを当てた全行。ページに分けていても全ページ分 */
+  /** All rows after sorting and filtering. With pages, the rows of every page */
   private sourceRows(): Row[] {
     const view = this.whole()
     return view ? view.map((s) => this.model.rows[s]) : this.model.rows
@@ -1672,7 +1672,7 @@ export class Grid {
     this.root.classList.remove('rg', 'rg-focus')
   }
 
-  // ---------------------------------------------------------------- 列・行・寸法
+  // ---------------------------------------------------------------- Columns, rows and sizes
 
   private words: { locale: string; own: Partial<Labels> | undefined; is: Language } | null = null
 
@@ -1686,13 +1686,13 @@ export class Grid {
     return this.lang.t
   }
 
-  /** 編集欄やコピーに出す文字。数は、その言語の小数点で書く */
+  /** Text for the editor and for copying. Numbers use the decimal separator of the language */
   private plainText(value: unknown, column: Column): string {
     const text = valueToText(value)
     return column.type === 'numeric' && typeof value === 'number' && this.lang.decimal === ',' ? text.replace('.', ',') : text
   }
 
-  /** 移動する前の列の順。設定の merges の列番号はこちらを指す */
+  /** Order of columns before moving. Column numbers in the merges option refer to this */
   private baseKeys: Key[] = []
 
   private setupColumns(): void {
@@ -1718,7 +1718,7 @@ export class Grid {
     this.emit('columnsChange', this.getColumnState())
   }
 
-  /** 並び順を変える。結合している列が離れてしまうなら false */
+  /** Changes the order. Returns false if merged columns would be separated */
   private reorder(to: FullColumn[], source: ChangeSource): boolean {
     const from = this.cols
     if (to.every((c, i) => c === from[i])) return false
@@ -1736,7 +1736,7 @@ export class Grid {
     return true
   }
 
-  /** i から dir の向きに、隠れていない最初の行（列）を探す。なければ逆向き */
+  /** Finds the first row (column) that is not hidden from i in the direction of dir, or else in the other direction */
   private shown(axis: Axis, i: number, dir: number, skip: (n: number) => boolean = () => false): number {
     for (let n = i; n >= 0 && n < axis.count; n += dir) if (axis.size(n) > 0 && !skip(n)) return n
     for (let n = i; n >= 0 && n < axis.count; n -= dir) if (axis.size(n) > 0 && !skip(n)) return n
@@ -1772,7 +1772,7 @@ export class Grid {
     return !!this.find && !isEmpty(value) && this.displayText(value, column).toLowerCase().includes(this.find.query)
   }
 
-  /** 値や並びが変わったので、検索をやり直す */
+  /** Searches again, because values or the order changed */
   private rescan(): void {
     if (!this.find) return
     clearTimeout(this.find.timer)
@@ -1812,7 +1812,7 @@ export class Grid {
     this.model.apply(op)
   }
 
-  /** 何も入力していない行。既定値だけが入っている行も含む */
+  /** A row in which nothing was entered. Includes rows that hold only default values */
   private isEmptyRow(row: Row): boolean {
     return this.cols.every((c) => {
       if (c.compute) return true
@@ -1821,7 +1821,7 @@ export class Grid {
     })
   }
 
-  /** minRows と minSpareRows に足りない行を、末尾に足す操作 */
+  /** Operation that adds rows at the end to satisfy minRows and minSpareRows */
   private spareOp(): Op | null {
     const { minRows, minSpareRows, maxRows } = this.opts
     const { rows } = this.model
@@ -1834,13 +1834,13 @@ export class Grid {
   private page = 1
   private pageSize = 0
   private pager: Pager | null = null
-  /** ページに分けたりたたんだりする前の全行。null は元データと同じ並び */
+  /** All rows before paging or collapsing. null means the same order as the source data */
   private wholeView: number[] | null = null
   private wholeStale = false
   private shownTotal = 0
   private kept = 0
 
-  /** 別のページの行や、たたんだ行も含む全行（元データの行番号） */
+  /** All rows, including those on other pages and in collapsed groups (row numbers in the source data) */
   private whole(): number[] | null {
     if (!this.nested && !this.details.size && (!this.opts.pagination || this.opts.remoteData)) return this.model.view
     if (this.wholeStale) {
@@ -1871,7 +1871,7 @@ export class Grid {
   setPageSize(size: number): void {
     this.commitEdit()
     if (!this.opts.pagination || size < 1 || size === this.pageSize) return
-    // いまの先頭の行が見えたままになるページへ移る
+    // Go to the page that keeps the current first row in view
     this.page = Math.floor(((this.page - 1) * this.pageSize) / size) + 1
     this.pageSize = size
     this.turned()
@@ -1885,7 +1885,7 @@ export class Grid {
     this.emit('page', this.getPage())
   }
 
-  /** ページ送りの帯を、いまの設定と行数に合わせる */
+  /** Matches the page navigation bar to the current options and number of rows */
   private updatePager(): void {
     const p = this.opts.pagination
     if (!p) {
@@ -1900,14 +1900,14 @@ export class Grid {
     this.updateParts()
   }
 
-  // ---------------------------------------------------------------- 表のまわりの部品
+  // ---------------------------------------------------------------- Parts around the grid
 
   private status: StatusBar | null = null
   private statusFor: unknown = null
   private panel: SidePanel | null = null
   private statsTimer = 0
 
-  /** 表のまわりの部品を設定に合わせ、残りを表に割り当てる */
+  /** Sets up the parts around the grid from the options, and gives the remaining space to the grid */
   private updateParts(): void {
     const { statusBar, sidePanel, pagination, ariaLabel } = this.opts
     this.root.setAttribute('aria-label', ariaLabel ?? this.t.table)
@@ -2107,7 +2107,7 @@ export class Grid {
       group: (keys) => this.setGroupBy(keys),
       fillFilter: (host, key) => this.fillFilterFor(host, key),
       toggled: () => {
-        // 作っている途中に呼ばれたときは、呼び出し元が並べ直す
+        // When called while being built, the caller arranges the parts again
         if (this.panel) this.layout()
       },
     })
@@ -2118,7 +2118,7 @@ export class Grid {
     this.panel?.show(name)
   }
 
-  /** 絞り込み後の行数。見出しや明細の行は数えない */
+  /** Number of rows after filtering. Headings and details do not count */
   private get dataTotal(): number {
     return this.nested || this.details.size ? this.kept : this.getPage().total
   }
@@ -2130,7 +2130,7 @@ export class Grid {
     return s
   }
 
-  /** 行ごとに区切って集計する。重なった範囲は 1 回だけ数える */
+  /** Totals the selection row by row. Overlapping ranges are counted only once */
   private *statSteps(s: SelectionStats): Generator<void> {
     const ranges = this.getSelection()
     for (const [i, r] of ranges.entries()) {
@@ -2157,7 +2157,7 @@ export class Grid {
     if (s.numbers) s.avg = s.sum / s.numbers
   }
 
-  /** 大きな範囲でも操作を止めないよう、少しずつ数える */
+  /** Counts a little at a time, so that a large range does not block the grid */
   private updateStats(): void {
     if (!this.status) return
     clearTimeout(this.statsTimer)
@@ -2174,14 +2174,14 @@ export class Grid {
     this.statsTimer = setTimeout(work, 40) as unknown as number
   }
 
-  // ---------------------------------------------------------------- 読み上げ
+  // ---------------------------------------------------------------- Announcements
 
   private uid = `rg-${Math.random().toString(36).slice(2, 9)}`
   private live = document.createElement('div')
   private liveTimer = 0
   private described = ''
 
-  /** スクリーンリーダーに伝える。続けて動いたときは、最後だけを読む */
+  /** Tells screen readers. When the selection moves repeatedly, only the last position is read */
   private announce(text: string): void {
     if (!this.root.classList.contains('rg-focus')) return
     clearTimeout(this.liveTimer)
@@ -2216,10 +2216,10 @@ export class Grid {
     ].join(', ')
   }
 
-  // ---------------------------------------------------------------- 親子の行
+  // ---------------------------------------------------------------- Tree rows
 
   private treeInfo: TreeInfo | null = null
-  /** たたんだ行の id */
+  /** ids of collapsed rows */
   private collapsed = new Set<unknown>()
 
   private treeId(sourceRow: number): unknown {
@@ -2267,7 +2267,7 @@ export class Grid {
     this.emit('collapse', [...this.collapsed])
   }
 
-  /** 並びを作り直す。選んでいた行が動いても、同じ行を選んだままにする */
+  /** Rebuilds the order. The same rows stay selected even if they move */
   private refreshKeepingRow(): void {
     const at = this.active && this.model.source(this.active.row)
     const extra = this.active && this.extraAt(this.active.row)
@@ -2279,9 +2279,9 @@ export class Grid {
     this.setSelections([{ kind: 'cells', anchor: p, active: p, head: p }])
   }
 
-  // ---------------------------------------------------------------- グループと明細
+  // ---------------------------------------------------------------- Groups and details
 
-  /** 行を開け閉めできる並びか。結合や行の移動は使えない */
+  /** Whether rows can be expanded and collapsed in this order. Merging and moving rows are not available then */
   private get nested(): boolean {
     return !!this.opts.tree || this.grouped
   }
@@ -2373,7 +2373,7 @@ export class Grid {
     return x.values.get(c.key)
   }
 
-  /** 見出しと小計の行の値。左端の列には見出しが入る */
+  /** Values of heading and subtotal rows. The leftmost column holds the heading */
   private extraValue(x: Extra, key: Key): unknown {
     if (x.kind === 'detail') return undefined
     const col = this.colIndex(key)
@@ -2382,7 +2382,7 @@ export class Grid {
     return x.kind === 'group' && x.open && this.opts.groupFooter ? undefined : this.subtotal(x, this.cols[col])
   }
 
-  /** 明細を開いた行 */
+  /** Rows whose detail is open */
   private details = new Set<Row>()
   private detailEls = new Map<Row, { el: HTMLElement; clean: (() => void) | void }>()
   private detailLayer: HTMLElement | null = null
@@ -2418,13 +2418,13 @@ export class Grid {
     return typeof h === 'function' ? h(data) : h
   }
 
-  /** 見えている明細を、行の位置に合わせて置く。一度作った中身は、閉じるまで残す */
+  /** Places visible details at their rows. Content that was created stays until the detail is closed */
   private placeDetails(g = this.geometry()): void {
     if (!this.details.size && !this.detailLayer) return
     if (!this.detailLayer) {
       const el = (this.detailLayer = document.createElement('div'))
       el.className = 'rg-details'
-      // 中の操作を、表の操作として扱わない
+      // Do not treat actions inside as actions on the grid
       for (const type of ['mousedown', 'pointerdown', 'pointermove', 'click', 'dblclick', 'contextmenu']) el.addEventListener(type, (e) => e.stopPropagation())
       this.view.append(el)
     }
@@ -2455,7 +2455,7 @@ export class Grid {
     }
   }
 
-  /** 開閉の印を出す列 */
+  /** Column that shows the mark for expanding and collapsing */
   private get treeCol(): number {
     const { tree, detail } = this.opts
     if (!tree) return this.grouped || detail ? this.visibleCol(0, 1) : -1
@@ -2463,7 +2463,7 @@ export class Grid {
     return i >= 0 ? i : this.visibleCol(0, 1)
   }
 
-  /** 指定した行と、その下にぶら下がる行をすべて返す（元データの行番号） */
+  /** Returns the given rows and all rows below them in the tree (row numbers in the source data) */
   private withDescendants(sources: number[]): number[] {
     const { tree } = this.opts
     if (!tree) return sources
@@ -2489,7 +2489,7 @@ export class Grid {
     const row = this.newRow()
     writeCell(row, tree.parent, id)
     this.collapsed.delete(id)
-    // 兄弟の末尾に入るよう、最後の子孫のうしろへ足す
+    // Insert after the last descendant, so that the row becomes the last sibling
     const source = Math.max(...this.withDescendants([s])) + 1
     this.run([{ type: 'insert', items: [{ source, visual: at.row + 1, row }] }], 'edit')
     const to = this.toVisualRow(source)
@@ -2498,7 +2498,7 @@ export class Grid {
 
   private cover: HTMLElement | null = null
 
-  /** 読み込み中と、行がないときの表示 */
+  /** Shown while loading and when there are no rows */
   private updateCover(): void {
     const { emptyText } = this.opts
     const loading = this.opts.loading || (!!this.remote?.starting && !this.model.rows.length)
@@ -2562,7 +2562,7 @@ export class Grid {
   }
   private keepSelections = false
 
-  /** 並べ替えと絞り込みを当てた行の並び。どちらもなければ null */
+  /** Order of rows after sorting and filtering, or null if there is neither */
   private computeView(all = false): number[] | null {
     const { rows } = this.model
     const order = this.opts.remoteData ? null : this.computeOrder()
@@ -2621,7 +2621,7 @@ export class Grid {
   private comparator(): (x: unknown, y: unknown, order: Sort['order']) => number {
     const collator = new Intl.Collator(this.lang.tag, { numeric: true })
     return (x, y, order) => {
-      // 空白は昇順でも降順でも最後
+      // Blanks come last in both ascending and descending order
       if (isEmpty(x) || isEmpty(y)) return Number(isEmpty(x)) - Number(isEmpty(y))
       return (order === 'asc' ? 1 : -1) * (typeof x === 'string' && typeof y === 'string' ? collator.compare(x, y)
         : typeof x === typeof y ? Number(x) - Number(y)
@@ -2629,7 +2629,7 @@ export class Grid {
     }
   }
 
-  /** 行列の数や大きさが変わったときに呼ぶ */
+  /** Called when the number or size of rows or columns changes */
   private layout(): void {
     const o = this.opts
     this.root.dataset.theme = o.theme
@@ -2663,19 +2663,19 @@ export class Grid {
     this.view.style.height = `${this.size.h}px`
     this.moveX(this.scrollX)
     this.moveY(this.scrollY)
-    // 呼び出し元が、選択を付け替えてから描く
+    // The caller updates the selection and then draws
     if (this.keepSelections) return
     this.syncInput()
     this.render(true, true)
   }
 
-  /** 横の余白を、列を広げて埋める */
+  /** Fills the space at the side by widening columns */
   private stretch(): void {
     const mode = this.opts.stretchCols
     if (!mode) return
     const shown = this.cols.map((_, i) => i).filter((i) => this.colAxis.size(i) > 0)
     const targets = mode === 'last' ? shown.slice(-1) : shown.filter((i) => !this.widths.has(this.cols[i].key))
-    // 縦のスクロールバーがあれば、その幅を除いた clientWidth になる
+    // With a vertical scroll bar, this is the clientWidth without its width
     const room = this.scroller.clientWidth - this.sideAxis.total - this.colAxis.total
     if (room <= 0 || !targets.length) return
     const each = Math.floor(room / targets.length)
@@ -2692,7 +2692,7 @@ export class Grid {
 
   private heightsNow(): Map<number, number> {
     if (this.opts.autoRowHeight) {
-      // 列の幅が変わると折り返しも変わるので、測り直す
+      // Column widths affect text wrapping, so measure again
       const widths = this.cols.map((c) => `${this.hidden.has(c.key) || this.foldedKeys.has(c.key) ? 0 : (this.widths.get(c.key) ?? c.width ?? '')}${c.wrap ? 'w' : ''}`).join()
       if (widths !== this.wrapWidths) this.model.autoHeights = new WeakMap()
       this.wrapWidths = widths
@@ -2707,14 +2707,14 @@ export class Grid {
     return out
   }
 
-  /** ふつうの文字の scale 倍の文字が、1 行で収まる高さ */
+  /** Height that fits one line of text at scale times the normal size */
   private lineHeights(): (scale: number) => number {
     const font = getComputedStyle(this.view)
     const line = parseFloat(font.lineHeight) || parseFloat(font.fontSize) * 1.4
     return (scale) => Math.ceil(line * scale + 4)
   }
 
-  /** 既定の高さに入らない文字サイズのセルがある行の高さを返す関数。縦に結合したセルは、Excel と同じく数えない */
+  /** Returns a function giving the height of rows with a cell whose font does not fit the default height. As in Excel, vertically merged cells do not count */
   private sizedHeights(): (row: Row, source: number) => number | undefined {
     const shown = new Map(this.cols.flatMap((c, i) => (this.hidden.has(c.key) || this.foldedKeys.has(c.key) ? [] : [[c.key, i] as const])))
     const tall = this.merges.filter((m) => m.top !== m.bottom)
@@ -2730,7 +2730,7 @@ export class Grid {
     }
   }
 
-  /** そのセルの文字が、表のふつうの文字の何倍か */
+  /** How many times larger the text of the cell is than normal text in the grid */
   private fontScale(row: number, col: number): number {
     if (this.model.source(row) < 0 || this.model.row(row) === PENDING) return 1
     const own = this.model.format(this.model.row(row), this.cols[col].key)?.fontSize
@@ -2748,7 +2748,7 @@ export class Grid {
     return this.pen.measureText(text).width
   }
 
-  /** まだ測っていない行の高さを、中身から決める。どこかの高さが変わったら true */
+  /** Finds the height of rows not measured yet from their content. Returns true if any height changed */
   private measureRows(spans: Span[]): boolean {
     const jobs: { row: number; els: HTMLElement[]; line: number }[] = []
     const heightOf = this.lineHeights()
@@ -2805,7 +2805,7 @@ export class Grid {
     const { merges, rows } = this.model
     const isArray = Array.isArray(rows[0])
     const removed = gone.map((c) => this.cols[c].key)
-    // 配列の行では、後ろの番号から消せば手前の番号がずれない
+    // When rows are arrays, removing from the highest number keeps the lower ones in place
     if (isArray) removed.sort((a, b) => Number(b) - Number(a))
     const newKey = (key: Key): Key => (isArray ? Number(key) - removed.filter((k) => k < key).length : key)
     const ops: Op[] = removed.map((key) => ({ type: 'field', action: 'remove', key, values: rows.map((r) => readCell(r, key)) }))
@@ -2814,7 +2814,7 @@ export class Grid {
       type: 'columns', from: this.cols, to: isArray ? left.map((c) => ({ ...c, key: newKey(c.key) })) : left,
       fromFixed: fixedCols, toFixed: fixedCols - gone.filter((c) => c < fixedCols).length,
     })
-    // 結合の左端だけを消したときは、表示されていた値を残った列へ引き継ぐ
+    // If only the left end of a merge was removed, pass the displayed value to the remaining column
     for (const m of merges) {
       if (!gone.includes(m.left)) continue
       let col = m.left
@@ -2829,7 +2829,7 @@ export class Grid {
     return true
   }
 
-  /** 項目の増減に合わせて、列の key で覚えている状態を付け替える。絞り込みや並べ替えが消えたら true */
+  /** Moves state stored by column key to match added or removed fields. Returns true if a filter or sort was lost */
   private remapKeys(action: 'insert' | 'remove', key: Key): boolean {
     const isArray = Array.isArray(this.model.rows[0]) || (!this.model.rows.length && typeof key === 'number')
     const to = (k: Key): Key | null => {
@@ -2850,7 +2850,7 @@ export class Grid {
     return this.sorts.length + this.filters.size < before
   }
 
-  /** たたんだグループ。名前を上の段から改行でつないだもの */
+  /** Collapsed groups. The names from the top level down, joined with line breaks */
   private folds = new Set<string>()
   private foldedKeys = new Set<Key>()
 
@@ -2902,7 +2902,7 @@ export class Grid {
     }
   }
 
-  /** 列の左端の、表示領域での位置 */
+  /** Position of the left edge of a column in the viewport */
   private screenX(col: number, g = this.geometry()): number {
     const x = this.colAxis.offset(col)
     return g.sideW + (col < g.fixedCols ? x : col >= g.colTail ? x - this.colAxis.total + g.bodyW : x - this.scrollX)
@@ -2913,7 +2913,7 @@ export class Grid {
     return g.headH + (row < g.fixedRows ? y : row >= g.rowTail ? y - this.rowAxis.total + g.bodyH : y - this.scrollY)
   }
 
-  // ---------------------------------------------------------------- スクロール
+  // ---------------------------------------------------------------- Scrolling
 
   private get maxY(): number {
     const g = this.geometry()
@@ -2940,7 +2940,7 @@ export class Grid {
     if (scrollTop !== this.expectedTop) {
       const range = scrollHeight - clientHeight
       const scaled = this.rowAxis.total + this.geometry().headH > MAX_SCROLL
-      // 縮めているときも、ホイールなどの小さな移動は見た目どおりの量だけ動かす
+      // Even when scaled down, small moves such as those of the wheel scroll by the distance seen
       const delta = scrollTop - this.expectedTop
       if (scaled && Math.abs(delta) < clientHeight && this.expectedTop >= 0 && scrollTop > 0 && scrollTop < range) {
         this.scrollY = clamp(this.scrollY + delta, 0, this.maxY)
@@ -2952,7 +2952,7 @@ export class Grid {
     this.render()
   }
 
-  // ---------------------------------------------------------------- 描画
+  // ---------------------------------------------------------------- Drawing
 
   private schedule(cells = false, heads = false): void {
     this.dirty.cells ||= cells
@@ -2984,7 +2984,7 @@ export class Grid {
       const { first } = this.seenRows
       const before = this.rowAxis.offset(first)
       if (this.measureRows([{ from: 0, to: g.fixedRows - 1 }, rows, { from: g.rowTail, to: this.rowCount - 1 }])) {
-        // 上へスクロールして現れた行が広がっても、見ていた行の位置を動かさない
+        // Keep the rows in view in place, even if rows that appear when scrolling up become taller
         const drift = first > rows.from && first <= rows.to ? this.rowAxis.offset(first) - before : 0
         this.fitSizer()
         this.moveY(this.scrollY + drift)
@@ -2997,7 +2997,7 @@ export class Grid {
     const tailX = this.colAxis.offset(g.colTail)
     const tailY = this.rowAxis.offset(g.rowTail)
     const levels: Span = { from: 0, to: this.headAxis.count - 1 }
-    // 選択枠は、見えている範囲の少し外までで切る（巨大な要素を作らない）
+    // Cut the selection frame a little outside the visible area, so that no huge element is made
     const rowBands: Record<RowBand, Band> = {
       head: { at: 0, size: g.headH, span: levels, axis: this.headAxis, shift: 0, origin: 0, clip: [0, 0] },
       top: { at: g.headH, size: g.frozenH, span: { from: 0, to: g.fixedRows - 1 }, axis: this.rowAxis, shift: 0, origin: 0, clip: [-50, g.frozenH + 50] },
@@ -3052,7 +3052,7 @@ export class Grid {
       const right = Math.min(this.colAxis.offset(r.right + 1), clip.right)
       const bottom = Math.min(this.rowAxis.offset(r.bottom + 1), clip.bottom)
       if (right <= left || bottom <= top) return
-      // たたんだ列や隠した行だけの範囲は、線も出さない
+      // Draw no frame for a range of only collapsed columns or hidden rows
       if (this.colAxis.offset(r.right + 1) === this.colAxis.offset(r.left) || this.rowAxis.offset(r.bottom + 1) === this.rowAxis.offset(r.top)) return
       const el = document.createElement('div')
       el.className = className
@@ -3071,7 +3071,7 @@ export class Grid {
       if (this.selections.length === 1 && !this.editing && !this.opts.readOnly && this.opts.fillHandle && !this.touch && x <= clip.right && x >= clip.left && y <= clip.bottom && y >= clip.top) {
         const el = document.createElement('div')
         el.className = 'rg-handle'
-        // 端の行・列でも切れないように内側へ寄せる
+        // Move the frame inward, so that it is not cut off at the outer rows and columns
         el.style.cssText = `left:${Math.min(x, this.colAxis.total - 4) - ox - 4}px;top:${Math.min(y, this.rowAxis.total - 4) - oy - 4}px`
         boxes.push(el)
       }
@@ -3133,7 +3133,7 @@ export class Grid {
     if (format.comment) cls += ' rg-commented'
     if (format.className) cls += ` ${format.className}`
     const heat = type === 'numeric' && !column.renderer && !error && typeof value === 'number' && Number.isFinite(value) ? heatOptions(column.heatmap) : null
-    // Excel のカラースケールと同じく、セルに付けた背景色より優先する
+    // As with color scales in Excel, this takes priority over the background color set on the cell
     applyFormat(el, heat ? { ...format, background: undefined } : format)
     if (heat) {
       const { key } = this.cols[col]
@@ -3180,12 +3180,12 @@ export class Grid {
     if (col === this.treeCol) this.paintTree(el, row)
   }
 
-  /** 絞り込みで隠れた行も含む、列全体の値 */
+  /** Values of the whole column, including rows hidden by a filter */
   private columnValues(key: Key): unknown[] {
     return this.model.rows.map((r) => this.read(r, key))
   }
 
-  /** 値に応じたアイコンと棒を、値の文字に添える */
+  /** Adds an icon and a bar for the value to the text of the value */
   private paintVisuals(el: HTMLElement, value: number, column: FullColumn, error: boolean): void {
     const icons = column.icons && iconOptions(column.icons)
     const bar = barOptions(column.bar)
@@ -3225,7 +3225,7 @@ export class Grid {
     this.addToggle(el, this.groupKeys.length, this.canDetail(data) ? this.details.has(data) : null)
   }
 
-  /** 段の深さだけ字下げして、開閉の印を付ける。open が null なら印なし */
+  /** Indents by the depth of the level, and adds the mark for expanding and collapsing. No mark if open is null */
   private addToggle(el: HTMLElement, level: number, open: boolean | null): void {
     const left = 26 + level * 18
     const mark = el.querySelector<SVGElement>('.rg-mark:not(.rg-alone)')
@@ -3336,7 +3336,7 @@ export class Grid {
     else el.replaceChildren(checkMark(this.model.checked.has(rowData)), label)
   }
 
-  // ---------------------------------------------------------------- 選択
+  // ---------------------------------------------------------------- Selection
 
   private get active(): Pos | null {
     return this.selections[this.selections.length - 1]?.active ?? null
@@ -3346,7 +3346,7 @@ export class Grid {
     return { row: clamp(p.row, 0, this.rowCount - 1), col: clamp(p.col, 0, this.colCount - 1) }
   }
 
-  // 並べ替え・絞り込み中は行の並びが変わるので、結合していないものとして扱う
+  // The order of rows changes while sorted or filtered, so treat cells as not merged
   private get merges(): Range[] {
     return this.model.view ? NO_MERGES : this.model.merges
   }
@@ -3369,7 +3369,7 @@ export class Grid {
 
   private rangeCache = { merges: NO_MERGES, ranges: new WeakMap<Selection, Range>() }
 
-  /** 選択の範囲。結合セルに少しでも触れていたら全体を含める。行・列全体の選択は広げない */
+  /** Range of the selection. A merged cell that is touched is included whole. Selections of whole rows or columns are not expanded */
   private rangeOf(s: Selection): Range {
     const { merges } = this
     if (s.kind !== 'cells' || !merges.length) return boxOf(s)
@@ -3379,12 +3379,12 @@ export class Grid {
     return r
   }
 
-  /** そのセルが占める範囲。結合していなければ1セル */
+  /** Range the cell covers. One cell if it is not merged */
   private areaOf(p: Pos): Range {
     return this.merges.find((m) => covers(m, p.row, p.col)) ?? { top: p.row, left: p.col, bottom: p.row, right: p.col }
   }
 
-  /** 結合に隠れたセルなら左上のセルを返す */
+  /** Returns the top left cell for a cell hidden by a merge */
   private origin(p: Pos): Pos {
     const a = this.areaOf(p)
     return { row: a.top, col: a.left }
@@ -3395,7 +3395,7 @@ export class Grid {
     return o.row !== row || o.col !== col
   }
 
-  /** 1セル（または1つの結合セル）だけの選択か */
+  /** Whether only one cell (or one merged cell) is selected */
   private isSingle(s: Selection): boolean {
     return sameRange(this.rangeOf(s), this.areaOf(s.active))
   }
@@ -3438,7 +3438,7 @@ export class Grid {
     }
   }
 
-  /** Ctrl+矢印。データの切れ目まで進む */
+  /** Ctrl+arrow. Moves to where the data starts or ends */
   private jump(from: Pos, dr: number, dc: number): Pos {
     const inside = (p: Pos) => p.row >= 0 && p.col >= 0 && p.row < this.rowCount && p.col < this.colCount
     const filled = (p: Pos) => {
@@ -3458,7 +3458,7 @@ export class Grid {
     const s = this.selections[this.selections.length - 1]
     if (!s) return this.selectOne(0, 0)
     if (!extend) {
-      // 結合セルからは、進む向きの端を起点にする
+      // From a merged cell, start at its edge in the direction of movement
       const a = this.areaOf(s.active)
       const from = { row: dr > 0 ? a.bottom : a.top, col: dc > 0 ? a.right : a.left }
       const to = this.bound(far ? this.jump(from, dr, dc) : { row: from.row + dr, col: from.col + dc })
@@ -3467,7 +3467,7 @@ export class Grid {
     let to = this.bound(far ? this.jump(s.head, dr, dc) : { row: s.head.row + dr, col: s.head.col + dc })
     if (dc) to.col = this.visibleCol(to.col, dc)
     if (dr) to.row = this.visibleRow(to.row, dr)
-    // 結合の中を動くだけで範囲が変わらないうちは、続けて進める
+    // Keep going while the move stays inside a merge and does not change the range
     const now = this.rangeOf(s)
     while (this.merges.length && sameRange(this.rangeOf({ ...s, head: to }), now)) {
       const next = this.bound({ row: to.row + dr, col: to.col + dc })
@@ -3484,7 +3484,7 @@ export class Grid {
     this.scrollTo(to.row, to.col)
   }
 
-  /** Tab / Enter。複数セルを選んでいるときは、その中だけを順に回る */
+  /** Tab / Enter. When several cells are selected, moves only among them */
   private advance(dr: number, dc: number): void {
     const s = this.selections[this.selections.length - 1]
     if (!s) return
@@ -3516,16 +3516,16 @@ export class Grid {
     this.scrollTo(next.row, next.col)
   }
 
-  // ---------------------------------------------------------------- 値の変更と履歴
+  // ---------------------------------------------------------------- Changing values, and history
 
   private change(cells: CellInput[], source: ChangeSource, before: Op[] = []): boolean {
-    // before に行の追加があると、対象の行はまだ存在しない。先に反映してから値を入れる
+    // If before adds rows, the target rows do not exist yet, so apply it before setting values
     for (const op of before) this.model.apply(op)
     let changes: (Change & { col: number })[] = []
     for (const { row, col, value } of cells) {
       if (row < 0 || row >= this.rowCount || col < 0 || col >= this.colCount) continue
       if (source !== 'api' && this.isReadOnly(row, col)) continue
-      // 結合に隠れるセルへ値を入れると、見えないデータが残ってしまう
+      // Setting a value in a cell hidden by a merge would leave data that cannot be seen
       if (source !== 'api' && source !== 'merge' && this.isHidden(row, col)) continue
       const { key, compute } = this.cols[col]
       if (compute || this.model.source(row) < 0 || this.model.row(row) === PENDING) continue
@@ -3546,7 +3546,7 @@ export class Grid {
     }
     for (const op of invert(before)) this.model.apply(op)
     if (rejected.length) this.emit('invalid', rejected, source)
-    // 値も結合も変わらないなら、そのための行も増やさない
+    // If no value or merge changes, do not add rows for it either
     if (refused || (!changes.length && !before.some((op) => op.type === 'merge'))) return false
     const ops: Op[] = changes.map((c) => ({ type: 'set', source: c.sourceRow, key: c.key, from: c.oldValue, to: c.newValue }))
     this.run([...before, ...ops], source)
@@ -3579,7 +3579,7 @@ export class Grid {
     this.perform(ops, source)
     const spare = this.spareOp()
     if (!spare) return
-    // 元に戻すときに一緒に消えるよう、いまの操作に含める
+    // Include this in the current operation, so that undo removes it too
     ;(this.group ?? this.undoStack[this.undoStack.length - 1]).ops.push(spare)
     this.perform([spare], 'auto')
   }
@@ -3591,7 +3591,7 @@ export class Grid {
     this.emitHistory()
   }
 
-  /** 結合の先頭行だけを消したとき、表示されていた値を残った行へ引き継ぐ */
+  /** When only the first row of a merge is removed, passes the displayed value to the remaining row */
   private keepMergedValues(merges: Range[], items: RowItem[]): Op[] {
     const gone = new Set(items.map((i) => i.source))
     return merges.flatMap((m): Op[] => {
@@ -3607,7 +3607,7 @@ export class Grid {
 
   private perform(ops: Op[], source: ChangeSource): void {
     this.copied = null
-    // 通知は反映した順に送る。受け手が同じ順で適用すれば、手元のデータを同じ状態に保てる
+    // Send events in the order changes were applied. A listener that applies them in the same order keeps its data in the same state
     const events: (() => void)[] = []
     let sets: Change[] = []
     const flush = () => {
@@ -3670,7 +3670,7 @@ export class Grid {
     for (const x of this.model.extras) x.values.clear()
     this.staleFormulas()
     if (structural) this.wholeStale = true
-    // ページの行数がずれないように切り直す。並べ替えや絞り込みの間は、足した行がすぐ別のページへ移らないよう、次に開くまで待つ
+    // Divide the pages again to keep their number of rows. While sorted or filtered, wait until the next time a page is opened, so that added rows do not jump to another page at once
     if ((this.nested || this.details.size) && ops.some((op) => op.type === 'insert' || op.type === 'remove' || op.type === 'move')) stale = true
     if (stale || (structural && this.opts.pagination && !this.opts.remoteData && !this.sorts.length && !this.filters.size)) this.refreshView()
     else if (structural || resized) this.layout()
@@ -3712,7 +3712,7 @@ export class Grid {
   private insertOp(row: number, rows: Row[]): Op {
     const { view } = this.model
     const at = clamp(row, 0, this.rowCount)
-    // 並べ替え・絞り込み中は、画面で直前にある行のすぐ後ろへ入れる
+    // While sorted or filtered, insert right after the row that comes just before it on screen
     const below = view ? view.findIndex((s, v) => v >= at && s >= 0) : -1
     const above = view && view[at] < 0 ? view.findLastIndex((s, v) => v < at && s >= 0) : -1
     const source = !view ? at : above >= 0 ? view[above] + 1 : at < this.rowCount && below >= 0 ? view[below] : this.opts.pagination && at ? view[at - 1] + 1 : this.model.rows.length
@@ -3746,7 +3746,7 @@ export class Grid {
     this.insertRows(at, Array.from({ length: n }, () => {
       const row = this.newRow()
       if (tree && near) writeCell(row, tree.parent, readCell(near, tree.parent) ?? null)
-      // 足した行が、押した場所と同じグループに入るようにする
+      // Put added rows in the same group as the place that was clicked
       if (!tree && near) for (const k of this.groupKeys) if (!this.computed.has(k)) writeCell(row, k, readCell(near, k))
       return row
     }))
@@ -3761,12 +3761,12 @@ export class Grid {
     if (this.rowCount) this.setSelections([this.colsSelection(at, at + cols.length - 1)])
   }
 
-  /** 読み取り専用の列は、画面からは消せない */
+  /** Read-only columns cannot be removed from the screen */
   private get canRemoveCols(): boolean {
     return this.selectedCols().every((c) => !this.cols[c].readOnly)
   }
 
-  /** 行・列全体を選んでいるときの Ctrl++ と Ctrl+-。それ以外はブラウザの拡大・縮小に任せる */
+  /** Ctrl++ and Ctrl+- while whole rows or columns are selected. Otherwise they are left to the browser for zooming */
   private resizeTable(grow: boolean): boolean {
     const kind = this.selections[this.selections.length - 1]?.kind
     const o = this.opts
@@ -3821,14 +3821,14 @@ export class Grid {
     this.change([{ row, col, value: this.toggled(row, col) }], 'edit')
   }
 
-  // ---------------------------------------------------------------- 編集
+  // ---------------------------------------------------------------- Editing
 
   private isTypable(p: Pos): boolean {
     const { type, editor } = this.cols[p.col]
     return type !== 'checkbox' && type !== 'multiselect' && !editor && !this.isReadOnly(p.row, p.col)
   }
 
-  /** 入力欄を選択中のセルに合わせる。編集中は触らない */
+  /** Places the input over the selected cell. Does nothing while editing */
   private syncInput(): void {
     if (this.editing) return
     const a = this.active
@@ -3863,7 +3863,7 @@ export class Grid {
     const box = this.editing
       ? `min-width:${w + 1}px;max-width:${maxW}px;min-height:${h + 1}px;max-height:${maxH}px`
       : `width:${w}px;height:${h}px`
-    // 固定領域の下に潜り込むよう、重なり順を場所で変える
+    // Change the stacking order by place, so that the input goes under the frozen areas
     s.cssText = `left:${x - 1}px;top:${y - 1}px;${box};z-index:${[2, 4, 5][pins]};font-size:${this.fontScale(area.top, area.left)}em`
     const drop = this.picker?.popup ?? this.calendar
     if (drop && this.editing) {
@@ -3872,7 +3872,7 @@ export class Grid {
     }
   }
 
-  /** mode 'type' は文字を打ち始めた編集で、矢印キーで確定して隣へ動ける */
+  /** mode 'type' is an edit started by typing, in which arrow keys confirm and move to the next cell */
   private beginEdit(mode: 'type' | 'edit', fromBar = false): void {
     const a = this.active
     if (!a || this.editing || this.opts.loading) return
@@ -3982,7 +3982,7 @@ export class Grid {
     if (e.row < this.rowCount) this.emit('editEnd', this.cellEvent(e.row, e.col), false)
   }
 
-  /** 編集中の値を、選択範囲のすべてのセルに入れる */
+  /** Enters the value being edited in every selected cell */
   private commitToAll(picked?: { value: unknown }): void {
     const text = this.input.value
     const { row, col } = this.editing!
@@ -4033,7 +4033,7 @@ export class Grid {
     p.items = []
     p.popup.el.replaceChildren(Object.assign(document.createElement('div'), { className: 'rg-wait', textContent: this.t.loading }))
     p.popup.el.hidden = false
-    // 打つたびに問い合わせず、手が止まってから 1 回だけ呼ぶ
+    // Do not ask on every key, but once when typing pauses
     const ask = (p.ask = setTimeout(async () => {
       let found: Option[] = []
       try {
@@ -4041,7 +4041,7 @@ export class Grid {
       } catch (error) {
         reportError(error)
       }
-      // 待っている間に打ち直したり閉じたりしていたら、古い結果は捨てる
+      // Discard old results if the user typed again or closed the list while waiting
       if (this.picker === p && p.ask === ask) this.showOptions(column, found, filtered)
     }, filtered ? 200 : 0) as unknown as number)
   }
@@ -4050,7 +4050,7 @@ export class Grid {
     const p = this.picker!
     const q = this.input.value
     p.items = hits
-    // 自由入力の列では、打った文字をそのまま確定できるよう候補を選んでおかない
+    // In columns that accept free text, select no choice, so that the typed text can be confirmed as is
     p.index = filtered ? (q && hits.length && column.strict !== false ? 0 : -1) : hits.findIndex((o) => o.label === q)
     p.popup.el.replaceChildren(
       ...hits.map((o, i) => {
@@ -4088,7 +4088,7 @@ export class Grid {
     p.popup.el.children[p.index]?.scrollIntoView({ block: 'nearest' })
   }
 
-  // ---------------------------------------------------------------- コピー、貼り付け、フィル
+  // ---------------------------------------------------------------- Copy, paste and fill
 
   private withTitles = false
 
@@ -4101,22 +4101,22 @@ export class Grid {
   }
 
   private copyFired = false
-  /** 最後にコピーした内容。クリップボードを読めない場所（http のページ）での貼り付けに使う */
+  /** What was copied last. Used for pasting where the clipboard cannot be read, such as on http pages */
   private ownCopy: { text: string; html?: string } | null = null
 
-  /** メニューやボタンからのコピー */
+  /** Copying from the menu or a button */
   private copyNow(name: 'copy' | 'cut'): void {
     this.focus()
     this.copyFired = false
     document.execCommand(name)
     if (this.copyFired) return
-    // 文字を選んでいないと copy が起きないブラウザでは、直接書き込む
+    // In browsers where copy does not fire without selected text, write to the clipboard directly
     this.copyTo((type, text) => {
       if (type === 'text/plain') navigator.clipboard?.writeText(text).catch(() => {})
     }, name === 'cut')
   }
 
-  /** ボタンからの貼り付け。許可を求めるかどうかはブラウザが決める */
+  /** Pasting from a button. The browser decides whether to ask for permission */
   private async pasteNow(): Promise<void> {
     this.focus()
     let from = this.ownCopy
@@ -4156,7 +4156,7 @@ export class Grid {
       this.ownCopy.html = toHtmlTable(rows, local)
       write('text/html', this.ownCopy.html)
     }
-    // 貼り付け先に合わせて参照をずらせるよう、数式は別に覚えておく
+    // Keep formulas separately, so that references can be shifted to the place of pasting
     const formulas = this.opts.formulas ? rows.map((_, i) => this.cols.slice(r.left, r.right + 1).map((c) => {
       const raw = this.getRawValue(r.top + i, c.key)
       return isFormula(raw) ? raw : null
@@ -4173,7 +4173,7 @@ export class Grid {
     this.emit('copy', rows, r, cut)
   }
 
-  /** 届いていない行を空のままコピーしてしまわないよう、先に取ってくる */
+  /** Loads rows that have not arrived first, so that they are not copied as empty */
   private readyToCopy(r: Range): boolean {
     let missing = 0
     for (let row = r.top; row <= r.bottom; row++) if (!this.isRowLoaded(row)) missing++
@@ -4190,7 +4190,7 @@ export class Grid {
   private notice: HTMLElement | null = null
   private noticeTimer = 0
 
-  /** 下のほうに、短い知らせを数秒だけ出す */
+  /** Shows a short message near the bottom for a few seconds */
   private notify(text: string): void {
     if (!this.notice) {
       this.notice = document.createElement('div')
@@ -4241,19 +4241,19 @@ export class Grid {
     if (custom) data = custom
     const h = data.length
     const w = data.reduce((n, line) => Math.max(n, line.length), 1)
-    // 選択範囲がコピー元の整数倍なら、範囲いっぱいに繰り返す
+    // If the selection is a whole multiple of the copied range, repeat to fill it
     const across = r.right - r.left + 1
     const down = r.bottom - r.top + 1
     const tile = across % w === 0 && down % h === 0
     const height = tile ? down : h
     const width = Math.min(tile ? across : w, this.colCount - r.left)
-    // 途中のページで行を足すと次のページの行の間に割り込むので、はみ出す分は貼らない
+    // Adding rows on a page in the middle would push between rows of the next page, so what does not fit is not pasted
     const { page, pageCount } = this.getPage()
     const missing = page < pageCount ? 0 : Math.min(r.top + height - this.rowCount, this.opts.maxRows - this.model.rows.length)
     const before: Op[] = missing > 0 && this.opts.allowInsertRow && !this.opts.readOnly
       ? [this.insertOp(this.rowCount, Array.from({ length: missing }, () => this.newRow()))]
       : []
-    // 複数セルを貼る場所の結合は、値を落とさないよう貼り付ける側の形に置き換える
+    // When pasting several cells, replace merges there with those being pasted, so that no value is lost
     if (!this.model.view && !this.opts.readOnly && this.opts.allowMerge && !(h === 1 && w === 1)) {
       const area = { top: r.top, left: r.left, bottom: r.top + height - 1, right: r.left + width - 1 }
       const total = this.rowCount + (before.length ? missing : 0)
@@ -4285,7 +4285,7 @@ export class Grid {
         cells.push({ row: r.top + i, col: r.left + j, value })
       }
     }
-    // 同じグリッドからのコピーなら、書式も一緒に貼る（コメントは除く）
+    // When copied from the same grid, paste the formats too (but not comments)
     const formats = this.copiedFormats?.text === text.replace(/\r?\n/g, '\r\n') && !custom && this.opts.allowFormat ? this.copiedFormats.cells : null
     this.batch(() => {
       this.change(cells, 'paste', before)
@@ -4300,7 +4300,7 @@ export class Grid {
     this.setSelections([{ anchor, active: anchor, head: this.bound({ row: r.top + height - 1, col: r.left + width - 1 }), kind: 'cells' }])
   }
 
-  /** from の値を target まで延ばす。target は from を含み、縦横どちらかにだけ広い */
+  /** Extends the values of from to target. target includes from, and is larger either vertically or horizontally only */
   private fill(from: Range, target: Range): void {
     const cells: CellInput[] = []
     const vertical = target.top !== from.top || target.bottom !== from.bottom
@@ -4311,7 +4311,7 @@ export class Grid {
     const joined = merges.filter((m) => intersects(m, from))
     const before: Op[] = []
     if (joined.length && this.opts.allowMerge) {
-      // 結合を含む範囲は、連番にせず結合ごと繰り返す
+      // A range with merges is repeated with its merges, not continued as a series
       const size = end - start + 1
       const kept = merges.filter((m) => !intersects(m, target) || joined.includes(m))
       const copies: Range[] = []
@@ -4347,7 +4347,7 @@ export class Grid {
     this.setSelections([{ anchor, active: anchor, head: { row: target.bottom, col: target.right }, kind: 'cells' }])
   }
 
-  /** Ctrl+D / Ctrl+R。先頭の行（列）を選択範囲へ複製する */
+  /** Ctrl+D / Ctrl+R. Copies the first row (column) to the rest of the selection */
   private duplicate(down: boolean): void {
     const s = this.selections[this.selections.length - 1]
     if (!s) return
@@ -4363,7 +4363,7 @@ export class Grid {
     this.change(cells, 'fill')
   }
 
-  /** フィルハンドルのダブルクリック。左隣（なければ右隣）の列のデータが続く所まで延ばす */
+  /** Double click on the fill handle. Extends as far as the data in the column to the left (or else to the right) */
   private fillDown(): void {
     const r = this.rangeOf(this.selections[0])
     const has = (row: number, col: number) => col >= 0 && col < this.colCount && !isEmpty(this.getValue(row, this.cols[col].key))
@@ -4374,7 +4374,7 @@ export class Grid {
     this.fill(r, { ...r, bottom })
   }
 
-  // ---------------------------------------------------------------- 入力イベント
+  // ---------------------------------------------------------------- Input events
 
   private listen(): void {
     const on = <K extends keyof HTMLElementEventMap>(el: HTMLElement, type: K, fn: (e: HTMLElementEventMap[K]) => void) =>
@@ -4394,7 +4394,7 @@ export class Grid {
       if (e.target === this.input) return
       const grip = (e.target as HTMLElement).closest('.rg-grip')
       if (grip) return this.dragGrip(e, grip.classList.contains('rg-start'))
-      // 指では押したまま動かすとスクロールになるので、離したときに選ぶ
+      // With a finger, press and move scrolls, so select on release
       if (e.pointerType === 'touch') return
       this.press(e)
     })
@@ -4420,7 +4420,7 @@ export class Grid {
     on(this.root, 'paste', (e) => e.target === this.input && !this.opts.loading && this.paste(e))
     on(this.input, 'click', () => {
       if (!this.editing || !this.touch) return
-      // カレンダーや候補を出しているときに入力欄を触ったら、キーボードで打てるようにする
+      // If the input is touched while the calendar or choices are open, allow typing with the keyboard
       this.showKeyboard(true)
       const column = this.cols[this.editing.col]
       if (this.picker && !this.picker.popup.el.isConnected) this.openPicker(column, this.input.value !== this.editing.initial)
@@ -4466,7 +4466,7 @@ export class Grid {
       if (p.level >= this.groups[p.col].length && !this.edgeAt(e)) this.emit('headerClick', this.cols[p.col].key, e)
       return
     }
-    // ドラッグで範囲を選んだときの click は含めない
+    // Leave out the click after a range was selected by dragging
     const s = this.selections[this.selections.length - 1]
     const o = this.origin(p)
     if (p.inside && s && this.isSingle(s) && s.active.row === o.row && s.active.col === o.col) this.emit('cellClick', this.cellEvent(o.row, o.col), e)
@@ -4474,7 +4474,7 @@ export class Grid {
 
   private onKey(e: KeyboardEvent): void {
     if (this.opts.loading && e.key !== 'Tab') return e.preventDefault()
-    // 変換中のキーは日本語入力のもの。確定の Enter でセルを確定させない（229 は Safari 向け）
+    // Keys during composition belong to the IME. The Enter that confirms it must not confirm the cell (229 is for Safari)
     if (e.isComposing || e.keyCode === 229) return
     if (this.opts.beforeKeyDown?.(e) === false) {
       e.preventDefault()
@@ -4489,7 +4489,7 @@ export class Grid {
     e.stopPropagation()
   }
 
-  /** 処理したら true */
+  /** Returns true if handled */
   private editKey(e: KeyboardEvent, ctrl: boolean): boolean {
     const p = this.picker
     const arrows: Record<string, [number, number]> = { ArrowUp: [-1, 0], ArrowDown: [1, 0], ArrowLeft: [0, -1], ArrowRight: [0, 1] }
@@ -4540,7 +4540,7 @@ export class Grid {
 
   private selectKey(e: KeyboardEvent, ctrl: boolean): boolean {
     if (ctrl && !e.altKey) {
-      // 行をすべて消して選択がなくなっていても、元に戻せるようにする
+      // Allow undo even if all rows were removed and there is no selection
       const k = e.key.toLowerCase()
       if (k === 'z' || k === 'y') {
         if (k === 'y' || e.shiftKey) this.redo()
@@ -4577,7 +4577,7 @@ export class Grid {
       case 'Home': this.go({ row: ctrl ? this.visibleRow(0, 1) : from.row, col: this.visibleCol(0, 1) }, e.shiftKey); return true
       case 'End': this.go({ row: ctrl ? this.visibleRow(this.rowCount - 1, -1) : from.row, col: this.visibleCol(this.colCount - 1, -1) }, e.shiftKey); return true
       case 'Tab': {
-        // 端のセルではブラウザに任せ、キーボードだけでグリッドの外へ出られるようにする
+        // Leave Tab to the browser at the outer cells, so that the keyboard alone can leave the grid
         const area = this.areaOf(a)
         const atEnd = e.shiftKey ? a.row === 0 && a.col === 0 : area.bottom === this.rowCount - 1 && area.right === this.colCount - 1
         if (atEnd && this.isSingle(this.selections[this.selections.length - 1])) return false
@@ -4623,7 +4623,7 @@ export class Grid {
       return true
     }
     if (!ctrl || e.altKey) return false
-    // 日本語配列では Shift+; が +
+    // On Japanese keyboards, Shift+; is +
     if (e.key === '+' || e.key === '-') return this.resizeTable(e.key === '+')
     switch (e.key.toLowerCase()) {
       case 'a': this.selectAll(); return true
@@ -4643,7 +4643,7 @@ export class Grid {
         this.toggleMerge()
         return true
       case 'r':
-        // 1列だけのときは、再読み込みの Ctrl+R を奪わない
+        // With only one column, do not take over Ctrl+R, which reloads the page
         if (this.rangeOf(this.selections[this.selections.length - 1]).left === this.rangeOf(this.selections[this.selections.length - 1]).right) return false
         this.duplicate(false)
         return true
@@ -4670,7 +4670,7 @@ export class Grid {
     }
   }
 
-  /** 見出しの境目にいれば、大きさを変える対象を返す */
+  /** Returns what to resize if the pointer is on the edge of a header */
   private edgeAt(e: MouseEvent): { axis: 'col' | 'row'; index: number } | null {
     const p = this.locate(e)
     if (p.inHead === p.inSide || p.inFoot) return null
@@ -4752,7 +4752,7 @@ export class Grid {
     }, { x: kind !== 'rows', y: kind !== 'cols' })
   }
 
-  /** 押した場所の要素。つまみは、動かさずに離したときには無いものとして、その下を触ったことにする */
+  /** Element at the pressed place. A handle released without moving is ignored, as if what is under it was touched */
   private under(e: MouseEvent): HTMLElement {
     const el = e.target as HTMLElement
     if (!el.closest('.rg-grip')) return el
@@ -4760,11 +4760,11 @@ export class Grid {
     return (root.elementsFromPoint(e.clientX, e.clientY).find((x) => !x.closest('.rg-grip')) ?? this.view) as HTMLElement
   }
 
-  // ---------------------------------------------------------------- 指での範囲選択
+  // ---------------------------------------------------------------- Range selection by touch
 
-  /** 選択範囲の左上と右下のつまみと、その近くに出すボタン */
+  /** Handles at the top left and bottom right of the selection, and the buttons shown near them */
   private touchUi: { start: HTMLElement; end: HTMLElement; bar: HTMLElement; fill: HTMLButtonElement } | null = null
-  /** つまみを次に引いたとき、範囲を広げる代わりにオートフィルする */
+  /** The next drag of a handle fills instead of expanding the selection */
   private filling = false
 
   private makeTouch() {
@@ -4775,7 +4775,7 @@ export class Grid {
     }
     const bar = document.createElement('div')
     bar.className = 'rg-touchbar'
-    // 表のセルを触ったことにせず、フォーカスも移さない
+    // Do not treat this as touching a cell, and do not move the focus
     for (const type of ['mousedown', 'pointerdown', 'click', 'dblclick', 'contextmenu']) {
       bar.addEventListener(type, (e) => {
         e.stopPropagation()
@@ -4824,7 +4824,7 @@ export class Grid {
     const right = this.screenX(r.right, g) + this.colAxis.size(r.right)
     const top = this.screenY(r.top, g)
     const bottom = this.screenY(r.bottom, g) + this.rowAxis.size(r.bottom)
-    // 固定した行と列の下に隠れている角には、つまみを出さない
+    // Show no handle at a corner hidden under the frozen rows and columns
     const [x0, x1] = [g.sideW, g.sideW + g.bodyW]
     const [y0, y1] = [g.headH, g.headH + g.bodyH]
     const seenX = (x: number, col: number) => (col < g.fixedCols || col >= g.colTail ? x >= x0 && x <= x1 : x >= x0 + g.frozenW && x <= x1 - g.tailW)
@@ -4835,7 +4835,7 @@ export class Grid {
       el.style.top = `${y}px`
     }
     const grips = this.opts.selectionMode !== 'single'
-    // 行や列の全体を選んでいるときは、見えている範囲の中ほどに置く
+    // When whole rows or columns are selected, place it around the middle of the visible part
     const { kind } = s
     const midX = (x0 + x1) / 2
     const midY = (y0 + y1) / 2
@@ -4857,7 +4857,7 @@ export class Grid {
     ui.fill.setAttribute('aria-pressed', String(this.filling))
     const { offsetWidth: w, offsetHeight: h } = ui.bar
     const gap = 14
-    // 範囲の上、入らなければ下、それも無理なら中の下端
+    // Above the range, or below if it does not fit, or else at the bottom inside
     const y = top - gap - h >= 0 ? top - gap - h : Math.min(bottom + gap, this.size.h - h - 4)
     ui.bar.style.left = `${clamp((Math.max(left, x0) + Math.min(right, x1)) / 2 - w / 2, 4, Math.max(4, this.size.w - w - 4))}px`
     ui.bar.style.top = `${Math.max(4, y)}px`
@@ -4866,7 +4866,7 @@ export class Grid {
   private dragGrip(e: PointerEvent, start: boolean): void {
     const s = this.selections[this.selections.length - 1]
     if (!s) return
-    // つまみが隠れても途切れないよう、指の動きは表の側で受け続ける
+    // Follow the finger on the grid, so that the drag continues even if the handle disappears
     this.view.setPointerCapture(e.pointerId)
     if (this.filling) {
       this.dragFill(() => (this.filling = false))
@@ -4876,10 +4876,10 @@ export class Grid {
     const g = this.geometry()
     const v = this.view.getBoundingClientRect()
     const fixed = start ? { row: r.bottom, col: r.right } : { row: r.top, col: r.left }
-    // 指とつまみの中心のずれを保つ
+    // Keep the offset between the finger and the center of the handle
     const dx = e.clientX - v.left - (start ? this.screenX(r.left, g) : this.screenX(r.right, g) + this.colAxis.size(r.right))
     const dy = e.clientY - v.top - (start ? this.screenY(r.top, g) : this.screenY(r.bottom, g) + this.rowAxis.size(r.bottom))
-    // 範囲の端は、指にいちばん近い境目に合わせる
+    // Align the edge of the range with the cell border closest to the finger
     const snap = (axis: Axis, i: number, at: number, stay: number) => {
       const past = at > axis.offset(i) + axis.size(i) / 2
       const end = past ? i : i - 1
@@ -4917,7 +4917,7 @@ export class Grid {
       this.selectOne(p.row, p.col)
       return this.toggle(p.row, p.col)
     }
-    // 選択済みのセルをもう一度触ると編集に入る
+    // Touching a cell that is already selected starts editing
     if (a?.row === p.row && a.col === p.col) this.beginEdit('edit')
     else this.selectOne(p.row, p.col)
   }
@@ -4941,14 +4941,14 @@ export class Grid {
     this.beginEdit('edit')
   }
 
-  /** ドラッグ中の動きを追う。端を越えたら自動でスクロールする */
+  /** Follows a drag. Scrolls automatically past the edges */
   private drag(move: (e: PointerEvent) => void, scroll: { x: boolean; y: boolean }, done?: () => void, cancel?: () => void): void {
     this.endDrag?.()
     const abort = new AbortController()
     let first: PointerEvent | null = null
     let last: PointerEvent | null = null
     let timer = 0
-    // 指は画面の端より外へ出せないので、端に向かって動いているときは、手前から送り始める
+    // A finger cannot go beyond the edge of the screen, so start scrolling earlier when it moves toward the edge
     const near = (moved: number, at: number, min: number, max: number) =>
       last!.pointerType !== 'touch' || Math.abs(moved) < 8 ? 0
         : moved < 0 ? Math.min(0, at - min - EDGE_ZONE) / 3 : Math.max(0, at - max + EDGE_ZONE) / 3
@@ -4996,7 +4996,7 @@ export class Grid {
 
   private lastCheck = -1
 
-  /** 行のチェック。Shift を押していれば、前に押した行からまとめて同じ状態にする */
+  /** Row checkbox. With Shift, sets all rows from the last clicked one to the same state */
   private pressCheck(e: PointerEvent, p: { row: number; inHead: boolean }): void {
     if (p.inHead) return this.checkRows(Array.from({ length: this.rowCount }, (_, i) => i).filter((r) => this.rowAxis.size(r) > 0))
     const on = !this.dataRows(p.row).every((r) => this.model.checked.has(r))
@@ -5006,7 +5006,7 @@ export class Grid {
     this.checkRows(Array.from({ length: Math.abs(from - p.row) + 1 }, (_, i) => top + i).filter((r) => this.rowAxis.size(r) > 0), on)
   }
 
-  /** 選択範囲の枠の上にいるか */
+  /** Whether the pointer is on the frame of the selection */
   private onBorder(e: MouseEvent): boolean {
     const [s] = this.selections
     if (!this.opts.allowMoveCells || this.opts.readOnly || this.selections.length !== 1 || s.kind !== 'cells' || this.editing) return false
@@ -5023,7 +5023,7 @@ export class Grid {
     return Math.min(Math.abs(x - left), Math.abs(x - right), Math.abs(y - top), Math.abs(y - bottom)) <= BORDER_ZONE
   }
 
-  /** 枠をつかんで、範囲ごと別の場所へ動かす。Ctrl（Mac は Option）を押して離すと複製になる */
+  /** Drags the frame to move the range elsewhere. Releasing with Ctrl (Option on Mac) held copies it */
   private dragCells(p: Pos): void {
     const from = this.rangeOf(this.selections[0])
     const grab = { row: clamp(p.row, from.top, from.bottom) - from.top, col: clamp(p.col, from.left, from.right) - from.left }
@@ -5043,13 +5043,13 @@ export class Grid {
       const to = this.fillTarget
       this.fillTarget = null
       this.schedule()
-      // 動かさずに離したら、ふつうのクリックとして扱う
+      // Releasing without moving counts as a normal click
       if (to) this.moveCells(from, to.top, to.left, copy)
       else this.setSelections([{ anchor: { row: p.row, col: p.col }, active: { row: p.row, col: p.col }, head: { row: p.row, col: p.col }, kind: 'cells' }])
     })
   }
 
-  /** 選択済みの見出しをつかんで、行や列を動かす。動かさずに離したら、そこだけを選び直す */
+  /** Drags a selected header to move rows or columns. Releasing without moving selects only that one */
   private dragOrder(name: 'col' | 'row', r: Range, pressed: number): void {
     const byCol = name === 'col'
     const [first, last] = byCol ? [r.left, r.right] : [r.top, r.bottom]
@@ -5093,7 +5093,7 @@ export class Grid {
       if (fillHandle === 'horizontal') p.row = from.bottom
       const dy = p.row > from.bottom ? p.row - from.bottom : Math.min(0, p.row - from.top)
       const dx = p.col > from.right ? p.col - from.right : Math.min(0, p.col - from.left)
-      // 縦横のうち、マス目で遠くまで動いた方向にだけ延ばす
+      // Extend only in the direction, vertical or horizontal, that moved further in cells
       this.fillTarget = !dx && !dy ? null
         : Math.abs(dy) >= Math.abs(dx)
           ? { ...from, top: Math.min(from.top, p.row), bottom: Math.max(from.bottom, p.row) }
@@ -5121,7 +5121,7 @@ export class Grid {
         for (const r of rows) if (this.model.source(r) >= 0) this.model.heights.set(this.model.source(r), Math.max(18, next))
       }
       else {
-        // 選択中の列の境目を動かしたら、選択した列をまとめて同じ幅にする
+        // Resizing one of the selected columns sets all of them to the same width
         const together = this.selections.filter((s) => s.kind === 'cols').map((s) => this.rangeOf(s))
         const cols = together.some((r) => index >= r.left && index <= r.right)
           ? together.flatMap((r) => Array.from({ length: r.right - r.left + 1 }, (_, i) => r.left + i))
@@ -5135,13 +5135,13 @@ export class Grid {
     })
   }
 
-  /** 見えている行の中身に合わせて列幅を決める */
+  /** Sets column widths from the content of the visible rows */
   private idealWidth(col: number): number {
     const column = this.cols[col]
     const first = this.rowAxis.indexAt(this.scrollY)
     const last = Math.min(this.rowCount, first + 200)
     let w = this.textWidth(this.titleOf(col)) + 44
-    // 折れ線の幅は中身では決まらない
+    // The width of a sparkline does not depend on its content
     if (column.type === 'sparkline') return Math.ceil(clamp(Math.max(w, this.opts.colWidth), column.minWidth ?? 40, 600))
     for (let r = first; r < last; r++) {
       const area = this.areaOf({ row: r, col })
@@ -5153,7 +5153,7 @@ export class Grid {
     return Math.ceil(clamp(w, column.minWidth ?? 40, 600))
   }
 
-  // ---------------------------------------------------------------- メニュー
+  // ---------------------------------------------------------------- Menus
 
   private openPopup(closed?: () => void): Popup {
     this.popup?.close()
@@ -5170,7 +5170,7 @@ export class Grid {
   private openContextMenu(e: MouseEvent): void {
     if (!this.opts.contextMenu || e.target === this.input) return
     e.preventDefault()
-    // 指の長押しでは、まだ選んでいないセルの上なら、そこを選んでから開く
+    // For a long press on a cell that is not selected, select it before opening the menu
     const p = this.locate(e)
     if (this.touch && p.inside && !p.inHead && !p.inSide && !p.inFoot && !this.getSelection().some((s) => covers(s, p.row, p.col))) this.selectOne(p.row, p.col)
     this.showContextMenu(e.clientX, e.clientY)
@@ -5350,7 +5350,7 @@ export class Grid {
     const { t } = this
     const column = this.cols[this.colIndex(key)]
     const values = new Set<string>()
-    // 届いた分だけを並べると、それが全部に見えてしまうので、値の一覧は出さない
+    // A list of only the loaded values would look like all of them, so do not show the list of values
     for (const r of this.remote ? [] : this.model.rows) values.add(this.displayText(this.read(r, key), column))
     const sorted = [...values].sort(new Intl.Collator(this.lang.tag, { numeric: true }).compare)
     const current = this.filters.get(key)
@@ -5390,7 +5390,7 @@ function applyFormat(el: HTMLElement, f: CellFormat): void {
   if (f.fontSize) s.fontSize = `${f.fontSize / FONT_SIZE}em`
   if (f.background) {
     s.background = f.background
-    // 背景は明るい色が前提なので、暗いテーマでも文字を読めるようにする
+    // Background colors are assumed to be light, so keep the text readable in the dark theme too
     s.color = '#1b1e24'
   }
   if (f.color) s.color = f.color
@@ -5409,7 +5409,7 @@ function stripUndefined<T extends object>(o: T): T {
   return Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined)) as T
 }
 
-/** 両端に固定する数を、[手前の固定の終わり, 奥の固定の始まり] で返す。狭い画面では、固定で表示領域が埋まらないように減らす */
+/** Returns the number to freeze at both ends, as [end of the near part, start of the far part]. Fewer are frozen on narrow screens, so that they do not fill the viewport */
 function pinned(axis: Axis, head: number, tail: number, room: number): [number, number] {
   let from = clamp(head, 0, axis.count)
   let to = Math.max(from, axis.count - Math.max(0, tail))

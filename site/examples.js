@@ -1,6 +1,6 @@
-// 説明に出す例。画面に出るコードはこの関数の中身そのものなので、説明と動きがずれない。
-// t('英語', '日本語') は、表示中の言語の文字に置き換えて見せる。
-/** 説明用の架空の受注データ */
+// Examples shown in the docs. The code on the page is the body of these functions, so the text and the behavior stay the same.
+// t('English', 'Japanese') is replaced with the text of the current language.
+/** Made-up order data for the docs */
 export function orders(count, t) {
   const customers = [t('Aoba Stores', '青葉商店'), t('Konan Works', '港南製作所'), t('Green Industry', 'みどり工業'), t('North Star Electric', '北斗電機'), t('Sakura Foods', 'さくら食品'), t('Birch Lumber', '白樺木材')]
   const products = [t('Hex bolt M8', '六角ボルト M8'), t('Steel plate 2 mm', 'ステンレス板 2mm'), t('Plastic case S', '樹脂ケース 小'), t('Cable duct', '配線ダクト'), t('Bearing 6204', '軸受 6204'), t('Packing set', '梱包材セット')]

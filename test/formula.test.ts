@@ -8,7 +8,7 @@ const sheet = (rows: unknown[][]) => {
 const T = [['りんご', 3, 100, '2026-01-30'], ['みかん', 4, 50, '2026-02-15'], ['りんご', 5, 120, null], [null, null, null, null]]
 const calc = (f: string) => sheet([...T.map((r) => [...r, null]), [f, null, null, null, null]]).value(4, 0)
 
-describe('数式', () => {
+describe('formulas', () => {
   test.each([
     ['=1+2*3', 7], ['=(1+2)*3', 9], ['=-2^2', 4], ['=2^3^2', 64], ['=10%', 0.1], ['=0.1+0.2', 0.3], ['="a"&1&TRUE', 'a1TRUE'], ['="a""b"', 'a"b'], ['=1<2', true], ['="A"="a"', true], ['=1/0', '#DIV/0!'], ['=1+', '#ERROR!'], ['=foo(1)', '#NAME?'], ['="x"*2', '#VALUE!'],
     ['=B1*C1', 300], ['=b2', 4], ['=SUM(B1:B4)', 12], ['=SUM(B:B)', 12], ['=SUM(B1:C2,10)', 167], ['=AVERAGE(B1:B4)', 4], ['=COUNT(A1:C4)', 6], ['=COUNTA(A1:A4)', 3], ['=COUNTBLANK(A1:A4)', 1], ['=MAX(D1:D4)', '2026-02-15'], ['=MIN(B1:B3)', 3], ['=MEDIAN(B1:B3)', 4],
@@ -21,7 +21,7 @@ describe('数式', () => {
     ['=Z1', '#REF!'], ['=A99', '#REF!'], ['=A5', '#CYCLE!'], ['=IFERROR(A5,1)', 1], ['=SUM(A:A)', '#CYCLE!'], ['=constructor(1)', '#NAME?'], ['=LOG10(100)', 2],
   ])('%s', (f, want) => expect(calc(f)).toEqual(want))
 
-  test('長い連鎖でも計算でき、循環は見つける', () => {
+  test('calculates long chains and finds cycles', () => {
     const rows: unknown[][] = Array.from({ length: 20000 }, (_, i) => [i ? `=A${i}+1` : 1])
     const e = sheet(rows)
     expect(e.value(19999, 0)).toBe(20000)
@@ -29,13 +29,13 @@ describe('数式', () => {
     e.clear()
     expect(e.value(19999, 0)).toBe('#CYCLE!')
   })
-  test('参照をずらす', () => {
+  test('shifts references', () => {
     expect(shiftFormula('=A1+$B$2+SUM(C3:$D4)&"A1"', 1, 2)).toBe('=C2+$B$2+SUM(E4:$D5)&"A1"'.replace('E4:$D5', '$D4:E5'))
     expect(shiftFormula('=A1', -1, 0)).toBe('=#REF!')
     expect(shiftFormula('=LOG10(A1)', 1, 0)).toBe('=LOG10(A2)')
     expect(shiftFormula('=SUM(B:B)', 1, 1)).toBe('=SUM(C:C)')
   })
-  test('行の削除に合わせて縮め、なくなれば #REF!', () => {
+  test('shrinks when rows are removed, and becomes #REF! when nothing is left', () => {
     const gone = (i: number) => (i === 1 ? -1 : i > 1 ? i - 1 : i)
     const move = (f: string) => rewriteRefs(f, (r) => { const y = mapSpan(r.top, r.bottom, gone); return y && { ...r, top: y[0], bottom: y[1] } })
     expect(move('=SUM(A1:A5)+A2+A3')).toBe('=SUM(A1:A4)+#REF!+A2')

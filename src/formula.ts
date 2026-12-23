@@ -1,6 +1,6 @@
 import { formatIsoDate, isIsoDate, parseNumber } from './cellTypes'
 
-/** '#DIV/0!' のような計算の失敗。値と同じように式の中を伝わる */
+/** A failed calculation such as '#DIV/0!'. It passes through formulas like a value */
 export class FormulaError {
   constructor(readonly code: string) {}
 }
@@ -16,7 +16,7 @@ const SYNTAX = new FormulaError('#ERROR!')
 
 export const isFormula = (v: unknown): v is string => typeof v === 'string' && v.length > 1 && v[0] === '='
 
-/** 参照する範囲。row と col は 0 から。A:A のような列全体は bottom が Infinity */
+/** Referenced range. row and col start at 0. For a whole column such as A:A, bottom is Infinity */
 export interface Ref {
   top: number
   left: number
@@ -24,7 +24,7 @@ export interface Ref {
   right: number
 }
 
-// ---------------------------------------------------------------- 字句と参照の書き換え
+// ---------------------------------------------------------------- Tokens and rewriting references
 
 type Token = { at: number; end: number } & (
   | { type: 'num'; value: number }
@@ -118,7 +118,7 @@ function tokenize(text: string): Token[] | null {
 
 function refText(r: Ref, abs: [boolean, boolean, boolean, boolean], single: boolean): string {
   const col = (c: number, fixed: boolean) => `${fixed ? '$' : ''}${columnName(c)}`
-  // ずらした結果、両端が入れ替わったら、$ の印ごと入れ替える
+  // If shifting swapped the two ends, swap them together with their $ marks
   if (r.left > r.right) return refText({ ...r, left: r.right, right: r.left }, [abs[0], abs[3], abs[2], abs[1]], single)
   if (r.top > r.bottom) return refText({ ...r, top: r.bottom, bottom: r.top }, [abs[2], abs[1], abs[0], abs[3]], single)
   if (r.bottom === Infinity) return `${col(r.left, abs[1])}:${col(r.right, abs[3])}`
@@ -126,7 +126,7 @@ function refText(r: Ref, abs: [boolean, boolean, boolean, boolean], single: bool
   return single ? cell(r.top, r.left, 0) : `${cell(r.top, r.left, 0)}:${cell(r.bottom, r.right, 2)}`
 }
 
-/** 式の中の参照を置き換える。null を返した参照は #REF! になる */
+/** Replaces the references in a formula. A reference for which null is returned becomes #REF! */
 export function rewriteRefs(text: string, to: (r: Ref, abs: [boolean, boolean, boolean, boolean]) => Ref | null): string {
   const tokens = tokenize(text)
   if (!tokens) return text
@@ -141,7 +141,7 @@ export function rewriteRefs(text: string, to: (r: Ref, abs: [boolean, boolean, b
   return out + text.slice(from)
 }
 
-/** 式を別のセルへ写すときの、相対参照のずらし */
+/** Shifts relative references when a formula is copied to another cell */
 export const shiftFormula = (text: string, rows: number, cols: number): string => rewriteRefs(text, (r, abs) => {
   const next = {
     top: abs[0] ? r.top : r.top + rows, left: abs[1] ? r.left : r.left + cols,
@@ -151,8 +151,8 @@ export const shiftFormula = (text: string, rows: number, cols: number): string =
 })
 
 /**
- * 行や列の増減・移動のあとの番号へ、範囲の片方の向きを移す。
- * to は消えた番号に -1 を返す。範囲の端が消えたときは、残っている内側の行まで縮める
+ * Moves one direction of a range to the numbers after rows or columns were added, removed or moved.
+ * to returns -1 for a removed number. If an end of the range was removed, the range shrinks to the nearest remaining row inside
  */
 export function mapSpan(from: number, end: number, to: (i: number) => number): [number, number] | null {
   if (end === Infinity) return [0, Infinity]
@@ -164,7 +164,7 @@ export function mapSpan(from: number, end: number, to: (i: number) => number): [
   return [Math.min(to(a), to(b)), Math.max(to(a), to(b))]
 }
 
-// ---------------------------------------------------------------- 構文
+// ---------------------------------------------------------------- Syntax
 
 type Node =
   | { type: 'value'; value: unknown }
@@ -241,7 +241,7 @@ function parse(text: string): Node | null {
   }
 }
 
-// ---------------------------------------------------------------- 値の扱い
+// ---------------------------------------------------------------- Values
 
 const DAY = 86_400_000
 const EPOCH = Date.UTC(1899, 11, 30)
@@ -258,7 +258,7 @@ export function toSerial(v: string): number {
 
 const two = (n: number) => String(n).padStart(2, '0')
 
-/** 日数で表した数を、日付や時刻の文字にする */
+/** Turns a number of days into date or time text */
 export function fromSerial(n: number, kind: 'date' | 'time' | 'datetime'): string {
   const d = new Date(EPOCH + Math.round(n * 86400) * 1000)
   if (Number.isNaN(d.getTime())) return NUM.code
@@ -292,11 +292,11 @@ function bool(v: unknown): boolean {
 
 const tidy = (n: number) => {
   if (!Number.isFinite(n)) throw NUM
-  // 0.1 + 0.2 のような誤差を見せない
+  // Do not show errors like that of 0.1 + 0.2
   return Number(n.toPrecision(15))
 }
 
-/** 数 < 文字 < 真偽。文字の大小は区別しない */
+/** Numbers < text < booleans. Text is compared without regard to case */
 function compare(a: unknown, b: unknown): number {
   if (a instanceof FormulaError) throw a
   if (b instanceof FormulaError) throw b
@@ -312,7 +312,7 @@ function compare(a: unknown, b: unknown): number {
   return x < y ? -1 : x > y ? 1 : 0
 }
 
-/** COUNTIF などの条件。">=10"、"<>済"、"*商店" の形も受ける */
+/** Conditions of COUNTIF and others. Also accepts forms like ">=10", "<>done" and "*store" */
 function criteria(c: unknown): (v: unknown) => boolean {
   if (typeof c !== 'string') return (v) => !(v instanceof FormulaError) && !blank(v) === !blank(c) && compare(v, c) === 0
   const [, op, rest] = /^(<=|>=|<>|=|<|>)?([\s\S]*)$/.exec(c)!
@@ -336,7 +336,7 @@ function criteria(c: unknown): (v: unknown) => boolean {
   }
 }
 
-/** TEXT 関数の表示形式。数値と日付のよく使う記号だけ */
+/** Formats of the TEXT function. Only the common symbols for numbers and dates */
 function formatText(v: unknown, f: string): string {
   if (/[ymdhs]|a{3,4}/i.test(f.replace(/"[^"]*"/g, ''))) {
     const n = num(v)
@@ -351,7 +351,7 @@ function formatText(v: unknown, f: string): string {
         case 'd': return m.length > 2 ? new Intl.DateTimeFormat('en', { weekday: m.length === 4 ? 'long' : 'short', timeZone: 'UTC' }).format(d) : pad(d.getUTCDate())
         case 'h': return pad(h)
         case 's': return pad(d.getUTCSeconds())
-        // 時のうしろか秒の前の m は、月ではなく分
+        // m after hours or before seconds means minutes, not months
         default: return pad(/h[^a-z]*$/i.test(f.slice(0, at)) || /^m+[^a-z]*s/i.test(f.slice(at)) ? d.getUTCMinutes() : mo)
       }
     })
@@ -366,17 +366,17 @@ function formatText(v: unknown, f: string): string {
   return (f.slice(0, m.index) + body + m[3] + f.slice(m.index + m[0].length)).replace(/"/g, '')
 }
 
-// ---------------------------------------------------------------- 計算
+// ---------------------------------------------------------------- Calculation
 
-/** 計算の相手になる表。row と col は 0 から */
+/** The grid to calculate on. row and col start at 0 */
 export interface FormulaSheet {
   rowCount: number
   colCount: number
-  /** 計算前の値 */
+  /** Value before calculation */
   raw: (row: number, col: number) => unknown
 }
 
-/** 深い連鎖で実行時の上限に当たらないよう、先に計算しておくべきセルを知らせる */
+/** Reports a cell that must be calculated first, so that long chains do not reach the runtime stack limit */
 class Pending {
   constructor(readonly cell: number) {}
 }
@@ -401,12 +401,12 @@ export class FormulaEngine {
 
   constructor(private sheet: FormulaSheet) {}
 
-  /** 値が変わったら呼ぶ。次に読むときに計算し直す */
+  /** Call this when a value changes. Cells are calculated again the next time they are read */
   clear(): void {
     this.cache.clear()
   }
 
-  /** 計算した値。失敗なら '#DIV/0!' のような文字 */
+  /** Calculated value, or text such as '#DIV/0!' if it failed */
   value(row: number, col: number): unknown {
     const raw = this.sheet.raw(row, col)
     if (!isFormula(raw)) return raw
@@ -449,7 +449,7 @@ export class FormulaEngine {
       const node = parseCached(raw)
       result = node ? this.single(this.run(node, row, col)) : SYNTAX
       if (typeof result === 'number') result = tidy(result)
-      // 空のセルをそのまま参照したときは 0（Excel と同じ）
+      // A direct reference to an empty cell gives 0, as in Excel
       if (result === null || result === undefined) result = 0
     } catch (e) {
       if (!(e instanceof FormulaError)) throw e
@@ -492,7 +492,7 @@ export class FormulaEngine {
   private call(name: string, args: Node[], row: number, col: number): unknown {
     const any = (i: number) => this.run(args[i], row, col)
     const one = (i: number): unknown => (i < args.length ? this.single(any(i)) : undefined)
-    // 値の失敗だけを捕まえる。先に計算すべきセルの知らせは通す
+    // Catch only failed values. Let the report of a cell to calculate first pass through
     const attempt = (i: number): unknown => {
       try {
         return one(i)
@@ -567,7 +567,7 @@ function binary(op: string, a: unknown, b: unknown): unknown {
   const y = num(b)
   if (op === '+' || op === '-') {
     const n = op === '+' ? x + y : x - y
-    // 日付に日数を足し引きした結果は、日付のままにする
+    // A date plus or minus days stays a date
     if (isDateLike(a) && !isDateLike(b)) return fromSerial(n, a.length > 10 || !Number.isInteger(y) ? 'datetime' : 'date')
     if (op === '+' && isDateLike(b) && !isDateLike(a)) return fromSerial(n, b.length > 10 || !Number.isInteger(x) ? 'datetime' : 'date')
     return tidy(n)
@@ -578,11 +578,11 @@ function binary(op: string, a: unknown, b: unknown): unknown {
   return x / y
 }
 
-// ---------------------------------------------------------------- 関数
+// ---------------------------------------------------------------- Functions
 
 const flat = (args: unknown[]): unknown[] => args.flatMap((a) => (a instanceof Matrix ? a.cells.flat() : [a]))
 
-/** 範囲の中の数だけを取り出す。直接書いた値は、文字でも数として読む */
+/** Takes only the numbers from ranges. A value written directly is read as a number even if it is text */
 function numbers(args: unknown[]): number[] {
   const out: number[] = []
   for (const a of args) {
@@ -612,7 +612,7 @@ const missing = (): never => {
 }
 const sum = (list: number[]) => list.reduce((a, b) => a + b, 0)
 
-/** 条件に合う位置の、集計する側の値を集める */
+/** Collects the values to total at the positions that meet the conditions */
 function pickIfs(pairs: unknown[], target?: unknown): unknown[] {
   const tests = Array.from({ length: Math.floor(pairs.length / 2) }, (_, i) => ({ cells: flat([pairs[i * 2]]), ok: criteria(scalar(pairs[i * 2 + 1])) }))
   if (!tests.length) throw VALUE
@@ -632,7 +632,7 @@ function variance(list: number[], sample: boolean): number {
   return sum(list.map((v) => (v - m) ** 2)) / (list.length - (sample ? 1 : 0))
 }
 
-/** 日付だけの範囲では、日付のまま最小・最大を返す */
+/** For ranges with only dates, returns the smallest or largest as a date */
 function extreme(args: unknown[], sign: 1 | -1): unknown {
   const all = numbers(args)
   if (all.length) return all.reduce((a, b) => (sign * (b - a) > 0 ? b : a))
@@ -642,7 +642,7 @@ function extreme(args: unknown[], sign: 1 | -1): unknown {
 
 function round(v: number, digits: number, how: (n: number) => number): number {
   const p = 10 ** Math.abs(Math.trunc(digits))
-  // 1.005 を 100 倍したときの誤差で、丸めの向きが変わらないようにする
+  // Keep the error made by multiplying 1.005 by 100 from changing the direction of rounding
   const scaled = Number((digits >= 0 ? Math.abs(v) * p : Math.abs(v) / p).toPrecision(15))
   const r = how(scaled)
   return Math.sign(v) * (digits >= 0 ? r / p : r * p)
@@ -661,7 +661,7 @@ const localNow = () => {
   return { date: `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}`, time: `${two(d.getHours())}:${two(d.getMinutes())}` }
 }
 
-/** 完全一致か、並べ替え済みの中で越えない最大（最小）の位置。なければ -1 */
+/** Position of an exact match, or of the largest (smallest) value within the limit in a sorted range. -1 if there is none */
 function position(value: unknown, list: unknown[], mode: number): number {
   if (mode === 0) {
     const same = typeof value === 'string' ? criteria(`=${value}`) : (v: unknown) => !blank(v) && !(v instanceof FormulaError) && compare(v, value) === 0
@@ -871,7 +871,7 @@ const functions: Record<string, (args: unknown[]) => unknown> = {
     return cells[(y || 1) - 1]?.[(x || 1) - 1] === undefined ? (y > cells.length || x > (cells[0]?.length ?? 0) ? REF : null) : cells[(y || 1) - 1][(x || 1) - 1]
   },
 }
-// 新しい名前の別名
+// Aliases with newer names
 for (const [alias, name] of [['STDEV.S', 'STDEV'], ['STDEV.P', 'STDEVP'], ['VAR.S', 'VAR'], ['VAR.P', 'VARP'], ['RANK.EQ', 'RANK']]) functions[alias] = functions[name]
 
 /** Names of the supported functions */

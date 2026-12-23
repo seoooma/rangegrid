@@ -3,7 +3,7 @@ import type { SelectionStats, StatusItem } from './types'
 
 const ITEMS: StatusItem[] = ['rows', 'checked', 'avg', 'count', 'sum', 'min', 'max']
 
-/** 表の下に出す、行数と選択範囲の集計 */
+/** Number of rows and totals of the selection, shown below the grid */
 export class StatusBar {
   readonly el = document.createElement('div')
   private left = document.createElement('span')
@@ -24,7 +24,7 @@ export class StatusBar {
     this.left.textContent = parts.join('　')
   }
 
-  /** 1 セルだけの選択では、集計を出さない */
+  /** Shows no totals when only one cell is selected */
   showStats(s: SelectionStats | null): void {
     const show = (v: number) => this.t.number(Number(v.toPrecision(12)), { maximumFractionDigits: 6 })
     const cells = !s || s.cells < 2 ? [] : this.items.flatMap((k) => {
