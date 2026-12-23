@@ -4,7 +4,7 @@ import { orders } from './examples.js'
 export const samples = [
   {
     id: 'orders', title: ['Orders', '受注一覧'], file: true,
-    about: ['100,000 rows. Select a range and copy it, drag the corner to fill, or right-click to merge.', '10万行の表です。範囲を選んでコピー、角をドラッグして連続入力、右クリックで結合を試せます。'],
+    about: ['100,000 rows. Select a range and copy it, drag the corner to fill, or merge and color cells from the toolbar.', '10万行の表です。範囲を選んでコピー、角をドラッグして連続入力、ツールバーで結合や色付けを試せます。'],
     options: (t) => ({
       data: orders(100000, t), fixedCols: 1, statusBar: true,
       columns: [
@@ -22,7 +22,7 @@ export const samples = [
   },
   {
     id: 'estimate', title: ['Estimate', '見積書'], file: true,
-    about: ['Formulas. Change a quantity or price and the total follows.', '数式の入った表です。数量か単価を変えると、合計も変わります。'],
+    about: ['Formulas. Change a quantity or price and the total follows. Select an amount to see its formula in the formula bar.', '数式の入った表です。数量か単価を変えると、合計も変わります。金額のセルを選ぶと、数式バーに式が出ます。'],
     options: (t) => ({
       formulas: true, minSpareRows: 1, stretchCols: 'last', autoRowHeight: true,
       columns: [
@@ -43,6 +43,33 @@ export const samples = [
       ],
       formats: ['name', 'qty', 'unit', 'sum', 'note'].map((key) => ({ sourceRow: 6, key, format: { bold: true, border: { top: '2px solid #1a5fd0' } } })),
     }),
+  },
+  {
+    id: 'stores', title: ['Heatmap and bars', 'ヒートマップと棒'], file: true,
+    about: ['Heatmaps, icons, bars and sparklines, set per column. Change a number and they follow. Saving as Excel keeps them.', 'ヒートマップ、アイコン、棒、折れ線を、列の設定だけで出しています。数を変えると一緒に変わり、Excel に保存しても残ります。'],
+    options: (t) => {
+      const areas = [t('Shibuya', '渋谷'), t('Ueno', '上野'), t('Umeda', '梅田'), t('Namba', '難波'), t('Sakae', '栄'), t('Tenjin', '天神'), t('Sapporo', '札幌'), t('Sendai', '仙台')]
+      const months = [t('Jan', '1月'), t('Feb', '2月'), t('Mar', '3月'), t('Apr', '4月'), t('May', '5月'), t('Jun', '6月')]
+      const visitors = [
+        [1420, 1380, 1610, 1740, 1690, 1880], [980, 940, 1020, 860, 790, 720], [1210, 1150, 1290, 1340, 1260, 1310], [560, 610, 740, 700, 820, 900],
+        [880, 930, 1090, 1240, 1410, 1530], [1130, 1060, 910, 870, 760, 640], [420, 380, 530, 690, 880, 940], [650, 700, 670, 720, 680, 710],
+      ]
+      const keys = months.map((_, i) => `m${i}`)
+      return {
+        fixedCols: 1,
+        columns: [
+          { key: 'shop', title: t('Store', '店舗'), width: 100 },
+          ...months.map((title, i) => ({ key: keys[i], group: t('Visitors', '来店数'), title, type: 'numeric', width: 72, heatmap: { min: 0, max: 2000 } })),
+          { key: 'trend', title: t('Trend', '推移'), type: 'sparkline', width: 130, compute: (row) => keys.map((k) => row[k]) },
+          { key: 'change', title: t('Change', '前年比'), type: 'numeric', format: { style: 'percent' }, width: 100, icons: 'arrows' },
+          { key: 'profit', title: t('Profit', '利益'), type: 'numeric', format: { useGrouping: true }, width: 140, bar: true },
+        ],
+        data: areas.map((shop, r) => ({
+          shop, ...Object.fromEntries(keys.map((k, i) => [k, visitors[r][i]])),
+          change: [0.12, -0.08, 0, 0.03, 0.21, -0.15, 0.07, 0][r], profit: [380, -150, 210, -40, 520, -210, 160, 90][r],
+        })),
+      }
+    },
   },
   {
     id: 'tasks', title: ['Schedule', '工程表'], file: true,

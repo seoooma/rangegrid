@@ -702,13 +702,13 @@ Set \`touchBar: false\` to hide the buttons.
   'merge-cells': {
     title: ['Merge cells', 'セル結合'],
     body: [`
-Users merge with Ctrl+M or the context menu. Set \`merges\` to start with merged cells. Merges are kept when copying, also to and from Excel.
+Users merge from the toolbar, the context menu or with Ctrl+M. Set \`merges\` to start with merged cells. Merges are kept when copying, also to and from Excel.
 
 {{ex:merge}}
 
 Merging keeps the first value that is not empty. While the grid is sorted, filtered, grouped or split into pages, cells look unmerged, and the merges come back afterwards. Read them with \`getMerges()\`.
 `, `
-利用者は Ctrl+M か右クリックで結合できます。最初から結合しておくには \`merges\` を指定します。Excel との間も含めて、コピーしても結合は保たれます。
+利用者は、ツールバー、右クリック、Ctrl+M で結合できます。最初から結合しておくには \`merges\` を指定します。Excel との間も含めて、コピーしても結合は保たれます。
 
 {{ex:merge}}
 
@@ -718,7 +718,7 @@ Merging keeps the first value that is not empty. While the grid is sorted, filte
   formatting: {
     title: ['Formatting and comments', '書式とコメント'],
     body: [`
-There are two ways to format cells. Formats set by users or with \`setFormat\` belong to a cell and can be saved. \`cells\` calculates the look from the current values, so it suits conditional formatting.
+There are two ways to format cells. Formats set by users, from the toolbar or the context menu, or with \`setFormat\` belong to a cell and can be saved. \`cells\` calculates the look from the current values, so it suits conditional formatting.
 
 {{ex:format}}
 
@@ -727,7 +727,7 @@ const saved = JSON.stringify(grid.getFormats())
 new Grid(element, { data, columns, formats: JSON.parse(saved) })
 \`\`\`
 
-A format can set \`bold\`, \`italic\`, \`underline\`, \`fontSize\`, \`color\`, \`background\`, \`align\`, \`valign\`, \`border\`, \`comment\`, \`readOnly\` and \`className\`. Use \`allowFormat: false\` and \`allowComment: false\` to remove these from the menu.
+A format can set \`bold\`, \`italic\`, \`underline\`, \`fontSize\`, \`color\`, \`background\`, \`align\`, \`valign\`, \`border\`, \`comment\`, \`readOnly\` and \`className\`. Use \`allowFormat: false\` and \`allowComment: false\` to remove these from the toolbar and the menu.
 
 \`fontSize\` is in points, as in Excel. 11 is the normal size of the table, so 22 is twice as large. Rows grow to fit larger text, unless their height was set by hand. For sizes from \`cells\`, turn on \`autoRowHeight\`.
 
@@ -735,7 +735,7 @@ A format can set \`bold\`, \`italic\`, \`underline\`, \`fontSize\`, \`color\`, \
 grid.setFormat({ fontSize: 16, bold: true })
 \`\`\`
 `, `
-書式の付け方は2つあります。利用者や \`setFormat\` が付けた書式はセルに残り、保存できます。\`cells\` はいまの値から見た目を決めるので、条件付き書式に向いています。
+書式の付け方は2つあります。利用者がツールバーや右クリックで付けた書式と、\`setFormat\` で付けた書式はセルに残り、保存できます。\`cells\` はいまの値から見た目を決めるので、条件付き書式に向いています。
 
 {{ex:format}}
 
@@ -744,7 +744,7 @@ const saved = JSON.stringify(grid.getFormats())
 new Grid(element, { data, columns, formats: JSON.parse(saved) })
 \`\`\`
 
-書式に指定できるのは \`bold\`、\`italic\`、\`underline\`、\`fontSize\`、\`color\`、\`background\`、\`align\`、\`valign\`、\`border\`、\`comment\`、\`readOnly\`、\`className\` です。メニューから外すには、\`allowFormat: false\` と \`allowComment: false\` を指定します。
+書式に指定できるのは \`bold\`、\`italic\`、\`underline\`、\`fontSize\`、\`color\`、\`background\`、\`align\`、\`valign\`、\`border\`、\`comment\`、\`readOnly\`、\`className\` です。ツールバーとメニューから外すには、\`allowFormat: false\` と \`allowComment: false\` を指定します。
 
 \`fontSize\` の単位は、Excel と同じポイントです。11 が表のふつうの大きさなので、22 なら 2 倍になります。大きい文字に合わせて行の高さも広がりますが、手で変えた高さはそのままです。\`cells\` で文字サイズを変えるときは、\`autoRowHeight\` を有効にしてください。
 
@@ -760,7 +760,7 @@ Set \`formulas: true\` to calculate text that starts with \`=\`. References are 
 
 {{ex:formula}}
 
-<<Change a quantity above to see the total follow. >>\`getValue\` returns the result, and \`getRawValue\` returns the formula.
+<<Change a quantity above to see the total follow. >>The formula bar above the grid shows the formula of the selected cell. \`getValue\` returns the result, and \`getRawValue\` returns the formula.
 
 - More than 110 functions work, including \`SUMIFS\`, \`VLOOKUP\`, \`XLOOKUP\`, \`IF\` and \`TEXT\`. \`formulaFunctions\` lists them all
 - Write function names in English, separate arguments with commas and use a decimal point, in every language
@@ -772,7 +772,7 @@ If a value only depends on its own row, \`compute\` in [Columns](#columns) is si
 
 {{ex:formula}}
 
-<<上の数量を変えると、合計も変わります。>>\`getValue\` は計算結果を、\`getRawValue\` は式を返します。
+<<上の数量を変えると、合計も変わります。>>表の上の数式バーに、選んだセルの式が出ます。\`getValue\` は計算結果を、\`getRawValue\` は式を返します。
 
 - \`SUMIFS\`、\`VLOOKUP\`、\`XLOOKUP\`、\`IF\`、\`TEXT\` など 110 以上の関数が使えます。一覧は \`formulaFunctions\` で取れます
 - 関数名は英語、引数の区切りは \`,\`、小数点は \`.\` です。どの言語でも同じです
