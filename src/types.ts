@@ -504,6 +504,8 @@ export interface GridOptions extends EventOptions {
   allowMoveCells?: boolean
   /** Autofill handle. 'vertical' or 'horizontal' limits the direction */
   fillHandle?: boolean | 'vertical' | 'horizontal'
+  /** Shows copy, paste and autofill buttons next to a selection made by touch */
+  touchBar?: boolean
   /** What can be selected: one cell, one range, or several ranges with Ctrl */
   selectionMode?: 'single' | 'range' | 'multiple'
   /** Clears the selection on a click outside the grid */

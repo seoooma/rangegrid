@@ -3,6 +3,8 @@ import { en, type Labels } from './labels'
 export type { Labels } from './labels'
 
 const ja: Labels = {
+  paste: '貼り付け', autofill: 'オートフィル', moreActions: 'その他の操作',
+  pasteFailed: 'クリップボードを読み取れませんでした。ブラウザで貼り付けを許可してから、もう一度押してください',
   copy: 'コピー', cut: '切り取り', undo: '元に戻す', redo: 'やり直す', clear: '値を消去',
   insertAbove: '上に行を挿入', insertBelow: '下に行を挿入', removeRows: '行を削除',
   insertLeft: '左に列を挿入', insertRight: '右に列を挿入', removeCols: '列を削除', rename: '列名を変更', newColumn: '新しい列',
@@ -33,6 +35,8 @@ const ja: Labels = {
   columnMenu: '並べ替えと絞り込み', invalid: '入力値が正しくありません', cell: 'セル',
 }
 const zhCN: Labels = {
+  paste: '粘贴', autofill: '自动填充', moreActions: '更多操作',
+  pasteFailed: '无法读取剪贴板。请在浏览器中允许粘贴，然后重试',
   copy: '复制', cut: '剪切', undo: '撤销', redo: '重做', clear: '清除内容',
   insertAbove: '在上方插入行', insertBelow: '在下方插入行', removeRows: '删除行',
   insertLeft: '在左侧插入列', insertRight: '在右侧插入列', removeCols: '删除列', rename: '重命名列', newColumn: '新列',
@@ -64,6 +68,8 @@ const zhCN: Labels = {
 }
 
 const zhTW: Labels = {
+  paste: '貼上', autofill: '自動填滿', moreActions: '更多操作',
+  pasteFailed: '無法讀取剪貼簿。請在瀏覽器中允許貼上，然後再試一次',
   copy: '複製', cut: '剪下', undo: '復原', redo: '重做', clear: '清除內容',
   insertAbove: '在上方插入列', insertBelow: '在下方插入列', removeRows: '刪除列',
   insertLeft: '在左側插入欄', insertRight: '在右側插入欄', removeCols: '刪除欄', rename: '重新命名欄', newColumn: '新欄位',
@@ -95,6 +101,8 @@ const zhTW: Labels = {
 }
 
 const ko: Labels = {
+  paste: '붙여넣기', autofill: '자동 채우기', moreActions: '추가 작업',
+  pasteFailed: '클립보드를 읽을 수 없습니다. 브라우저에서 붙여넣기를 허용한 후 다시 시도하세요',
   copy: '복사', cut: '잘라내기', undo: '실행 취소', redo: '다시 실행', clear: '값 지우기',
   insertAbove: '위에 행 삽입', insertBelow: '아래에 행 삽입', removeRows: '행 삭제',
   insertLeft: '왼쪽에 열 삽입', insertRight: '오른쪽에 열 삽입', removeCols: '열 삭제', rename: '열 이름 변경', newColumn: '새 열',
@@ -126,6 +134,8 @@ const ko: Labels = {
 }
 
 const de: Labels = {
+  paste: 'Einfügen', autofill: 'Ausfüllen', moreActions: 'Weitere Aktionen',
+  pasteFailed: 'Zwischenablage konnte nicht gelesen werden. Erlauben Sie das Einfügen im Browser und versuchen Sie es erneut',
   copy: 'Kopieren', cut: 'Ausschneiden', undo: 'Rückgängig', redo: 'Wiederholen', clear: 'Inhalte löschen',
   insertAbove: 'Zeile oberhalb einfügen', insertBelow: 'Zeile unterhalb einfügen', removeRows: 'Zeilen löschen',
   insertLeft: 'Spalte links einfügen', insertRight: 'Spalte rechts einfügen', removeCols: 'Spalten löschen', rename: 'Spalte umbenennen', newColumn: 'Neue Spalte',
@@ -157,6 +167,8 @@ const de: Labels = {
 }
 
 const fr: Labels = {
+  paste: 'Coller', autofill: 'Recopier', moreActions: 'Autres actions',
+  pasteFailed: 'Impossible de lire le presse-papiers. Autorisez le collage dans le navigateur et réessayez',
   copy: 'Copier', cut: 'Couper', undo: 'Annuler', redo: 'Rétablir', clear: 'Effacer le contenu',
   insertAbove: 'Insérer une ligne au-dessus', insertBelow: 'Insérer une ligne en dessous', removeRows: 'Supprimer les lignes',
   insertLeft: 'Insérer une colonne à gauche', insertRight: 'Insérer une colonne à droite', removeCols: 'Supprimer les colonnes', rename: 'Renommer la colonne', newColumn: 'Nouvelle colonne',
@@ -188,6 +200,8 @@ const fr: Labels = {
 }
 
 const es: Labels = {
+  paste: 'Pegar', autofill: 'Autorrellenar', moreActions: 'Más acciones',
+  pasteFailed: 'No se pudo leer el portapapeles. Permita pegar en el navegador e inténtelo de nuevo',
   copy: 'Copiar', cut: 'Cortar', undo: 'Deshacer', redo: 'Rehacer', clear: 'Borrar contenido',
   insertAbove: 'Insertar fila arriba', insertBelow: 'Insertar fila abajo', removeRows: 'Eliminar filas',
   insertLeft: 'Insertar columna a la izquierda', insertRight: 'Insertar columna a la derecha', removeCols: 'Eliminar columnas', rename: 'Cambiar nombre de columna', newColumn: 'Nueva columna',
@@ -219,6 +233,8 @@ const es: Labels = {
 }
 
 const ptBR: Labels = {
+  paste: 'Colar', autofill: 'Preencher', moreActions: 'Mais ações',
+  pasteFailed: 'Não foi possível ler a área de transferência. Permita colar no navegador e tente novamente',
   copy: 'Copiar', cut: 'Recortar', undo: 'Desfazer', redo: 'Refazer', clear: 'Limpar conteúdo',
   insertAbove: 'Inserir linha acima', insertBelow: 'Inserir linha abaixo', removeRows: 'Excluir linhas',
   insertLeft: 'Inserir coluna à esquerda', insertRight: 'Inserir coluna à direita', removeCols: 'Excluir colunas', rename: 'Renomear coluna', newColumn: 'Nova coluna',

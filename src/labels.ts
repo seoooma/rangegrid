@@ -1,4 +1,6 @@
 export const en = {
+  paste: 'Paste', autofill: 'Autofill', moreActions: 'More actions',
+  pasteFailed: 'Could not read the clipboard. Allow pasting in the browser and try again',
   copy: 'Copy', cut: 'Cut', undo: 'Undo', redo: 'Redo', clear: 'Clear values',
   insertAbove: 'Insert row above', insertBelow: 'Insert row below', removeRows: 'Remove rows',
   insertLeft: 'Insert column left', insertRight: 'Insert column right', removeCols: 'Remove columns', rename: 'Rename column', newColumn: 'New column',

@@ -154,6 +154,15 @@
   cursor: crosshair;
 }
 .rg-handle::after { content: ''; position: absolute; inset: -4px; }
+/* 指で選んだときの、範囲のつまみとボタン */
+.rg-grip { position: absolute; z-index: 6; width: 44px; height: 44px; margin: -22px 0 0 -22px; touch-action: none; cursor: grab; }
+.rg-grip::after { content: ''; position: absolute; inset: 14px; border: 2px solid var(--rg-bg); border-radius: 50%; background: var(--rg-accent); box-shadow: 0 0 0 1px var(--rg-accent); }
+.rg-grip.rg-fill::after { border-radius: 2px; }
+.rg-touchbar { position: absolute; z-index: 7; display: flex; max-width: calc(100% - 8px); padding: 2px; border: 1px solid var(--rg-line); border-radius: 8px; background: var(--rg-bg); box-shadow: var(--rg-shadow); cursor: auto; touch-action: manipulation; }
+.rg-touchbar button { min-width: 44px; height: 40px; padding: 0 12px; border: 0; border-radius: 6px; background: none; color: inherit; font: inherit; white-space: nowrap; }
+.rg-touchbar button[aria-pressed='true'] { background: var(--rg-accent); color: var(--rg-accent-ink); }
+.rg-grip[hidden], .rg-touchbar[hidden], .rg-touchbar button[hidden], .rg:not(.rg-focus) .rg-grip, .rg:not(.rg-focus) .rg-touchbar { display: none; }
+@media (pointer: coarse) { .rg-item { padding-block: 10px; } }
 .rg-input {
   position: absolute;
   margin: 0;

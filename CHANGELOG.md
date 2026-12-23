@@ -2,6 +2,8 @@
 
 ## 0.7.0
 
+- Range selection by touch: round handles at the corners, with buttons for copy, paste and autofill (`touchBar`)
+- A long press on Android opens the menu for the pressed cell
 - Japanese is now imported from `rangegrid/locales` like the other languages, and only English is built in. To keep Japanese menus, call `registerLocales({ ja })`
 - Currency symbols in exported `.xlsx` files no longer use Japanese full-width forms
 - The API guide and this changelog are in English. The documentation site can still be switched to Japanese

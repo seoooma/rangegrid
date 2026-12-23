@@ -391,7 +391,13 @@ Things to try:
 - Drag the small square at the corner: `10, 20, 30` and `Mon, Tue, Wed` continue
 - Drag the edge of the selection to move the cells
 
-On a phone, tap a cell to select it and tap again to edit.
+### On a phone
+
+- Tap a cell to select it, and tap again to edit
+- Drag the round handles at the corners to select a range. Swiping anywhere else scrolls
+- Copy, paste and autofill with the buttons next to the selection. After `Autofill`, the next drag of the handle fills cells instead of selecting
+
+Set `touchBar: false` to hide the buttons.
 
 ### Limit what users can do
 
@@ -996,6 +1002,7 @@ Pass these to `new Grid(element, options)` or as props. Change them later with `
 | `allowRowLayout` | `boolean` | Moving, hiding and freezing rows by the user (default: `true`) |
 | `allowMoveCells` | `boolean` | Moving cells by dragging the edge of the selection. Ctrl copies instead (default: `true`) |
 | `fillHandle` | `boolean \| 'vertical' \| 'horizontal'` | Autofill handle. 'vertical' or 'horizontal' limits the direction (default: `true`) |
+| `touchBar` | `boolean` | Shows copy, paste and autofill buttons next to a selection made by touch (default: `true`) |
 | `selectionMode` | `'single' \| 'range' \| 'multiple'` | What can be selected: one cell, one range, or several ranges with Ctrl (default: `'multiple'`) |
 | `outsideClickDeselects` | `boolean` | Clears the selection on a click outside the grid (default: `false`) |
 | `minSpareRows` | `number` | Number of empty rows always kept at the end (default: `0`) |
