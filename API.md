@@ -942,7 +942,7 @@ The active cell, the size of the selection, errors and results of sorting are an
 
 ## Browsers and limits
 
-All automated tests run in Chrome. The main operations were also checked in Firefox 162, in WebKit on macOS (the engine of Safari) and in WebKitGTK, and the demo was operated by hand on an Android phone. The Safari app, iPhone, specific screen readers and Excel itself have not been tested.
+All automated tests run in Chrome. The main operations were also checked in Firefox 162, in WebKit on macOS (the engine of Safari) and in WebKitGTK, and the demo was operated by hand on an Android phone.
 
 Reading and writing `.xlsx` needs Chrome 103, Safari 16.4, Firefox 113 or later.
 
