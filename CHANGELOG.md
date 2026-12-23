@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.8.0
+
+- Icons (`icons`), bars (`bar`) and lines (`type: 'sparkline'`) in cells, with column settings alone. `writeXlsx` keeps them as icon sets, data bars and sparklines of Excel
+
 ## 0.7.0
 
 - Range selection by touch: round handles at the corners, with buttons for copy, paste and autofill (`touchBar`)

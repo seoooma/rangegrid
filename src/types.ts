@@ -19,8 +19,8 @@ export interface Column {
   key?: Key
   /** Header text. Defaults to A, B, C… */
   title?: string
-  /** How the value is edited, checked and shown. time holds HH:MM, datetime holds YYYY-MM-DD HH:MM, and multiselect holds an array */
-  type?: 'text' | 'numeric' | 'checkbox' | 'select' | 'multiselect' | 'date' | 'time' | 'datetime' | 'password' | 'link'
+  /** How the value is edited, checked and shown. time holds HH:MM, datetime holds YYYY-MM-DD HH:MM, multiselect holds an array, and sparkline holds an array of numbers */
+  type?: 'text' | 'numeric' | 'checkbox' | 'select' | 'multiselect' | 'date' | 'time' | 'datetime' | 'password' | 'link' | 'sparkline'
   /** Width in pixels */
   width?: number
   /** Smallest width a user can drag to. Also the lower limit when stretchCols is on */
@@ -31,6 +31,12 @@ export interface Column {
   align?: 'left' | 'center' | 'right'
   /** Number format for type 'numeric', for example { style: 'currency', currency: 'USD' } */
   format?: Intl.NumberFormatOptions
+  /** Icon chosen by the value, for type 'numeric'. A name alone splits at 0: above, exactly 0, and below */
+  icons?: IconSet | IconOptions
+  /** Bar behind the value, for type 'numeric'. true fits the ends to 0 and the values of the column */
+  bar?: boolean | BarOptions
+  /** Color and range of the line, for type 'sparkline' */
+  sparkline?: SparklineOptions
   /** Choices for 'select' and 'multiselect'. With { value, label }, the label is shown and the value is stored. For 'select', a function receives the typed text and returns the choices, or a promise of them */
   options?: (string | Option)[] | ((query: string, ctx: CellContext) => (string | Option)[] | Promise<(string | Option)[]>)
   /** Value stored for a checked box, in place of true */
@@ -69,6 +75,41 @@ export interface Column {
   editor?: (host: HTMLElement, ctx: EditorContext) => (() => void) | void
   /** Draws the cell yourself. A returned string is shown as text, never as HTML */
   renderer?: (el: HTMLElement, value: any, ctx: CellContext) => string | void
+}
+
+/** Three icons each, listed from high to low: up, side and down for arrows and triangles, green, yellow and red for lights, and check, exclamation and cross for marks */
+export type IconSet = 'arrows' | 'triangles' | 'lights' | 'marks'
+
+export interface IconOptions {
+  set: IconSet
+  /** Smallest values for the middle icon and the high icon, for example [0.5, 0.8] */
+  limits?: [number, number]
+  /** Swaps the high and low icons, for values where less is better */
+  reverse?: boolean
+  /** false shows only the icon */
+  showValue?: boolean
+}
+
+export interface BarOptions {
+  /** Value at the left end. Defaults to 0, or the smallest value if that is negative */
+  min?: number
+  /** Value at the right end. Defaults to the largest value of the column */
+  max?: number
+  /** Any CSS color. Excel files keep #rrggbb and rgb() */
+  color?: string
+  /** Color of bars below 0, which grow to the left */
+  negativeColor?: string
+  /** false shows only the bar */
+  showValue?: boolean
+}
+
+export interface SparklineOptions {
+  /** Any CSS color. Excel files keep #rrggbb and rgb() */
+  color?: string
+  /** Value at the bottom. Defaults to the smallest value of each cell, so set it to compare rows */
+  min?: number
+  /** Value at the top. Defaults to the largest value of each cell */
+  max?: number
 }
 
 export interface Option {

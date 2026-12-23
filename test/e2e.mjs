@@ -1,5 +1,6 @@
 // 実際のブラウザで操作して確かめる。CHROME に実行ファイルのパスを渡すとそれを使う
 import assert from 'node:assert/strict'
+import { execFileSync } from 'node:child_process'
 import { cp, mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises'
 import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
@@ -605,6 +606,47 @@ await test('Excel: 書き出した .xlsx を読み直すと、値、型、書式
   assert.deepEqual(r.o.columns.map((c) => c.type ?? 'text'), ['text', 'numeric', 'date', 'text', 'datetime', 'checkbox', 'text', 'text']); assert.deepEqual(r.o.columns.map((c) => [c.group, c.title].flat().filter(Boolean).join('/')).slice(0, 3), ['基本/名前', '基本/金額', '日'])
   await assert.rejects(run(() => x.readXlsx(new Blob(['nope']))), /Excel/)
   const [d] = await Promise.all([page.waitForEvent('download'), run(() => x.download('a,b', 't.csv'))]); assert.equal(d.suggestedFilename(), 't.csv')
+})
+await test('アイコン、棒、折れ線: 設定だけで描き、編集に付いてくる', async () => {
+  await mount(() => ({
+    data: [{ d: 5, l: 0.9, b: 100, s: [1, 3, 2] }, { d: 0, l: 0.6, b: -100, s: [4, null, 6] }, { d: -5, l: 0.1, b: 50, s: null }, { d: null, l: 'x', b: 0, s: [1, 'x'] }],
+    columns: [{ key: 'd', title: '差', type: 'numeric', icons: 'triangles', bar: { min: -10, max: 10, color: '#00ff00' }, align: 'left' }, { key: 'l', type: 'numeric', icons: { set: 'lights', limits: [0.5, 0.8], showValue: false } }, { key: 'b', type: 'numeric', bar: true }, { key: 's', title: '推移', type: 'sparkline', sparkline: { min: 0 } }, { key: 'r', type: 'numeric', bar: true, compute: (r) => r.b, renderer: () => 'R' }],
+  }))
+  const cell = (r, c) => page.locator('.rg-pane-main .rg-cell').nth(r * 5 + c)
+  const level = async (r, c) => (await cell(r, c).locator('.rg-mark').getAttribute('class').catch(() => null))?.match(/rg-level(\d)/)[1]
+  assert.deepEqual([await level(0, 0), await level(1, 0), await level(2, 0), await cell(3, 0).locator('.rg-mark').count()], ['2', '1', '0', 0])
+  assert.deepEqual([await level(0, 1), await level(1, 1), await level(2, 1), await cell(3, 1).locator('.rg-mark').count()], ['2', '1', '0', 0])
+  assert.deepEqual([await cell(0, 0).textContent(), await cell(0, 1).textContent(), await cell(0, 1).getAttribute('title'), await cell(3, 1).textContent(), await cell(0, 4).textContent()], ['5', '', '0.9', 'x', 'R'])
+  const bar = async (r) => { const [b, c] = [await cell(r, 2).locator('.rg-bar').boundingBox(), await cell(r, 2).boundingBox()]; return [Math.round((b.x - c.x) / 10), Math.round(b.width / 10)] }
+  assert.deepEqual([await bar(0), await bar(1), await bar(2)], [[5, 5], [0, 5], [5, 3]]); assert.equal(await cell(3, 2).locator('.rg-bar').count(), 0); assert.equal(await cell(0, 4).locator('.rg-bar').count(), 0)
+  assert.equal(await cell(0, 0).locator('.rg-bar').evaluate((e) => getComputedStyle(e).backgroundColor), 'rgb(0, 255, 0)')
+  assert.equal(await cell(0, 3).locator('path').getAttribute('d'), 'M0 66.67h0L50 0L100 33.33'); assert.equal(await cell(1, 3).locator('path').getAttribute('d'), 'M0 33.33h0M100 0h0')
+  assert.equal(await cell(2, 3).locator('path').count(), 0); assert.match(await cell(3, 3).getAttribute('class'), /rg-invalid/)
+  // 1 つ変えると、ほかの行の棒も新しい目盛りになる
+  await run(() => grid.setValue(0, 'b', 300)); await settle(); assert.deepEqual([await bar(1), await bar(2)], [[0, 3], [3, 1]]); await press('Control+z')
+  // 折れ線は文字で編集し、コピーと貼り付けもできる
+  await pick(2, 3); await press('F2'); await page.locator('.rg-input').fill('3, ,１5'); await press('Enter'); assert.deepEqual(await val(2, 's'), [3, null, 15]); await pick(0, 3); await press('Control+c'); assert.equal((await clip()).trim(), '1, 3, 2'); await pick(3, 3); await press('Control+v'); assert.deepEqual(await val(3, 's'), [1, 3, 2])
+  await page.screenshot({ path: 'test/shots/visuals.png' })
+})
+await test('Excel: アイコン、棒、折れ線を Excel の機能として書き出す', async () => {
+  await mount(() => ({
+    data: [{ a: 5, t: 1, b: 100, p: 0.5, s: [1, 3, 2] }, { a: 0, t: 5, b: -40, p: 0.2, s: [4, null, 6] }, { a: -5, t: 9, b: 20, p: 1, s: null }],
+    columns: [{ key: 'a', type: 'numeric', icons: 'arrows' }, { key: 't', type: 'numeric', icons: { set: 'triangles', limits: [3, 7], reverse: true } }, { key: 'b', type: 'numeric', bar: true }, { key: 'p', type: 'numeric', icons: 'marks', bar: { min: 0, max: 1, color: '#ffcc00', showValue: false } }, { key: 's', type: 'sparkline', sparkline: { max: 10 } }],
+  }))
+  const r = await run(async () => {
+    const x = await import('./xlsx.js'); const blob = await x.writeXlsx([{ grid, options: { sheetName: '一覧' } }, { grid, options: { headers: false } }]); const sheets = await x.readXlsx(blob)
+    return { names: sheets.map((s) => s.name), back: x.sheetToOptions(sheets[0], { header: true, columns: grid.getColumns() }).data, b64: btoa(String.fromCharCode(...new Uint8Array(await blob.arrayBuffer()))) }
+  })
+  await writeFile('test/shots/visuals.xlsx', Buffer.from(r.b64, 'base64'))
+  // 折れ線の数を置いた隠しシートは読み込まず、値は元に戻る
+  assert.deepEqual(r.names, ['一覧', 'Sheet2']); assert.deepEqual(r.back.map((x) => x.s), [[1, 3, 2], [4, null, 6], null])
+  const read = (path) => execFileSync('unzip', ['-p', 'test/shots/visuals.xlsx', path]).toString()
+  const xml = read('xl/worksheets/sheet1.xml')
+  assert.match(xml, /sqref="A2:A4"><cfRule type="iconSet" priority="1"><iconSet iconSet="3Arrows"><cfvo type="percent" val="0"\/><cfvo type="num" val="0"\/><cfvo type="num" val="0" gte="0"\/>/)
+  assert.match(xml, /<x14:iconSet iconSet="3Triangles" reverse="1">.*?<xm:f>3<\/xm:f>.*?<xm:f>7<\/xm:f>.*?<xm:sqref>B2:B4</)
+  assert.match(xml, /<dataBar showValue="0"><cfvo type="num" val="0"\/><cfvo type="num" val="1"\/><color rgb="FFFFCC00"\/>/); assert.match(xml, /<x14:cfvo type="autoMin"\/><x14:cfvo type="autoMax"\/>/)
+  assert.match(xml, /manualMax="10".*?<xm:f>'rangegrid lines'!A1:C1<\/xm:f><xm:sqref>E2<\/xm:sqref>.*?!A2:C2<\/xm:f><xm:sqref>E3</); assert.match(read('xl/worksheets/sheet2.xml'), /!A3:C3<\/xm:f><xm:sqref>E1</)
+  assert.match(read('xl/workbook.xml'), /name="rangegrid lines" sheetId="3" state="hidden"/); assert.match(read('xl/worksheets/sheet3.xml'), /<row r="2"><c r="A2"><v>4<\/v><\/c><c r="C2"><v>6</)
 })
 await test('ページ分け: 送る、行数を変える、並べ替え、集計と CSV は全ページ分', async () => {
   await mount(() => ({ data: Array.from({ length: 95 }, (_, i) => ({ a: i, b: 95 - i })), columns: [{ key: 'a', type: 'numeric', summary: 'sum' }, { key: 'b', type: 'numeric' }], pagination: { pageSize: 20, pageSizes: [20, 50] } }))
