@@ -1,12 +1,13 @@
 # Changelog
 
-## Unreleased
+## 0.9.0
 
-- Heatmaps: `heatmap` of a column colors the background by the value. `writeXlsx` keeps them as color scales of Excel
+- **Shown by default:** a toolbar and a formula bar now appear above the grid, and take 68 pixels from the rows. To keep the previous look, set `toolbar: false` and `formulaBar: false`. Grids lower than 240 pixels leave them out
+- Toolbar (`toolbar`) for undo, formatting and merging, in one row. An array chooses the buttons
+- Formula bar (`formulaBar`) that shows and edits the content or formula of the selected cell
 - Font size of cells: `fontSize` of a format, also in the context menu. Rows grow to fit larger text, and `.xlsx` files keep the size in both directions
-- Toolbar (`toolbar`) for undo, formatting and merging, in one row above the grid. On by default, and an array chooses the buttons
-- Formula bar (`formulaBar`) that shows and edits the content or formula of the selected cell. On by default
-- Both are left out of grids lower than 240 pixels, where they would hide the rows
+- Heatmaps: `heatmap` of a column colors the background by the value. `writeXlsx` keeps them as color scales of Excel
+- Error messages are in English
 
 ## 0.8.0
 
