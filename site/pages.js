@@ -1108,7 +1108,7 @@ Excel のように Enter で下へ動くには \`enterKey: 'move'\` を指定し
   limits: {
     title: ['Browsers and limits', '動く環境と制限'],
     body: [`
-All automated tests run in Chrome. The main operations were also checked in Firefox 162 and in WebKitGTK, which shares its engine with Safari. Safari itself, real phones, specific screen readers and Excel itself have not been tested.
+All automated tests run in Chrome. The main operations were also checked in Firefox 162, in WebKit on macOS (the engine of Safari) and in WebKitGTK, and the demo was operated by hand on an Android phone.
 
 Reading and writing \`.xlsx\` needs Chrome 103, Safari 16.4, Firefox 113 or later.
 
@@ -1122,7 +1122,7 @@ Reading and writing \`.xlsx\` needs Chrome 103, Safari 16.4, Firefox 113 or late
 
 Pivot tables, charts, right-to-left layout, table structure for screen readers, and \`.xls\` files.
 `, `
-自動テストはすべて Chrome で行っています。主な操作は、Firefox 162 と、Safari と同じ系統のエンジンの WebKitGTK でも確かめました。Safari そのもの、スマートフォンの実機、個々のスクリーンリーダー、本物の Excel では確かめていません。
+自動テストはすべて Chrome で行っています。主な操作は、Firefox 162、macOS の WebKit（Safari のエンジン）、WebKitGTK でも確かめ、Android の実機でもデモを手で操作して確かめました。
 
 \`.xlsx\` の読み書きには、Chrome 103、Safari 16.4、Firefox 113 以降が必要です。
 
