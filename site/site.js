@@ -243,7 +243,9 @@ function docs(id) {
 
 const FEATURES = [
   ['selection', 'Copy and paste ranges', '範囲のコピーと貼り付け', 'Select like in Excel and move data to and from Excel and Google Sheets.', 'Excel と同じように選び、Excel や Google スプレッドシートとの間で移せます。'],
-  ['merge-cells', 'Merge cells', 'セル結合', 'Merge from the menu or with Ctrl+M. Merges are kept when copying.', 'メニューか Ctrl+M で結合。コピーしても保たれます。'],
+  ['merge-cells', 'Merge cells', 'セル結合', 'Merge from the toolbar, the menu or with Ctrl+M. Merges are kept when copying.', 'ツールバー、メニュー、Ctrl+M で結合。コピーしても保たれます。'],
+  ['panels-and-menus', 'Toolbar and formula bar', 'ツールバーと数式バー', 'Format cells and edit formulas above the grid. Every part can be turned off.', '表の上で書式を付け、数式を直せます。どの部品も設定で消せます。'],
+  ['heatmap', 'Heatmaps, bars and icons', 'ヒートマップ、棒、アイコン', 'See large and small values at a glance, with sparklines too. Excel files keep them.', '値の大小がひと目で分かります。折れ線も描けて、Excel にもそのまま残ります。'],
   ['formulas', 'Formulas', '数式', 'Over 110 functions, with references that follow inserted and moved rows.', '110以上の関数。行を足しても動かしても、参照が付いてきます。'],
   ['excel-and-csv', 'Excel files', 'Excel ファイル', 'Read and write .xlsx with formats, merges and formulas.', '書式、結合、数式ごと .xlsx を読み書きできます。'],
   ['server-data', 'Large data', '大量データ', 'Scroll 1,000,000 rows, or load only the visible ones from a server.', '100万行をスクロールでき、見える分だけサーバーから読むこともできます。'],

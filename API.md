@@ -522,7 +522,7 @@ Set `touchBar: false` to hide the buttons.
 
 ## Merge cells
 
-Users merge with Ctrl+M or the context menu. Set `merges` to start with merged cells. Merges are kept when copying, also to and from Excel.
+Users merge from the toolbar, the context menu or with Ctrl+M. Set `merges` to start with merged cells. Merges are kept when copying, also to and from Excel.
 
 ```ts
 const grid = new Grid(element, {
@@ -545,7 +545,7 @@ Merging keeps the first value that is not empty. While the grid is sorted, filte
 
 ## Formatting and comments
 
-There are two ways to format cells. Formats set by users or with `setFormat` belong to a cell and can be saved. `cells` calculates the look from the current values, so it suits conditional formatting.
+There are two ways to format cells. Formats set by users, from the toolbar or the context menu, or with `setFormat` belong to a cell and can be saved. `cells` calculates the look from the current values, so it suits conditional formatting.
 
 ```ts
 const grid = new Grid(element, {
@@ -575,7 +575,7 @@ const saved = JSON.stringify(grid.getFormats())
 new Grid(element, { data, columns, formats: JSON.parse(saved) })
 ```
 
-A format can set `bold`, `italic`, `underline`, `fontSize`, `color`, `background`, `align`, `valign`, `border`, `comment`, `readOnly` and `className`. Use `allowFormat: false` and `allowComment: false` to remove these from the menu.
+A format can set `bold`, `italic`, `underline`, `fontSize`, `color`, `background`, `align`, `valign`, `border`, `comment`, `readOnly` and `className`. Use `allowFormat: false` and `allowComment: false` to remove these from the toolbar and the menu.
 
 `fontSize` is in points, as in Excel. 11 is the normal size of the table, so 22 is twice as large. Rows grow to fit larger text, unless their height was set by hand. For sizes from `cells`, turn on `autoRowHeight`.
 
@@ -604,7 +604,7 @@ const grid = new Grid(element, {
 })
 ```
 
-`getValue` returns the result, and `getRawValue` returns the formula.
+The formula bar above the grid shows the formula of the selected cell. `getValue` returns the result, and `getRawValue` returns the formula.
 
 - More than 110 functions work, including `SUMIFS`, `VLOOKUP`, `XLOOKUP`, `IF` and `TEXT`. `formulaFunctions` lists them all
 - Write function names in English, separate arguments with commas and use a decimal point, in every language
@@ -1125,7 +1125,7 @@ Pass these to `new Grid(element, options)` or as props. Change them later with `
 | `readOnly` | `boolean` | Blocks all editing by the user (default: `false`) |
 | `contextMenu` | `boolean \| ((items: (MenuItem \| null)[], cell: CellEvent \| null) => (MenuItem \| null)[])` | Context menu. A function receives the built-in items, and returns the ones to show (default: `true`) |
 | `columnMenu` | `boolean \| ((items: (MenuItem \| null)[], key: Key) => (MenuItem \| null)[])` | Sort and filter menu in the column headers. A function works as in contextMenu (default: `true`) |
-| `allowFormat` | `boolean` | Formatting by the user, from the context menu and with Ctrl+B / I / U (default: `true`) |
+| `allowFormat` | `boolean` | Formatting by the user, from the toolbar, the context menu and with Ctrl+B / I / U (default: `true`) |
 | `allowComment` | `boolean` | Comments by the user, from the context menu and with Ctrl+Alt+M (default: `true`) |
 | `formats` | `FormattedCell[]` | Formats and comments to start with. Applied again on every setData |
 | `allowInsertRow` | `boolean` | Adding rows, including the ones added by a paste (default: `true`) |
@@ -1134,7 +1134,7 @@ Pass these to `new Grid(element, options)` or as props. Change them later with `
 | `allowRemoveColumn` | `boolean` | Removing columns. Users can never remove read-only columns (default: `true`) |
 | `allowRenameColumn` | `boolean` | Renaming columns. Users can never rename read-only columns (default: `true`) |
 | `merges` | `Range[]` | Merged cells to start with, as source row numbers and column positions. Applied again on every setData |
-| `allowMerge` | `boolean` | Merging by the user, from the context menu and with Ctrl+M (default: `true`) |
+| `allowMerge` | `boolean` | Merging by the user, from the toolbar, the context menu and with Ctrl+M (default: `true`) |
 | `enterKey` | `'edit' \| 'move'` | What Enter does on a selected cell. 'move' goes down, as in Excel (default: `'edit'`) |
 | `allowColumnLayout` | `boolean` | Moving, hiding and freezing columns by the user (default: `true`) |
 | `search` | `boolean` | Opens the search box with Ctrl+F. The browser's own search cannot find rows that are off screen (default: `true`) |

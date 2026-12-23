@@ -519,7 +519,7 @@ export interface GridOptions extends EventOptions {
   contextMenu?: boolean | ((items: (MenuItem | null)[], cell: CellEvent | null) => (MenuItem | null)[])
   /** Sort and filter menu in the column headers. A function works as in contextMenu */
   columnMenu?: boolean | ((items: (MenuItem | null)[], key: Key) => (MenuItem | null)[])
-  /** Formatting by the user, from the context menu and with Ctrl+B / I / U */
+  /** Formatting by the user, from the toolbar, the context menu and with Ctrl+B / I / U */
   allowFormat?: boolean
   /** Comments by the user, from the context menu and with Ctrl+Alt+M */
   allowComment?: boolean
@@ -537,7 +537,7 @@ export interface GridOptions extends EventOptions {
   allowRenameColumn?: boolean
   /** Merged cells to start with, as source row numbers and column positions. Applied again on every setData */
   merges?: Range[]
-  /** Merging by the user, from the context menu and with Ctrl+M */
+  /** Merging by the user, from the toolbar, the context menu and with Ctrl+M */
   allowMerge?: boolean
   /** What Enter does on a selected cell. 'move' goes down, as in Excel */
   enterKey?: 'edit' | 'move'

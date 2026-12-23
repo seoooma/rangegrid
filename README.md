@@ -6,9 +6,10 @@ A free data grid for the web that works like Excel: select ranges, copy and past
 
 **[Live demo and docs](https://seoooma.github.io/rangegrid/)** · [Guide and API](API.md) · [Changelog](CHANGELOG.md)
 
-![Selecting a range, copying it, filling cells and merging in rangegrid](media/demo.gif)
+![Copying a range, filling cells, entering a formula, and merging and coloring cells from the toolbar in rangegrid](media/demo.gif)
 
-- **Like Excel**: range selection, copy and paste with Excel and Google Sheets, autofill, undo, keyboard control
+- **Like Excel**: range selection, copy and paste with Excel and Google Sheets, autofill, undo, keyboard control, with a toolbar and a formula bar
+- **Values at a glance**: heatmaps, icons, bars and sparklines in cells, kept in Excel files
 - **All free**: merged cells, formulas, `.xlsx` files, grouping and server data are under the MIT license
 - **No dependencies**: plain TypeScript, with components for React, Vue and Angular
 - **Nine languages**: menus, numbers and calendar follow the language of your page
@@ -80,7 +81,7 @@ Import `rangegrid/style.css` once in your app. In React and Vue, keep `data` and
 |---|---|
 | [Editing](API.md#selection-and-clipboard) | Ranges, copy and paste, autofill, moving cells, undo and redo, also by touch |
 | [Cells](API.md#cell-types) | Text, number, date, time, choices, checkbox and link types, [validation](API.md#validation), [icons, bars and sparklines](API.md#icons-bars-and-sparklines), [heatmaps](API.md#heatmap), [your own renderers and editors](API.md#custom-cells) |
-| [Merge and format](API.md#merge-cells) | Merged cells, colors, borders, [comments](API.md#formatting-and-comments) |
+| [Merge and format](API.md#merge-cells) | Merged cells, font sizes, colors, borders, [comments](API.md#formatting-and-comments) |
 | [Formulas](API.md#formulas) | Over 110 functions, with references that follow moved rows and columns |
 | [Rows and columns](API.md#rows-and-columns) | Insert, remove, move, hide, freeze and resize |
 | [Sort and filter](API.md#sort-and-filter) | Several columns, conditions, search, totals |
