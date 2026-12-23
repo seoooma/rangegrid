@@ -6,19 +6,19 @@ import { unzip, zip } from './zip'
 
 export interface XlsxWriteOptions {
   sheetName?: string
-  /** false にすると、列見出しの行を付けない */
+  /** false leaves out the header rows */
   headers?: boolean
-  /** 隠した行と列も書き出す（既定は書き出さない） */
+  /** Also writes hidden rows and columns, which are left out by default */
   includeHidden?: boolean
 }
 
-/** 読み込んだシート。行と列は 0 から数える */
+/** A sheet that was read. Rows and columns are counted from 0 */
 export interface XlsxSheet {
   name: string
   rows: unknown[][]
   merges: Range[]
   formats: { row: number; col: number; format: CellFormat }[]
-  /** 列の幅（px）。指定のない列は undefined */
+  /** Column widths in pixels. undefined where not set */
   widths: (number | undefined)[]
   fixedRows: number
   fixedCols: number
@@ -223,8 +223,8 @@ function sheetXml(grid: Grid, o: XlsxWriteOptions, styles: Styles): string {
 }
 
 /**
- * 画面に出ている内容を .xlsx にする。値の型、書式、結合、列幅、固定も書き出す。
- * 配列を渡すと、1 つずつ別のシートになる。
+ * Writes what is on screen to .xlsx, with types, formats, merges, widths and frozen panes.
+ * An array makes one sheet for each grid.
  */
 export async function writeXlsx(grids: Grid | { grid: Grid; options?: XlsxWriteOptions }[], options: XlsxWriteOptions = {}): Promise<Blob> {
   const list = Array.isArray(grids) ? grids : [{ grid: grids, options }]
@@ -332,7 +332,7 @@ function readStyles(doc: Document | null): ReadStyle[] {
   })
 }
 
-/** .xlsx を読む。日付は YYYY-MM-DD、時刻は HH:MM の文字列になる。数式は保存されている計算結果を読み、formulas を付けると式のまま読む */
+/** Reads .xlsx. Dates become YYYY-MM-DD and times HH:MM. Formulas give their saved result, or the formula itself with the formulas option */
 export async function readXlsx(file: Blob | ArrayBuffer, { formulas = false }: { formulas?: boolean } = {}): Promise<XlsxSheet[]> {
   const files = unzip(new Uint8Array(file instanceof Blob ? await file.arrayBuffer() : file))
   const load = async (path: string) => {
@@ -442,9 +442,9 @@ function guessType(values: unknown[]): Column['type'] {
 }
 
 /**
- * 読み込んだシートを、Grid に渡せる設定にする。
- * header は、列見出しとして読む行数（true は 1 行）。2 行以上なら、上の行を見出しのグループにする。
- * columns を渡すと、見出しか位置の合う列に値を振り分ける。
+ * Turns a sheet into options for Grid.
+ * header is the number of header rows (true is one). With two or more, the upper ones become header groups.
+ * With columns, values go to the column with the same title, or the same position.
  */
 export function sheetToOptions(sheet: XlsxSheet, { header = false, columns }: { header?: boolean | number; columns?: Column[] } = {}): GridOptions {
   const skip = Number(header)
@@ -484,7 +484,7 @@ export function sheetToOptions(sheet: XlsxSheet, { header = false, columns }: { 
   }
 }
 
-/** ブラウザに保存させる */
+/** Saves the file from the browser */
 export function download(content: Blob | string, name: string): void {
   const blob = typeof content === 'string' ? new Blob([content], { type: 'text/plain' }) : content
   const a = document.createElement('a')

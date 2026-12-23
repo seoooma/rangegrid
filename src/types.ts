@@ -5,67 +5,70 @@ export type Row = Record<Key, unknown> | unknown[]
 export type ChangeSource = 'edit' | 'paste' | 'cut' | 'clear' | 'fill' | 'merge' | 'move' | 'auto' | 'undo' | 'redo' | 'api'
 
 export interface CellContext {
-  /** 画面上の行番号（並べ替え・絞り込み後） */
+  /** Row number on screen, after sorting and filtering */
   row: number
-  /** 元データでの行番号 */
+  /** Row number in the source data */
   sourceRow: number
   col: number
   column: Column
-  rowData: Row
+  rowData: any
 }
 
 export interface Column {
-  /** 行オブジェクトのキー、または配列の添字。'address.city' のように書くと入れ子の中を指す。省略時は列番号 */
+  /** Property name in a row object, or the index in a row array. 'address.city' reads a nested value. Defaults to the column number */
   key?: Key
+  /** Header text. Defaults to A, B, C… */
   title?: string
-  /** time は HH:MM、datetime は YYYY-MM-DD HH:MM の文字列、multiselect は文字列の配列を値に持つ */
+  /** How the value is edited, checked and shown. time holds HH:MM, datetime holds YYYY-MM-DD HH:MM, and multiselect holds an array */
   type?: 'text' | 'numeric' | 'checkbox' | 'select' | 'multiselect' | 'date' | 'time' | 'datetime' | 'password' | 'link'
+  /** Width in pixels */
   width?: number
-  /** 手で狭められる下限。stretchCols で広げるときの下限にもなる */
+  /** Smallest width a user can drag to. Also the lower limit when stretchCols is on */
   minWidth?: number
+  /** Blocks editing by the user */
   readOnly?: boolean
+  /** Horizontal alignment. Numbers are right-aligned by default */
   align?: 'left' | 'center' | 'right'
-  /** type: 'numeric' の表示形式。例 { style: 'currency', currency: 'JPY' } */
+  /** Number format for type 'numeric', for example { style: 'currency', currency: 'USD' } */
   format?: Intl.NumberFormatOptions
-  /**
-   * type: 'select' / 'multiselect' の選択肢。value と label を分けると、label を表示して value を保存する。
-   * 関数にすると、打った文字を受け取って候補を返せる（Promise も可。select だけ）
-   */
+  /** Choices for 'select' and 'multiselect'. With { value, label }, the label is shown and the value is stored. For 'select', a function receives the typed text and returns the choices, or a promise of them */
   options?: (string | Option)[] | ((query: string, ctx: CellContext) => (string | Option)[] | Promise<(string | Option)[]>)
-  /** type: 'checkbox' で true / false の代わりに保存する値 */
+  /** Value stored for a checked box, in place of true */
   checkedValue?: unknown
+  /** Value stored for an unchecked box, in place of false */
   uncheckedValue?: unknown
-  /** 空のときに薄く出す文字 */
+  /** Faint text shown while the cell is empty */
   placeholder?: string
+  /** Longest text a user can type */
   maxLength?: number
-  /** 空をエラーにする */
+  /** Treats an empty cell as an error */
   required?: boolean
-  /** 長い文字を折り返す */
+  /** Wraps long text */
   wrap?: boolean
-  /** type: 'select' で false にすると、選択肢にない値も入力できる（候補つきの自由入力） */
+  /** For 'select': false also accepts values that are not in the options */
   strict?: boolean
-  /** 列見出しの上に置くグループ名。隣り合う同じ名前がまとまる。配列にすると多段になる */
+  /** Group name above the header. Neighbours with the same name are joined. An array makes several levels */
   group?: string | string[]
-  /** 最下行に出す集計。絞り込み中は、表示している行だけを数える */
+  /** Total shown in the bottom row. Only counts the rows left by the filter */
   summary?: 'sum' | 'avg' | 'min' | 'max' | 'count' | ((values: unknown[]) => string | number)
-  /** groupBy でまとめるときの見出し。同じ文字の行が 1 つにまとまる。例: 日付を月ごとにまとめる */
-  groupText?: (value: unknown) => string
-  /** 最初から隠しておく。画面のメニューで表示できる */
+  /** Group heading for a value when used with groupBy. Rows with the same text go together, for example dates by month */
+  groupText?: (value: any) => string
+  /** Starts hidden. Users can show it from the menu */
   hidden?: boolean
-  /** false かメッセージを返すと、そのセルをエラー表示にする */
-  validator?: (value: unknown, ctx: CellContext) => boolean | string
-  /** 追加した行に最初から入れる値。関数にすると行ごとに呼ぶ */
+  /** Return false or a message to mark the cell as an error */
+  validator?: (value: any, ctx: CellContext) => boolean | string
+  /** Value for this column in new rows. A function is called for each row */
   defaultValue?: unknown
-  /** 行のほかの値から求める列。データには保存されず、編集もできない。並べ替えや集計はできる */
+  /** Calculates the value from the rest of the row. It is not stored and cannot be edited, but can be sorted and totalled */
   compute?: (row: any) => unknown
-  /** 表示用の文字列を作る。絞り込みと検索もこの文字列で行う */
-  formatter?: (value: unknown) => string
-  /** 入力・貼り付けされた文字列を値に変換する */
+  /** Makes the text to show. Filtering and searching also use this text */
+  formatter?: (value: any) => string
+  /** Turns typed or pasted text into a value */
   parser?: (text: string) => unknown
-  /** 独自エディター。host に部品を置き、片付ける関数を返す。Enter、F2、ダブルクリックで開く */
+  /** Custom editor. Put your control in host and return a cleanup function. Opens with Enter, F2 or a double-click */
   editor?: (host: HTMLElement, ctx: EditorContext) => (() => void) | void
-  /** セルの中身を自分で描く。文字列を返すとテキストとして表示する（HTMLとしては解釈しない） */
-  renderer?: (el: HTMLElement, value: unknown, ctx: CellContext) => string | void
+  /** Draws the cell yourself. A returned string is shown as text, never as HTML */
+  renderer?: (el: HTMLElement, value: any, ctx: CellContext) => string | void
 }
 
 export interface Option {
@@ -73,7 +76,7 @@ export interface Option {
   label: string
 }
 
-/** セルごとの書式とコメント。行に付いているので、並べ替えや行の移動でも一緒に動く */
+/** Format and comment of one cell. It belongs to the row, so it follows sorting and moving */
 export interface CellFormat {
   align?: 'left' | 'center' | 'right'
   valign?: 'top' | 'middle' | 'bottom'
@@ -82,7 +85,7 @@ export interface CellFormat {
   underline?: boolean
   color?: string
   background?: string
-  /** 各辺の CSS。例 '2px solid #333' */
+  /** CSS for each side, for example '2px solid #333' */
   border?: { top?: string; right?: string; bottom?: string; left?: string }
   comment?: string
   readOnly?: boolean
@@ -95,17 +98,17 @@ export interface FormattedCell {
   format: CellFormat
 }
 
-/** 右クリックメニューと列メニューの項目。null は区切り線 */
+/** An item in the context menu or column menu. null is a divider */
 export interface MenuItem {
-  /** 標準の項目を見分ける名前 */
+  /** Name that identifies a built-in item */
   id?: string
   label: string
   hint?: string
   disabled?: boolean
   checked?: boolean
-  /** 押すと下に開く項目 */
+  /** Items that open below this one */
   items?: (MenuItem | null)[]
-  /** 項目の代わりに色の見本を並べる */
+  /** Shows color swatches instead of a label */
   colors?: { value: string | undefined; label: string }[]
   run?: (value?: string) => void
 }
@@ -113,14 +116,14 @@ export interface MenuItem {
 export interface Condition {
   op: 'empty' | 'notEmpty' | 'eq' | 'neq' | 'contains' | 'notContains' | 'startsWith' | 'endsWith' | 'gt' | 'gte' | 'lt' | 'lte' | 'between'
   value?: unknown
-  /** between の上限 */
+  /** Upper limit for between */
   value2?: unknown
 }
 
 export interface CellMeta {
   readOnly?: boolean
   className?: string
-  /** 書式。画面から付けた書式のほうが優先される */
+  /** Format. A format set by the user takes priority */
   format?: CellFormat
 }
 
@@ -134,20 +137,20 @@ export interface Change {
 
 export interface FieldChange {
   type: 'insert' | 'remove'
-  /** 行が配列のときは位置。以降の列の key は 1 つずつずれる */
+  /** The position when rows are arrays. Keys of the columns after it shift by one */
   key: Key
   source: ChangeSource
 }
 
 export interface RowsChange {
   type: 'insert' | 'remove'
-  /** 元データでの行番号 */
+  /** Row numbers in the source data */
   sourceRows: number[]
   source: ChangeSource
 }
 
 export interface RowsMove {
-  /** 動かした先頭の行と行数。to は動かしたあとの先頭の位置（どれも元データの行番号） */
+  /** First row that moved, and how many. to is the first position afterwards. All are source row numbers */
   from: number
   count: number
   to: number
@@ -155,11 +158,11 @@ export interface RowsMove {
 }
 
 export interface CsvOptions {
-  /** 既定はカンマ */
+  /** Defaults to a comma */
   separator?: string
-  /** false にすると列名の行を付けない */
+  /** false leaves out the header line */
   headers?: boolean
-  /** Excel で開いたときに数式として動かないよう、= や @ などで始まる文字の前に ' を付ける */
+  /** Puts ' before text starting with =, @ and similar, so that Excel does not run it as a formula */
   sanitize?: boolean
 }
 
@@ -176,22 +179,22 @@ export interface Sort {
 }
 
 export interface Filter {
-  /** 表示文字列がこの中にある行だけ残す */
+  /** Keeps rows whose shown text is in this list */
   values?: string[]
-  /** 表示文字列がこれを含む行だけ残す */
+  /** Keeps rows whose shown text contains this */
   contains?: string
-  /** すべて（match: 'any' なら、どれか）を満たす行だけ残す */
+  /** Keeps rows that meet every condition, or any of them with match: 'any' */
   conditions?: Condition[]
   match?: 'all' | 'any'
 }
 
-/** 利用者が変えた列の見た目。JSON にして保存し、次に開いたとき setColumnState で戻せる */
+/** Column layout changed by the user. Save it as JSON and restore it with setColumnState */
 export interface ColumnState {
   order: Key[]
   hidden: Key[]
   widths: [Key, number][]
   fixedCols: number
-  /** たたんだ見出しグループ。上の段からの名前 */
+  /** Folded header groups, as names from the top level down */
   folded?: string[][]
 }
 
@@ -203,71 +206,71 @@ export interface InvalidCell {
   message: string
 }
 
-/** セルの上に開く独自エディターに渡すもの */
+/** What a custom editor receives */
 export interface EditorContext extends CellContext {
-  value: unknown
-  /** 値を入れておく。外側を押して閉じたときに、この値で確定する */
+  value: any
+  /** Sets a value to be saved when the editor is closed by clicking outside */
   setValue: (value: unknown) => void
-  /** 値を入れて閉じる */
+  /** Saves the value and closes the editor */
   commit: (value: unknown) => void
   cancel: () => void
 }
 
-/** 保存して復元できる画面の状態 */
+/** View state that can be saved and restored */
 export interface GridState {
   columns?: Partial<ColumnState>
   sort?: Sort[]
   filters?: [Key, Filter][]
   selection?: Range
-  /** 元データの行番号 */
+  /** Source row numbers */
   hiddenRows?: number[]
   checkedRows?: number[]
   rowHeights?: [number, number][]
-  /** 閉じている行の id。groupBy の見出しでは、上の段からの見出しをつないだ文字 */
+  /** Ids of closed rows. For groupBy headings, the headings joined from the top level down */
   collapsedRows?: unknown[]
   groupBy?: Key[]
   page?: number
 }
 
-/** 読み込み、または markSaved からの差分 */
+/** Difference since loading or since markSaved */
 export interface DataChanges {
   added: Row[]
   updated: { sourceRow: number; row: Row; changes: { key: Key; oldValue: unknown; newValue: unknown }[] }[]
   removed: Row[]
 }
 
-/** 行の親子。行は平らに並べ、親の id を持たせる */
+/** Parent and child rows. Rows stay in a flat list and each holds the id of its parent */
 export interface TreeOptions {
-  /** 行を見分ける項目 */
+  /** Property that identifies a row */
   id: Key
-  /** 親の id を入れた項目。空か、見つからない id なら最上位になる */
+  /** Property with the parent id. Empty or unknown ids become top-level rows */
   parent: Key
-  /** 開閉の印を出す列。省略時は左端の列 */
+  /** Column that shows the expand arrow. Defaults to the first column */
   column?: Key
-  /** 最初から閉じておく */
+  /** Starts closed */
   collapsed?: boolean
 }
 
-/** groupBy でできた見出しの行 */
+/** A heading row made by groupBy */
 export interface GroupInfo {
   key: Key
-  /** 上の段からの見出し。最後がこの行の見出し */
+  /** Headings from the top level down. The last one is this row */
   path: string[]
   level: number
   open: boolean
-  /** 含まれる行（元データの行番号） */
+  /** Rows in the group, as source row numbers */
   sourceRows: number[]
 }
 
-/** ステータスバーの項目 */
+/** An item in the status bar */
 export type StatusItem = 'rows' | 'checked' | 'count' | 'sum' | 'avg' | 'min' | 'max'
 
-/** 選択範囲の集計。グループの見出しと小計の行は数えない */
+/** Totals of the selection. Group headings and subtotals are not counted */
 export interface SelectionStats {
   cells: number
-  /** 空でないセル */
+  /** Cells that are not empty */
   count: number
-  /** 数値のセル */
+  /** Cells with a number */
   numbers: number
   sum: number
   avg: number | null
@@ -276,277 +279,305 @@ export interface SelectionStats {
 }
 
 export interface RowsRequest {
-  /** start 以上 end 未満の行が必要 */
+  /** Rows from start up to, but not including, end are needed */
   start: number
   end: number
   sort: Sort[]
   filters: [Key, Filter][]
-  /** もう要らなくなったときに中断される。fetch にそのまま渡せる */
+  /** Aborted when the rows are no longer needed. Can be passed straight to fetch */
   signal: AbortSignal
 }
 
 export interface RowsResult {
   rows: Row[]
-  /** 条件に合う全体の行数。わからなければ省略する（続きがある限り、下へ伸びていく） */
+  /** Number of rows that match. Leave it out if unknown, and the grid grows while there is more */
   total?: number
-  /** 最下行に出す集計。全体の値はグリッドではわからないので、サーバーで求める */
+  /** Totals for the bottom row. Calculate them on the server, since the grid does not have every row */
   summary?: Record<Key, unknown>
 }
 
-/** スクロールに合わせて、必要な行だけをサーバーから取ってくる */
+/** Loads only the rows needed for the current scroll position */
 export interface DataSource {
   getRows: (request: RowsRequest) => Promise<RowsResult>
-  /** 1 回に取る行数。既定は 100 */
+  /** Rows per request. Defaults to 100 */
   blockSize?: number
-  /** 覚えておく回数分。超えると、離れた所から手放す。編集した行は手放さない。既定は 100 */
+  /** Blocks to keep. Far ones are released first, edited rows never. Defaults to 100 */
   maxBlocks?: number
 }
 
 export interface RowsSync {
-  /** 同じ rowId の行があれば渡した項目だけを書き換え、なければ末尾に足す */
+  /** Updates the given properties of rows with the same rowId, and appends the rest */
   upsert?: Row[]
-  /** 消す行の rowId */
+  /** rowId of the rows to remove */
   remove?: unknown[]
 }
 
 export interface DetailContext {
   sourceRow: number
-  rowData: Row
-  /** 明細を閉じる */
+  rowData: any
+  /** Closes the detail */
   close: () => void
 }
 
-/** 行を開いて、すぐ下に出す明細 */
+/** Detail shown right below an opened row */
 export interface DetailOptions {
-  /** host に中身を置く。返した関数は、閉じるときに呼ばれる */
+  /** Puts content in host. The returned function runs when it closes */
   render: (host: HTMLElement, ctx: DetailContext) => (() => void) | void
-  /** 既定は 200 */
-  height?: number | ((rowData: Row) => number)
-  /** false を返した行には、開く印を出さない */
-  canOpen?: (rowData: Row) => boolean
+  /** Defaults to 200 */
+  height?: number | ((rowData: any) => number)
+  /** Return false to leave out the arrow for a row */
+  canOpen?: (rowData: any) => boolean
 }
 
 export interface PageState {
-  /** 1 から数える */
+  /** Counted from 1 */
   page: number
   pageCount: number
   pageSize: number
-  /** 絞り込み後の行数 */
+  /** Rows after filtering */
   total: number
 }
 
 export interface PaginationOptions {
-  /** 既定は 100 */
+  /** Defaults to 100 */
   pageSize?: number
-  /** 利用者が選べる行数。2 つ以上あると選択欄が出る */
+  /** Page sizes users can choose from. Shown when there are two or more */
   pageSizes?: number[]
-  /** remoteData のときの、全体の行数 */
+  /** Total number of rows when remoteData is on */
   total?: number
 }
 
-/** 画面に見えている行の範囲（固定行を除く） */
+/** Rows visible on screen, without frozen rows */
 export interface VisibleRows {
   first: number
   last: number
 }
 
 export interface CellEvent extends CellContext {
-  value: unknown
+  value: any
 }
 
-/** イベント名と引数。grid.on('change', …) でも、オプションの onChange でも受け取れる */
+/** Event names and arguments. Use grid.on('change', …) or the onChange option */
 export interface GridEvents {
-  /** 値が変わった */
+  /** Values changed */
   change: [changes: Change[], source: ChangeSource]
-  /** 変更後の値が検証に通らなかった */
+  /** Values failed validation after a change */
   invalid: [cells: InvalidCell[], source: ChangeSource]
-  /** 行が増減した */
+  /** Rows were added or removed */
   rowsChange: [change: RowsChange]
+  /** Rows were moved */
   rowsMove: [move: RowsMove]
-  /** 隠している行が変わった。元データの行番号をすべて渡す */
+  /** Hidden rows changed. Receives all of them as source row numbers */
   hiddenRowsChange: [sourceRows: number[]]
-  /** チェックを付けた行が変わった。元データの行番号をすべて渡す */
+  /** Checked rows changed. Receives all of them as source row numbers */
   checkedRowsChange: [sourceRows: number[]]
-  /** 行の高さを変えた。null は既定の高さに戻した */
+  /** A row height changed. null means back to the default */
   rowResize: [sourceRow: number, height: number | null]
-  /** 列が増減した。いまの列の設定は getColumns で取れる */
+  /** Columns were added or removed. Use getColumns for the current ones */
   fieldsChange: [change: FieldChange]
-  /** 列の順番、表示、幅、固定、見出しが変わった */
+  /** Order, visibility, width, freezing or title of columns changed */
   columnsChange: [state: ColumnState]
-  /** 結合が変わった。いまの結合をすべて渡す */
+  /** Merged cells changed. Receives all of them */
   mergesChange: [merges: Range[], source: ChangeSource]
-  /** 書式かコメントが変わった */
+  /** Formats or comments changed */
   formatChange: [cells: FormattedCell[], source: ChangeSource]
-  /** 選択が変わった */
+  /** The selection changed */
   select: [ranges: Range[]]
+  /** Sorting changed */
   sort: [sort: Sort[]]
+  /** Filters changed */
   filter: [filters: [Key, Filter][]]
-  /** 元に戻す・やり直すができるかどうかが変わったかもしれない */
+  /** Undo or redo may have become available or unavailable */
   history: [state: { canUndo: boolean; canRedo: boolean }]
+  /** Editing started */
   editStart: [cell: CellEvent]
-  /** value は編集後の値 */
+  /** Editing ended. value is the value after editing */
   editEnd: [cell: CellEvent, committed: boolean]
+  /** A cell was clicked */
   cellClick: [cell: CellEvent, event: MouseEvent]
+  /** A cell was double-clicked */
   cellDoubleClick: [cell: CellEvent, event: MouseEvent]
+  /** A column header was clicked */
   headerClick: [key: Key, event: MouseEvent]
+  /** Cells were copied or cut */
   copy: [data: string[][], range: Range, cut: boolean]
+  /** Cells were pasted */
   paste: [data: string[][], range: Range]
-  /** 見えている行が変わった。続きの読み込みなどに使う */
+  /** The visible rows changed. Useful for loading more */
   visibleRowsChange: [rows: VisibleRows]
-  /** 親子の行を開け閉めした。閉じている行の id をすべて渡す */
+  /** Rows were expanded or collapsed. Receives the ids of all closed rows */
   collapse: [ids: unknown[]]
-  /** dataSource の読み込みに失敗した。少し待って 3 回までやり直す */
+  /** dataSource failed to load. The grid retries up to 3 times */
   loadError: [error: unknown, range: { start: number; end: number }]
-  /** まとめる列が変わった */
+  /** The grouping columns changed */
   group: [keys: Key[]]
-  /** 明細を開け閉めした。開いている行（元データの行番号）をすべて渡す */
+  /** Details were opened or closed. Receives all open rows as source row numbers */
   detail: [sourceRows: number[]]
-  /** ページか、1 ページの行数が変わった */
+  /** The page or page size changed */
   page: [state: PageState]
+  /** The grid received focus */
   focus: []
+  /** The grid lost focus */
   blur: []
 }
 
 type EventOptions = { [K in keyof GridEvents as `on${Capitalize<K>}`]?: (...args: GridEvents[K]) => void }
 
 export interface GridOptions extends EventOptions {
+  /** Rows, as objects or arrays. The array you pass is not modified */
   data?: Row[]
-  /** 省略時はデータの1行目から作る */
+  /** Column settings. Made from the first row if left out */
   columns?: Column[]
+  /** Column headers */
   colHeaders?: boolean
-  /** 行番号。関数にすると、返した文字を出す */
-  rowHeaders?: boolean | ((row: { row: number; sourceRow: number; rowData: Row }) => string)
+  /** Row numbers. A function can return other text */
+  rowHeaders?: boolean | ((row: { row: number; sourceRow: number; rowData: any }) => string)
+  /** Width of the row numbers */
   rowHeaderWidth?: number
-  /** 行番号の横に、行を選ぶチェックを出す */
+  /** Checkboxes for choosing rows, next to the row numbers */
   rowCheck?: boolean
-  /** wrap の列と改行を含むセルに合わせて、行の高さを広げる。手で変えた高さは優先する */
+  /** Grows rows to fit wrapped text and line breaks. Heights set by hand take priority */
   autoRowHeight?: boolean
+  /** Row height in pixels */
   rowHeight?: number
+  /** Width of columns without their own */
   colWidth?: number
+  /** Height of one header line */
   headerHeight?: number
-  /** 横に余白があるとき、最後の列（last）か、すべての列（all）を広げて埋める */
+  /** Fills spare width with the last column or with all columns */
   stretchCols?: 'last' | 'all'
+  /** Number of rows frozen at the top */
   fixedRows?: number
+  /** Number of columns frozen at the left */
   fixedCols?: number
-  /** 下端と右端に固定する数 */
+  /** Number of rows frozen at the bottom */
   fixedRowsBottom?: number
+  /** Number of columns frozen at the right */
   fixedColsEnd?: number
+  /** Blocks all editing by the user */
   readOnly?: boolean
-  /** 右クリックメニュー。関数にすると、標準の項目を受け取って並べ替えや追加ができる */
+  /** Context menu. A function receives the built-in items, and returns the ones to show */
   contextMenu?: boolean | ((items: (MenuItem | null)[], cell: CellEvent | null) => (MenuItem | null)[])
-  /** 列見出しの並べ替え・絞り込みメニュー */
+  /** Sort and filter menu in the column headers. A function works as in contextMenu */
   columnMenu?: boolean | ((items: (MenuItem | null)[], key: Key) => (MenuItem | null)[])
-  /** 利用者による書式とコメント（右クリックメニュー、Ctrl+B / I / U、Ctrl+Alt+M） */
+  /** Formatting by the user, from the context menu and with Ctrl+B / I / U */
   allowFormat?: boolean
+  /** Comments by the user, from the context menu and with Ctrl+Alt+M */
   allowComment?: boolean
-  /** 最初から付けておく書式とコメント。setData のたびに適用し直す */
+  /** Formats and comments to start with. Applied again on every setData */
   formats?: FormattedCell[]
-  /** 行の追加（貼り付けでの自動追加を含む）と削除 */
+  /** Adding rows, including the ones added by a paste */
   allowInsertRow?: boolean
+  /** Removing rows */
   allowRemoveRow?: boolean
-  /** 列の追加、削除、列名の変更。画面からは、読み取り専用の列は削除も改名もできない */
+  /** Adding columns */
   allowInsertColumn?: boolean
+  /** Removing columns. Users can never remove read-only columns */
   allowRemoveColumn?: boolean
+  /** Renaming columns. Users can never rename read-only columns */
   allowRenameColumn?: boolean
-  /** 結合しておくセル。行は元データの行番号、列は左からの番号。setData のたびに適用し直す */
+  /** Merged cells to start with, as source row numbers and column positions. Applied again on every setData */
   merges?: Range[]
-  /** 利用者による結合と解除（右クリックメニュー、Ctrl+M） */
+  /** Merging by the user, from the context menu and with Ctrl+M */
   allowMerge?: boolean
-  /** 選択中に Enter を押したとき。Excel と同じ動きにするなら 'move' */
+  /** What Enter does on a selected cell. 'move' goes down, as in Excel */
   enterKey?: 'edit' | 'move'
-  /** 列見出しのメニューとドラッグによる、列の移動・非表示・固定 */
+  /** Moving, hiding and freezing columns by the user */
   allowColumnLayout?: boolean
-  /** Ctrl+F で、グリッド内の検索欄を開く（画面外の行はブラウザの検索では見つからないため） */
+  /** Opens the search box with Ctrl+F. The browser's own search cannot find rows that are off screen */
   search?: boolean
+  /** Colors. 'auto' follows the device */
   theme?: 'light' | 'dark' | 'auto'
-  locale?: 'ja' | 'en'
-  /** 画面の文字の差し替え。locale の文字に重ねる */
+  /** Language of the interface and numbers. 'auto' uses the lang of the page, then the browser's language. en and ja are built in, and registerLocales adds more */
+  locale?: 'auto' | 'en' | 'ja' | (string & {})
+  /** Replaces parts of the interface text */
   labels?: Partial<Labels>
+  /** Makes the object for a new row */
   createRow?: () => Row
-  /** 追加する列の設定。key を省略すると、重ならない名前を付ける */
+  /** Makes the settings for a new column. A unique key is added if left out */
   createColumn?: () => Column
-  /** セルごとの設定 */
+  /** Settings for each cell */
   cells?: (ctx: CellContext) => CellMeta | undefined
-  /** 行の移動、非表示、固定（行見出しのドラッグと右クリックメニュー） */
+  /** Moving, hiding and freezing rows by the user */
   allowRowLayout?: boolean
-  /** 選択範囲の枠をドラッグして、セルを移動する（Ctrl を押しながらなら複製） */
+  /** Moving cells by dragging the edge of the selection. Ctrl copies instead */
   allowMoveCells?: boolean
-  /** フィルハンドル。'vertical' / 'horizontal' にすると、その向きにだけ延ばせる */
+  /** Autofill handle. 'vertical' or 'horizontal' limits the direction */
   fillHandle?: boolean | 'vertical' | 'horizontal'
-  /** 選べる範囲。single は 1 セル、range は 1 つの範囲、multiple は Ctrl で複数の範囲 */
+  /** What can be selected: one cell, one range, or several ranges with Ctrl */
   selectionMode?: 'single' | 'range' | 'multiple'
-  /** グリッドの外を押したら選択を外す */
+  /** Clears the selection on a click outside the grid */
   outsideClickDeselects?: boolean
-  /** 末尾に、常に空けておく行の数 */
+  /** Number of empty rows always kept at the end */
   minSpareRows?: number
-  /** 行数の下限と上限、列数の上限 */
+  /** Smallest number of rows */
   minRows?: number
+  /** Largest number of rows */
   maxRows?: number
+  /** Largest number of columns */
   maxCols?: number
-  /** 読み込み中の表示。文字を渡すと、その文字を出す。表示中は操作できない */
+  /** Covers the grid with a loading message. A string replaces the message */
   loading?: boolean | string
-  /** 行が 1 つもないときの文字。false で出さない */
+  /** Message for an empty grid. false hides it */
   emptyText?: string | false
-  /** 行を親子で並べて、開け閉めできるようにする。結合と行の移動は使えなくなる */
+  /** Shows rows as an expandable tree. Merging and moving rows are off while it is used */
   tree?: TreeOptions
-  /** この列の値が同じ行をまとめ、見出しの行に件数と小計（summary のある列）を出す。並べるほど段が深くなる */
+  /** Groups rows by these columns, with a count and subtotals (for columns with summary). Each key adds a level */
   groupBy?: Key[]
-  /** 小計を、各グループの末尾に行を足して出す */
+  /** Adds a subtotal row at the end of each group */
   groupFooter?: boolean
-  /** 最初からグループを閉じておく */
+  /** Starts with groups closed */
   groupCollapsed?: boolean
-  /**
-   * スクロールに合わせて、行をサーバーから取ってくる。data の代わりに渡す。並べ替えと絞り込みもサーバーに任せる。
-   * 行の追加と削除、結合、グループ化、親子の行、ページ分け、数式は使えない
-   */
+  /** Loads rows from a server while scrolling, in place of data. Sorting and filtering are done by the server. Adding and removing rows, merging, grouping, trees, pages and formulas are off */
   dataSource?: DataSource
-  /** 行を見分ける項目。syncRows で使う */
+  /** Property that identifies a row, used by syncRows */
   rowId?: Key
-  /** syncRows で値が変わったセルを、少しの間だけ光らせる */
+  /** Briefly highlights cells changed by syncRows */
   flashChanges?: boolean
-  /** 列見出しのメニューとサイドパネルによる、グループ化と集計方法の変更 */
+  /** Changing groups and totals by the user, from the column menu and side panel */
   allowGrouping?: boolean
-  /** 行を開くと、すぐ下に明細を出す。開いている間は結合が外れて見える。tree とは一緒に使えない */
+  /** Opens a detail area below a row. Merged cells look unmerged while one is open. Cannot be combined with tree */
   detail?: DetailOptions
-  /** 右端に、列の表示と並び、グループ化、絞り込みを操作する欄を付ける。名前を渡すと、最初から開いておく */
+  /** Panel on the right for columns, grouping and filters. A name opens it from the start */
   sidePanel?: boolean | 'columns' | 'filters'
-  /** 下端に、行数と、選択範囲の合計や平均を出す。配列で項目と順番を選べる */
+  /** Bar at the bottom with the row count and totals of the selection. An array chooses the items and their order */
   statusBar?: boolean | StatusItem[]
-  /** 表の名前。スクリーンリーダーが読み上げる */
+  /** Name of the grid for screen readers */
   ariaLabel?: string
-  /** 見出しのグループをたためるようにする。たたむと、先頭の列だけが残る */
+  /** Lets users fold header groups down to their first column */
   foldGroups?: boolean
-  /** = で始まる文字を数式として計算する。A1 形式で書き、行は元データの行番号、列は左からの順 */
+  /** Calculates text starting with =. References are A1 style, with source row numbers and columns from the left */
   formulas?: boolean
-  /** ページに分けて表示する。結合と行の移動は使えなくなる */
+  /** Splits rows into pages. Merging and moving rows are off while it is used */
   pagination?: boolean | PaginationOptions
-  /**
-   * 並べ替え、絞り込み、ページ送りをサーバーに任せる。グリッドは条件を覚えて知らせるだけになるので、
-   * onSort、onFilter、onPage を受けて setData で入れ替える
-   */
+  /** Leaves sorting, filtering and paging to the server. Listen to onSort, onFilter and onPage, and call setData */
   remoteData?: boolean
-  /** データがないとき、最初に並べる空行の数 */
+  /** Number of empty rows to start with when there is no data */
   initialRows?: number
-  /** 最初の並べ替え、絞り込み、列の見た目、選択。あとから変えても反映しない（setState を使う） */
+  /** Sorting, filters, column layout and selection to start with. Later changes have no effect (use setState) */
   initialState?: GridState
-  /** false にすると、検証に通らない入力や貼り付けを受け付けない（既定は受け付けて印を付ける） */
+  /** false rejects values that fail validation. By default they are accepted and marked */
   allowInvalid?: boolean
 
   // 直前に呼ばれ、false を返すと取り消せるもの
-  /** newValue の書き換えもできる */
+  /** Before values change. newValue can also be replaced */
   beforeChange?: (changes: Change[], source: ChangeSource) => boolean | void
-  /** 並べ替え、絞り込みの前（画面からの操作だけ） */
+  /** Before the user sorts */
   beforeSort?: (sort: Sort[]) => boolean | void
+  /** Before the user filters */
   beforeFilter?: (key: Key, filter: Filter | null) => boolean | void
-  /** キー操作の前。false を返すと、グリッドは何もしない */
+  /** Before the grid handles a key */
   beforeKeyDown?: (event: KeyboardEvent) => boolean | void
+  /** Before editing starts */
   beforeEdit?: (ctx: CellContext) => boolean | void
-  /** 別の表を返すと、その内容をコピーする */
+  /** Before copying. Return another table to copy that instead */
   beforeCopy?: (data: string[][], range: Range) => string[][] | false | void
-  /** 別の表を返すと、その内容を貼り付ける */
+  /** Before pasting. Return another table to paste that instead */
   beforePaste?: (data: string[][], range: Range) => string[][] | false | void
+  /** Before rows are removed */
   beforeRowsRemove?: (sourceRows: number[], source: ChangeSource) => boolean | void
-  /** to は、動かしたあとの先頭の位置 */
+  /** Before rows are moved. to is the first position afterwards */
   beforeRowsMove?: (from: number, count: number, to: number) => boolean | void
+  /** Before columns are removed */
   beforeColumnsRemove?: (keys: Key[], source: ChangeSource) => boolean | void
 }

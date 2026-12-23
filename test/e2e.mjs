@@ -9,10 +9,10 @@ import { build } from 'vite'
 
 const dir = await mkdtemp(join(tmpdir(), 'rangegrid-'))
 await cp('dist', dir, { recursive: true })
-await cp('demo/index.html', join(dir, 'index.html'))
+await cp('test/page.html', join(dir, 'index.html'))
 // React ラッパーの確認用ページ
 await build({ configFile: false, logLevel: 'error', define: { 'process.env.NODE_ENV': '"development"' }, build: { outDir: dir, emptyOutDir: false, lib: { entry: 'test/react-page.js', formats: ['es'], fileName: 'react-page' } } })
-await writeFile(join(dir, 'react.html'), '<!DOCTYPE html><link rel="stylesheet" href="style.css"><div id="app"></div><script type="module" src="react-page.js"></script>')
+await writeFile(join(dir, 'react.html'), '<!DOCTYPE html><html lang="ja"><link rel="stylesheet" href="style.css"><div id="app"></div><script type="module" src="react-page.js"></script>')
 await mkdir('test/shots', { recursive: true })
 const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css' }
 const server = createServer(async (q, s) => {
@@ -834,6 +834,15 @@ await test('指での操作: キーボードは文字を打つときだけ出し
   await cell(...at.s); await cell(...at.s); assert.equal(await p.locator('.rg-options .rg-item').count(), 2); assert.deepEqual(await mode(), ['none', true, 1]); await input.tap(); await p.waitForTimeout(60); assert.equal(await p.locator('.rg-options .rg-item').count(), 2); assert.deepEqual(await mode(), ['', true, 2]); await p.locator('.rg-options .rg-item').nth(1).tap(); assert.equal(await p.evaluate(() => g.getValue(0, 's')), '西')
   await cell(...at.a); assert.deepEqual(await mode(), ['none', true, 2]); await p.evaluate(() => (log.length = 0)); await cell(...at.a); assert.deepEqual(await mode(), ['', true, 3]); await p.keyboard.type('z'); await p.keyboard.press('Enter'); assert.equal(await p.evaluate(() => g.getValue(0, 'a')), 'xz'); assert.deepEqual(await p.evaluate(() => log), ['editStart', 'editEnd'])
   await phone.close()
+})
+await test('言語: ドイツ語の数の入力とコピー、カレンダー、途中での切り替え', async () => {
+  await run(async () => { const { registerLocales } = await import('./index.js'); const { de } = await import('./locales.js'); registerLocales({ de }) })
+  await mount(() => ({ locale: 'de', statusBar: true, sidePanel: 'columns', pagination: { pageSize: 2, pageSizes: [2, 5] }, data: [{ n: 1234.5, p: 0.5, d: '2027-01-05' }, { n: 2, p: 1, d: null }, { n: 3, p: 1, d: null }], columns: [{ key: 'n', type: 'numeric', format: { minimumFractionDigits: 2 } }, { key: 'p', type: 'numeric' }, { key: 'd', type: 'date' }] }))
+  assert.deepEqual(await run(() => [grid.getText(0, 'n'), grid.getText(0, 'p')]), ['1.234,50', '0,5']); await pick(0, 0, 0, 1); await press('Control+c'); assert.equal((await clip()).trim(), '1234,5\t0,5'); await pick(1, 0); await press('Control+v'); assert.deepEqual([await val(1, 'n'), await val(1, 'p')], [1234.5, 0.5])
+  await pick(0, 0); await press('F2'); assert.equal(await page.locator('.rg-input').inputValue(), '1234,5'); await page.locator('.rg-input').fill('2.000,25'); await press('Enter'); assert.equal(await val(0, 'n'), 2000.25); assert.match(await run(() => grid.toCsv()), /2000\.25,0\.5/)
+  await pick(0, 2); await press('F2'); assert.equal(await page.locator('.rg-month strong').textContent(), 'Januar 2027'); assert.equal(await page.locator('.rg-days span').first().textContent(), 'M'); await press('Escape')
+  assert.match(await page.locator('.rg-status').textContent(), /3 Zeilen/); await run(() => grid.updateOptions({ locale: 'ja' })); await settle(); assert.match(await page.locator('.rg-status').textContent(), /3 行/); assert.equal(await page.locator('.rg-status').count(), 1); assert.equal(await page.locator('.rg-side').count(), 1); assert.equal(await page.locator('.rg-pager').getAttribute('aria-label'), 'ページ送り'); assert.equal(await run(() => grid.getText(0, 'n')), '2,000.25')
+  await run(() => grid.updateOptions({ locale: 'en', pagination: false, sidePanel: false, statusBar: false }))
 })
 await test('デモ: 追加した見本', async () => {
   for (const k of ['sales', 'server', 'live']) { await page.locator(`[data-sample=${k}]`).click(); await wait(900); await page.screenshot({ path: `test/shots/demo-${k}.png` }) }

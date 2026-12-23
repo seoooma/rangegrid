@@ -319,6 +319,7 @@
 .rg-status { position: absolute; left: 0; right: 0; bottom: 0; height: var(--rg-status, 28px); display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 0 10px; overflow: hidden; white-space: nowrap; background: var(--rg-head); color: var(--rg-head-ink); border-top: 1px solid var(--rg-line); font-variant-numeric: tabular-nums; }
 .rg-stats { display: flex; gap: 14px; overflow: hidden; }
 .rg-stats b { font-weight: 600; color: var(--rg-ink); }
+.rg-status > :first-child, .rg-stats span { flex: none; }
 .rg-side { position: absolute; top: 0; right: 0; bottom: 0; display: flex; max-width: 85%; border-left: 1px solid var(--rg-line); background: var(--rg-bg); }
 .rg-sidebody { display: flex; flex-direction: column; width: 240px; min-width: 0; overflow: hidden; }
 .rg-sidebody[hidden] { display: none; }

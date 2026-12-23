@@ -1,5 +1,5 @@
 import { needsValue } from './conditions'
-import type { Labels } from './labels'
+import type { Language } from './labels'
 import type { Condition, MenuItem } from './types'
 
 const h = <K extends keyof HTMLElementTagNameMap>(tag: K, className = '', text = ''): HTMLElementTagNameMap[K] => {
@@ -195,7 +195,7 @@ const SHOWN = 300
 /** 値の一覧にチェックを付けて絞り込む部品 */
 export function fillFilter(
   popup: Pick<Popup, 'el' | 'fit' | 'close'>,
-  t: Labels,
+  t: Language['t'],
   /** null なら、値の一覧を出さず条件だけにする */
   all: string[] | null,
   checked: Set<string>,
@@ -275,7 +275,7 @@ export function fillFilter(
         }),
       ),
     )
-    if (m.length > SHOWN) list.append(h('p', '', t.more(m.length - SHOWN)))
+    if (m.length > SHOWN) list.append(h('p', '', t.more(t.number(m.length - SHOWN))))
   }
   const submit = () => {
     const picked = matches().filter((v) => checked.has(v))

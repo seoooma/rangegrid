@@ -2,8 +2,8 @@ import { Component, ElementRef, EventEmitter, Input, NgZone, Output, type AfterV
 import { Grid, type Change, type ChangeSource, type Column, type Filter, type GridOptions, type Key, type Range, type Row, type Sort } from './index.js'
 
 /**
- * data、columns、options は参照が変わったときだけ反映する。
- * ここにないイベントは、options の onXxx か、(ready) で受け取った Grid の on で受け取る。
+ * data, columns and options are applied only when their reference changes.
+ * For events not listed here, use onXxx in options, or on() of the Grid received from (ready).
  */
 @Component({ selector: 'range-grid', standalone: true, template: '', styles: ':host { display: block }' })
 export class RangeGrid implements AfterViewInit, OnChanges, OnDestroy {
@@ -11,7 +11,7 @@ export class RangeGrid implements AfterViewInit, OnChanges, OnDestroy {
   @Input() columns?: Column[]
   @Input() options: GridOptions = {}
 
-  /** 表ができた。Grid のメソッドを呼ぶときに使う */
+  /** The grid was created. Use it to call Grid methods */
   @Output() readonly ready = new EventEmitter<Grid>()
   // change や select は、中の入力欄から届くブラウザのイベントと名前が重なる
   @Output() readonly gridChange = new EventEmitter<{ changes: Change[]; source: ChangeSource }>()
@@ -19,7 +19,7 @@ export class RangeGrid implements AfterViewInit, OnChanges, OnDestroy {
   @Output() readonly gridSort = new EventEmitter<Sort[]>()
   @Output() readonly gridFilter = new EventEmitter<[Key, Filter][]>()
 
-  /** 表ができるまでは null */
+  /** null until the grid is created */
   grid: Grid | null = null
 
   constructor(private readonly host: ElementRef<HTMLElement>, private readonly zone: NgZone) {}

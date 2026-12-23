@@ -25,7 +25,7 @@ const ja = {
   merge: 'セルを結合', unmerge: '結合を解除',
   sortAsc: '昇順で並べ替え', sortDesc: '降順で並べ替え', sortNone: '並べ替えを解除',
   search: '値を検索', all: 'すべて選択', blank: '（空白）', apply: '適用', clearFilter: '絞り込みを解除',
-  more: (n: number) => `ほか ${n.toLocaleString()} 件は検索で表示`,
+  more: (n: string) => `ほか ${n} 件は検索で表示`,
   columnMenu: '並べ替えと絞り込み', invalid: '入力値が正しくありません', cell: 'セル',
 }
 const en: typeof ja = {
@@ -55,8 +55,52 @@ const en: typeof ja = {
   merge: 'Merge cells', unmerge: 'Unmerge cells',
   sortAsc: 'Sort ascending', sortDesc: 'Sort descending', sortNone: 'Clear sort',
   search: 'Search values', all: 'Select all', blank: '(blank)', apply: 'Apply', clearFilter: 'Clear filter',
-  more: (n: number) => `${n.toLocaleString()} more, search to show`,
+  more: (n: string) => `${n} more, search to show`,
   columnMenu: 'Sort and filter', invalid: 'Invalid value', cell: 'Cell',
 }
 export type Labels = typeof ja
 export const labels = { ja, en }
+
+/** 画面の文字と、その言語での数の書き方 */
+export interface Language {
+  tag: string
+  /** 小数点。'1.234,5' と書く言語では ',' */
+  decimal: string
+  t: Labels & { number: (n: number, options?: Intl.NumberFormatOptions) => string }
+}
+
+const registry = new Map<string, Labels>([['en', en], ['ja', ja]])
+
+/** Makes more languages available to the locale option, keyed by language tag. */
+export function registerLocales(texts: Record<string, Labels>): void {
+  for (const [tag, text] of Object.entries(texts)) registry.set(tag.toLowerCase(), text)
+}
+
+const canonical = (tag: string): string | undefined => {
+  try {
+    return Intl.getCanonicalLocales(tag)[0]
+  } catch {
+    return undefined
+  }
+}
+
+/** 'auto' はページの lang、なければブラウザの言語に合わせる */
+function resolveTag(locale: string): string {
+  if (locale !== 'auto') return canonical(locale) ?? 'en'
+  return canonical(document.documentElement.lang) ?? canonical(navigator.language ?? '') ?? 'en'
+}
+
+/** 同じ言語の中で最も近いものを探す。zh-HK は繁体字の zh-TW、pt は pt-BR になる */
+function findLabels(tag: string): Labels {
+  const exact = registry.get(tag.toLowerCase())
+  if (exact) return exact
+  const { language, script } = new Intl.Locale(tag).maximize()
+  const near = [...registry].filter(([k]) => new Intl.Locale(k).language === language)
+  return (near.find(([k]) => new Intl.Locale(k).maximize().script === script) ?? near[0])?.[1] ?? en
+}
+
+export function languageOf(locale: string, own?: Partial<Labels>): Language {
+  const tag = resolveTag(locale)
+  const decimal = new Intl.NumberFormat(tag).formatToParts(1.5).find((p) => p.type === 'decimal')?.value ?? '.'
+  return { tag, decimal, t: { ...findLabels(tag), ...own, number: (n, options) => n.toLocaleString(tag, options) } }
+}

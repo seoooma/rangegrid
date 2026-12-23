@@ -11,6 +11,12 @@ function today(): string {
 export const addDays = (iso: string, days: number): string =>
   formatIsoDate(new Date(Date.parse(isIsoDate(iso) ? iso : today()) + (isIsoDate(iso) ? days * DAY : 0)))
 
+/** 週の始まり（日曜が 0）。わからないブラウザでは日曜にする */
+function firstWeekday(locale: string): number {
+  const l = new Intl.Locale(locale) as Intl.Locale & { getWeekInfo?: () => { firstDay: number }; weekInfo?: { firstDay: number } }
+  return ((l.getWeekInfo?.() ?? l.weekInfo)?.firstDay ?? 7) % 7
+}
+
 /** 月めくりのカレンダーを host の中に描く */
 export function drawCalendar(host: HTMLElement, value: string, locale: string, pick: (iso: string) => void): void {
   const selected = isIsoDate(value) ? value : ''
@@ -39,7 +45,7 @@ export function drawCalendar(host: HTMLElement, value: string, locale: string, p
     head.append(step(-1), title, step(1))
     const days = document.createElement('div')
     days.className = 'rg-days'
-    const from = Date.UTC(year, month, 1 - first.getUTCDay())
+    const from = Date.UTC(year, month, 1 - ((first.getUTCDay() - firstWeekday(locale) + 7) % 7))
     for (let i = 0; i < 7; i++) {
       const s = document.createElement('span')
       s.textContent = text({ weekday: 'narrow' }, new Date(from + i * DAY))

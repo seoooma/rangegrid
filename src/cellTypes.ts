@@ -2,9 +2,9 @@ import type { Column, Option } from './types'
 
 export interface CellType {
   /** 入力・貼り付けされた文字列を値に変換する。解釈できなければ文字列のまま返す */
-  parse(text: string, column: Column): unknown
+  parse(text: string, column: Column, decimal?: string): unknown
   /** 表示用の文字列 */
-  format(value: unknown, column: Column): string
+  format(value: unknown, column: Column, locale?: string): string
   validate(value: unknown, column: Column): boolean
   align?: 'right' | 'center'
 }
@@ -33,9 +33,14 @@ const valueOf = (text: string, c: Column): string | number => {
   return (all.find((o) => o.label === text) ?? all.find((o) => String(o.value) === text))?.value ?? text
 }
 
-/** 全角数字、桁区切り、通貨記号、% を受け付ける */
-export function parseNumber(text: string): number | string | null {
-  const s = text.normalize('NFKC').trim().replace(/^[−ー‐]/, '-').replace(/[,\s¥\\$円]/g, '')
+/** 全角数字、桁区切り、通貨記号、% を受け付ける。decimal が ',' の言語では 1.234,5 と読む */
+export function parseNumber(text: string, decimal = '.'): number | string | null {
+  let s = text.normalize('NFKC').trim().replace(/^[−ー‐]/, '-').replace(/R\$|[\s\\円元원'’]|\p{Sc}/gu, '')
+  if (decimal === ',') {
+    // 1.5 のように桁区切りとしては読めない点は、小数点とみなす
+    const dot = !s.includes(',') && /^[+-]?\d*\.\d+%?$/.test(s) && !/^[+-]?\d{1,3}\.\d{3}%?$/.test(s)
+    if (!dot) s = s.replaceAll('.', '').replace(',', '.')
+  } else s = s.replaceAll(',', '')
   if (s === '') return null
   const m = /^([+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?)(%?)$/i.exec(s)
   if (!m) return text
@@ -100,20 +105,21 @@ export function safeUrl(v: unknown): string | null {
   return /^www\.\S+$/i.test(s) ? `https://${s}` : null
 }
 
-const formatters = new WeakMap<Intl.NumberFormatOptions, Intl.NumberFormat>()
+const formatters = new WeakMap<Intl.NumberFormatOptions, Map<string, Intl.NumberFormat>>()
 
-function formatNumber(v: number, options?: Intl.NumberFormatOptions): string {
-  if (!options) return String(v)
-  let f = formatters.get(options)
-  if (!f) formatters.set(options, (f = new Intl.NumberFormat('ja-JP', options)))
+function formatNumber(v: number, options: Intl.NumberFormatOptions, locale: string): string {
+  let all = formatters.get(options)
+  if (!all) formatters.set(options, (all = new Map()))
+  let f = all.get(locale)
+  if (!f) all.set(locale, (f = new Intl.NumberFormat(locale, options)))
   return f.format(v)
 }
 
 export const cellTypes: Record<NonNullable<Column['type']>, CellType> = {
   text: { parse: (t) => (t === '' ? null : t), format: valueToText, validate: () => true },
   numeric: {
-    parse: parseNumber,
-    format: (v, c) => (typeof v === 'number' ? formatNumber(v, c.format) : valueToText(v)),
+    parse: (t, _, decimal) => parseNumber(t, decimal),
+    format: (v, c, locale = 'en') => (typeof v === 'number' && c.format ? formatNumber(v, c.format, locale) : valueToText(v)),
     validate: (v) => isEmpty(v) || (typeof v === 'number' && Number.isFinite(v)),
     align: 'right',
   },

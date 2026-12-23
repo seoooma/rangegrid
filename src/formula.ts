@@ -874,5 +874,5 @@ const functions: Record<string, (args: unknown[]) => unknown> = {
 // 新しい名前の別名
 for (const [alias, name] of [['STDEV.S', 'STDEV'], ['STDEV.P', 'STDEVP'], ['VAR.S', 'VAR'], ['VAR.P', 'VARP'], ['RANK.EQ', 'RANK']]) functions[alias] = functions[name]
 
-/** 使える関数の名前 */
+/** Names of the supported functions */
 export const formulaFunctions = [...Object.keys(functions), 'IF', 'IFS', 'IFERROR', 'IFNA', 'ISERROR', 'ISNA', 'SWITCH', 'CHOOSE', 'ROW', 'COLUMN', 'ROWS', 'COLUMNS'].sort()

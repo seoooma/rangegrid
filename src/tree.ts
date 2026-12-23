@@ -57,7 +57,7 @@ export function arrangeTree(rows: Row[], order: number[], { id, parent }: TreeOp
   return { view, info }
 }
 
-/** 子を入れ子に持つデータを、id と parent を付けた平らな行にする */
+/** Turns nested data into a flat list of rows with id and parent */
 export function flattenTree(data: Record<string, unknown>[], children: string, { id = 'id', parent = 'parent' }: Partial<Record<keyof TreeOptions, Key>> = {}): Row[] {
   const out: Row[] = []
   let n = 0

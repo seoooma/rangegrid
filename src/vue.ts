@@ -16,8 +16,8 @@ function toOptions(attrs: Record<string, unknown>): GridOptions {
 const TEXTS = new Set(['emptyText', 'ariaLabel'])
 
 /**
- * data と columns は参照が変わったときだけ読み込み直す。配列の中身を書き換えても反映しない。
- * イベントは @change のように受け取る。Grid のメソッドは、ref で受けた部品の grid から呼ぶ。
+ * data and columns are loaded again only when their reference changes. Editing the array in place has no effect.
+ * Listen to events as @change. Call Grid methods on the grid property of the component ref.
  */
 const component = defineComponent({
   name: 'DataGrid',

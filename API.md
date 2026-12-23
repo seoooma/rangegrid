@@ -1,355 +1,1592 @@
-# API
+<!-- scripts/site.mjs -->
+# rangegrid guide and API
 
-行番号は 2 種類あります。`row` は画面上の順（並べ替え・絞り込み後）、`sourceRow` は元データの順です。どちらも 0 から数えます。
-列は `key`（行オブジェクトのキー、行が配列なら位置）で指定します。`'address.city'` と書くと入れ子の中を指します。範囲は `{ top, left, bottom, right }` で、両端を含みます。
+[日本語](API.ja.md) / [README](README.md)
 
-## 初期値
+- Getting started: [Quick start](#quick-start), [React](#react), [Vue](#vue), [Angular](#angular)
+- Data and columns: [Data](#data), [Columns](#columns), [Cell types](#cell-types), [Validation](#validation), [Custom cells](#custom-cells), [Events](#events)
+- Editing: [Selection and clipboard](#selection-and-clipboard), [Merge cells](#merge-cells), [Formatting and comments](#formatting-and-comments), [Formulas](#formulas), [Rows and columns](#rows-and-columns)
+- Viewing: [Sort and filter](#sort-and-filter), [Grouping and subtotals](#grouping-and-subtotals), [Tree rows](#tree-rows), [Row detail](#row-detail), [Panels and menus](#panels-and-menus), [Pagination](#pagination)
+- Large data and files: [Load from a server](#load-from-a-server), [Live updates](#live-updates), [Excel and CSV](#excel-and-csv)
+- Look and language: [Theme](#theme), [Language](#language), [Keyboard and accessibility](#keyboard-and-accessibility), [Browsers and limits](#browsers-and-limits)
+- API reference: [Options](#options), [Column options](#column-options), [Methods](#methods), [Event list](#event-list), [Types](#types)
+
+## Quick start
+
+Put an editable grid on the page in three steps.
+
+### 1. Install
+
+```sh
+npm install rangegrid
+```
+
+### 2. Provide a container
+
+The grid fills its container, so give the container a height.
+
+```html
+<div id="grid" style="height: 400px"></div>
+```
+
+### 3. Create the grid
+
+Pass your rows as `data` and describe the `columns`.
 
 ```ts
 import { Grid } from 'rangegrid'
-
-const saved = localStorage.getItem('orders-view')
+import 'rangegrid/style.css'
 
 const grid = new Grid(element, {
-  data: rows,             // 渡した配列は書き換えない
-  initialRows: 10,        // data が空のとき、最初に並べる空行の数
-  columns: [
-    { key: 'name', title: '品名' },
-    { key: 'qty', title: '数量', type: 'numeric', defaultValue: 1 },       // 追加した行に入る値
-    { key: 'id', title: 'ID', defaultValue: () => crypto.randomUUID() },   // 行ごとに作る
+  data: [
+    { name: 'Hex bolt M8', qty: 120, price: 0.4, due: '2027-01-15' },
+    { name: 'Steel plate', qty: 15, price: 32.5, due: '2027-01-22' },
+    { name: 'Bearing 6204', qty: 40, price: 6.8, due: '2027-02-03' },
   ],
-  // 並べ替え、絞り込み、列の順番・幅・非表示、選択
-  initialState: saved ? JSON.parse(saved) : { sort: [{ key: 'name', order: 'asc' }] },
+  columns: [
+    { key: 'name', title: 'Item', width: 160 },
+    { key: 'qty', title: 'Qty', type: 'numeric' },
+    { key: 'price', title: 'Price', type: 'numeric', format: { style: 'currency', currency: 'USD' } },
+    { key: 'due', title: 'Due', type: 'date' },
+  ],
+})
+```
+
+### Next steps
+
+- [Columns](#columns): widths, header groups, totals and calculated columns
+- [Selection and clipboard](#selection-and-clipboard): what users can do with a range
+- [Data](#data): reading the content back and saving only what changed
+
+## React
+
+Use `DataGrid` from `rangegrid/react`. Every option is a prop, and a `ref` gives you the `Grid` to call [methods](#methods) on. Needs React 18 or later.
+
+```tsx
+import { useRef, useState } from 'react'
+import { DataGrid } from 'rangegrid/react'
+import type { Grid } from 'rangegrid'
+import 'rangegrid/style.css'
+
+const columns = [{ key: 'name', title: 'Item' }, { key: 'qty', title: 'Qty', type: 'numeric' as const }]
+
+export function Orders() {
+  const grid = useRef<Grid>(null)
+  const [rows] = useState([{ name: 'Bolt', qty: 10 }])
+  return (
+    <>
+      <button onClick={() => grid.current?.undo()}>Undo</button>
+      <DataGrid ref={grid} data={rows} columns={columns} style={{ height: 400 }}
+        onChange={(changes) => console.log(changes)} />
+    </>
+  )
+}
+```
+
+### Keep data and columns stable
+
+The grid reloads when the reference of `data` or `columns` changes, which clears the selection and undo history. Define them outside the component, or with `useState` or `useMemo`. Do not put every edit back into `data`: read the content with `getData()` or `getChanges()` when you save. Event handlers can change on every render.
+
+### Next.js
+
+The component is marked `'use client'`. It can be imported on the server, and draws in the browser.
+
+## Vue
+
+Use `DataGrid` from `rangegrid/vue`. Pass options as props, listen to events with `@`, and call [methods](#methods) on `ref.value.grid`. Needs Vue 3.3 or later.
+
+```vue
+<script setup lang="ts">
+import { ref, shallowRef } from 'vue'
+import type { Column } from 'rangegrid'
+import { DataGrid } from 'rangegrid/vue'
+import 'rangegrid/style.css'
+
+const table = ref()
+const rows = shallowRef([{ name: 'Bolt', qty: 10 }])
+const columns: Column[] = [{ key: 'name', title: 'Item' }, { key: 'qty', title: 'Qty', type: 'numeric' }]
+</script>
+
+<template>
+  <button @click="table.grid.undo()">Undo</button>
+  <DataGrid ref="table" :data="rows" :columns="columns" :fixed-cols="1" style="height: 400px"
+    @change="(changes) => console.log(changes)" />
+</template>
+```
+
+The grid reloads when `data` or `columns` is replaced with a new array. Changing an item inside the array has no effect: use `setValue` or `syncRows` for that.
+
+## Angular
+
+Use the standalone component `RangeGrid` from `rangegrid/angular`. Needs Angular 20 or later.
+
+```ts
+import { Component } from '@angular/core'
+import type { Grid } from 'rangegrid'
+import { RangeGrid } from 'rangegrid/angular'
+
+@Component({
+  selector: 'app-orders',
+  imports: [RangeGrid],
+  styles: 'range-grid { height: 400px }',
+  template: `
+    <button (click)="grid?.undo()">Undo</button>
+    <range-grid [data]="rows" [columns]="columns" [options]="options"
+      (ready)="grid = $event" (gridChange)="save($event.changes)" />`,
+})
+export class Orders {
+  grid?: Grid
+  rows = [{ name: 'Bolt', qty: 10 }]
+  columns = [{ key: 'name', title: 'Item' }, { key: 'qty', title: 'Qty', type: 'numeric' as const }]
+  options = { fixedCols: 1 }
+  save(changes: unknown[]) { console.log(changes) }
+}
+```
+
+Add the stylesheet to `styles` in `angular.json`: `"node_modules/rangegrid/dist/style.css"`.
+
+| Output | Value |
+|---|---|
+| `ready` | The `Grid`, for calling methods |
+| `gridChange` | `{ changes, source }` |
+| `gridSelect` | Selected ranges |
+| `gridSort` / `gridFilter` | Current sorting / filters |
+
+For other events, put `onXxx` in `options`. Inputs are applied when their reference changes.
+
+## Data
+
+Rows can be objects or arrays. The array you pass is never modified: the grid keeps its own copy, and you read the content back with methods. A key such as `'address.city'` reaches into nested objects.
+
+```ts
+const grid = new Grid(element, {
+  data: [
+    { id: 1, name: 'Mori Cafe', address: { city: 'Kyoto' } },
+    { id: 2, name: 'Harbor Books', address: { city: 'Kobe' } },
+  ],
+  columns: [
+    { key: 'id', title: 'ID', width: 60, readOnly: true },
+    { key: 'name', title: 'Name', width: 160 },
+    { key: 'address.city', title: 'City' },
+  ],
+  onChange: () => console.log('unsaved changes'),
 })
 
-// 利用者が変えた見た目を保存する
+// Get changes
+const { added, updated, removed } = grid.getChanges()
+console.log({ added, updated, removed })
+
+// Mark as saved
+grid.markSaved()
+```
+
+### Save only what changed
+
+```ts
+const { added, updated, removed } = grid.getChanges()
+await fetch('/api/orders', { method: 'POST', body: JSON.stringify({ added, updated, removed }) })
+grid.markSaved() // the next difference starts here
+```
+
+### Row numbers
+
+There are two kinds. `row` is the position on screen after sorting and filtering, and `sourceRow` is the position in your data. Both start at 0. Convert them with `toSourceRow` and `toVisualRow`.
+
+### Common methods
+
+| Method | What it does |
+|---|---|
+| `getData()` / `setData(rows)` | Read or replace everything |
+| `getValue(row, key)` / `setValue(row, key, value)` | One cell |
+| `getRange(range)` / `setRange(row, col, values)` | A range as a 2D array |
+| `batch(() => { … })` | Several changes as one undo step |
+| `undo()` / `redo()` | History |
+
+## Columns
+
+Each column has a `key` and usually a `title`. Columns with the same `group` share a header above them. `summary` adds a total to the bottom row, and `compute` calculates a value from the rest of the row.
+
+```ts
+const grid = new Grid(element, {
+  data: [
+    { name: 'Aoi', math: 82, english: 91 },
+    { name: 'Ben', math: 74, english: 68 },
+    { name: 'Chloe', math: 95, english: 88 },
+  ],
+  fixedCols: 1,
+  columns: [
+    { key: 'name', title: 'Name', width: 130 },
+    { key: 'math', group: 'Scores', title: 'Math', type: 'numeric', summary: 'avg' },
+    { key: 'english', group: 'Scores', title: 'English', type: 'numeric', summary: 'avg' },
+    { key: 'total', title: 'Total', type: 'numeric', compute: (row) => row.math + row.english, summary: 'max' },
+  ],
+})
+
+// Move the total first
+grid.moveColumns(3, 1, 0)
+
+// Hide Math
+grid.hideColumns(['math'])
+
+// Show all
+grid.showColumns()
+```
+
+Users can drag headers to move columns, drag borders to resize them, and hide or freeze them from the header menu. Set `allowColumnLayout: false` to stop that.
+
+### Remember the layout
+
+`getState()` returns the sorting, filters, column order and widths. Save it and pass it back as `initialState`.
+
+```ts
+const saved = localStorage.getItem('orders-view')
+const grid = new Grid(element, { data, columns, initialState: saved ? JSON.parse(saved) : undefined })
+
 const save = () => localStorage.setItem('orders-view', JSON.stringify(grid.getState()))
 grid.on('columnsChange', save)
 grid.on('sort', save)
 grid.on('filter', save)
 ```
 
-## イベント
+See [Column options](#column-options) for everything a column accepts.
 
-`grid.on(名前, 関数)` で受け取り、返り値を呼ぶと解除します。`once` は 1 回だけです。
-`onChange` のように、先頭に `on` を付けてオプション（React では props）に書いても同じです。
-生成中（`new Grid` の中）は発火しません。
+## Cell types
 
-| 名前 | 発火するとき | 引数 |
-|---|---|---|
-| `change` | 値が変わった | `changes, source` |
-| `invalid` | 変更後の値が検証に通らなかった | `cells, source` |
-| `rowsChange` | 行が増減した | `{ type, sourceRows, source }` |
-| `fieldsChange` | 列が増減した | `{ type, key, source }` |
-| `columnsChange` | 列の順番、表示、幅、固定、見出しが変わった | `state` |
-| `mergesChange` | 結合が変わった | `merges, source` |
-| `formatChange` | 書式かコメントが変わった | `cells, source` |
-| `rowsMove` | 行を移動した | `{ from, count, to, source }` |
-| `hiddenRowsChange` / `checkedRowsChange` | 隠した行 / チェックした行が変わった | `sourceRows` |
-| `rowResize` | 行の高さを変えた | `sourceRow, height` |
-| `collapse` | 親子の行かグループを開け閉めした | `ids`（閉じている行） |
-| `group` | まとめる列が変わった | `keys` |
-| `detail` | 明細を開け閉めした | `sourceRows`（開いている行） |
-| `loadError` | `dataSource` の読み込みに失敗した | `error, { start, end }` |
-| `page` | ページか 1 ページの行数が変わった | `{ page, pageCount, pageSize, total }` |
-| `select` | 選択が変わった | `ranges` |
-| `sort` / `filter` | 並べ替え / 絞り込みが変わった | `sort` / `filters` |
-| `history` | 履歴が変わった | `{ canUndo, canRedo }` |
-| `editStart` | 編集が始まった | `cell` |
-| `editEnd` | 編集が終わった | `cell, committed` |
-| `cellClick` / `cellDoubleClick` | セルを押した | `cell, event` |
-| `headerClick` | 列見出しを押した | `key, event` |
-| `copy` | コピー、切り取り | `data, range, cut` |
-| `paste` | 貼り付け | `data, range` |
-| `visibleRowsChange` | 見えている行が変わった | `{ first, last }` |
-| `focus` / `blur` | フォーカスが入った / 外れた | なし |
-
-`source` は `edit` `paste` `cut` `clear` `fill` `merge` `move` `auto`（空き行の自動追加） `undo` `redo` `api` のどれかです。メソッドによる変更は `api` になります。
-
-### 直前に止める
-
-オプションに書き、`false` を返すと取り消します。
-
-| 名前 | できること |
-|---|---|
-| `beforeChange(changes, source)` | `changes[i].newValue` を書き換えられる |
-| `beforeEdit(cell)` | 編集を始めさせない |
-| `beforeCopy(data, range)` / `beforePaste(data, range)` | 別の 2 次元配列を返すと差し替わる |
-| `beforeSort(sort)` / `beforeFilter(key, filter)` | 画面からの並べ替え、絞り込みを止める |
-| `beforeKeyDown(event)` | キー操作を止める、置き換える |
-| `beforeRowsMove(from, count, to)` | 行の移動を止める |
-| `beforeRowsRemove(sourceRows, source)` / `beforeColumnsRemove(keys, source)` | 削除を止める |
-
-## 値の取得
-
-| メソッド | 返すもの |
-|---|---|
-| `getData()` | 元データの順の全行 |
-| `getRow(row)` / `getValue(row, key)` | 1 行 / 1 セルの値 |
-| `getRawValue(row, key)` | 計算する前の値（数式のセルなら `'=A1*2'`） |
-| `getText(row, key)` | 画面に出る文字列 |
-| `getRange(range?)` | 範囲の値。省略すると選択範囲 |
-| `getColumnValues(key)` | 1 列分の値 |
-| `getSelection()` / `getActiveCell()` / `getSelectedRows()` | 選択範囲 / 入力を受けるセル / 選択に含まれる行 |
-| `getChanges()` / `isDirty` | 読み込み後に追加、更新、削除した行 / 変更の有無 |
-| `validate()` / `getError(row, key)` | 正しくないセルの一覧 / 1 セルのエラー文 |
-| `getFormat(row, key)` / `getFormats()` | 1 セルの書式 / 書式のある全セル（`formats` にそのまま渡せる） |
-| `getHiddenRows()` / `getCheckedRows()` / `getPage()` | 隠した行 / チェックした行 / ページの状態 |
-| `getRowOrder()` / `getSourceCell(sourceRow, key)` | 画面の順の行番号（全ページ分） / 見えていない行も含めた 1 セル |
-| `getCellRect(row, key)` | セルの画面上の位置。自前の吹き出しなどに使う |
-| `getGroupBy()` / `getGroup(row)` | まとめている列 / グループの見出しの行なら、その内容 |
-| `getSelectionStats()` | 選択範囲の件数、合計、平均、最小、最大 |
-| `isRowLoaded(row)` | `dataSource` の行が届いているか |
-| `getSort()` / `getFilters()` / `getMerges()` / `getColumns()` | 現在の状態 |
-| `getState()` / `getColumnState()` | 保存用の状態 |
-| `getVisibleRows()` / `rowCount` / `colCount` / `isEditing` / `canUndo` / `canRedo` | 現在の状態 |
-| `toSourceRow(row)` / `toVisualRow(sourceRow)` | 行番号の変換 |
-| `toCsv({ separator, headers, sanitize })` | 画面と同じ並びの CSV。`sanitize: true` は、Excel で数式として動く文字を無害にする |
-
-変更された行だけをサーバーへ送る例:
+`type` decides how a value is edited, checked and shown.
 
 ```ts
-const { added, updated, removed } = grid.getChanges()
-await fetch('/api/orders', { method: 'POST', body: JSON.stringify({ added, updated, removed }) })
-grid.markSaved()   // ここを次の差分の起点にする
-```
-
-## 値と状態の変更
-
-| メソッド | すること |
-|---|---|
-| `setData(rows)` | データを入れ替える（選択、履歴、差分は消える） |
-| `appendData(rows)` | 末尾に読み足す（履歴にも差分にも入らない） |
-| `setValue(row, key, value)` / `setValues([...])` / `setRange(row, col, values)` | 値を入れる。読み取り専用のセルにも入る |
-| `batch(() => { ... })` | 中の変更を「元に戻す」1 回分にまとめる |
-| `insertRows(row?, rows?)` / `removeRows(row, count?)` | 行の増減 |
-| `insertColumns(at?, count?)` / `removeColumns(at, count?)` / `renameColumn(key, title)` | 列の増減と改名 |
-| `moveColumns(from, count, to)` / `hideColumns(keys)` / `showColumns(keys?)` / `freezeColumns(count)` | 列の見た目 |
-| `moveRows(from, count, to)` / `hideRows(rows)` / `showRows(sourceRows?)` / `freezeRows(count)` | 行の移動、非表示、固定 |
-| `setColumnWidth(key, width)` / `setRowHeight(row, height)` / `fitColumns(keys?)` | 大きさ |
-| `setCheckedRows(sourceRows)` | 行のチェック |
-| `setFormat(format, ranges?)` / `clearFormat(ranges?)` / `setBorder(kind, css?, ranges?)` / `openComment()` | 書式、罫線、コメント |
-| `moveCells(range, row, col, copy?)` | 範囲ごと別の場所へ移す |
-| `toggleRow(row, open?)` / `expandAll()` / `collapseAll()` / `toggleGroup(path, fold?)` | 親子の行と見出しグループの開閉 |
-| `setGroupBy(keys)` / `setSummary(key, kind)` | まとめる列 / 集計方法 |
-| `toggleDetail(row, open?)` / `openPanel(name)` | 明細 / サイドパネルの開閉 |
-| `syncRows({ upsert, remove })` / `flushSync()` / `stream(source)` | 届いたデータの反映 |
-| `reloadRows()` / `loadRows(first, last)` | `dataSource` の取り直し / 見えていない行の先読み |
-| `setPage(page)` / `setPageSize(size)` / `setLoading(loading)` | ページと読み込み中の表示 |
-| `merge(range)` / `unmerge(range)` / `toggleMerge()` | 結合 |
-| `setSort(sort)` / `setFilter(key, filter)` / `setState(state)` / `setColumnState(state)` | 状態を変える |
-| `select(range)` / `selectRows(from, to?)` / `selectColumns(from, to?)` / `deselect()` / `scrollTo(row, col)` / `focus()` | 選択と移動 |
-| `startEdit(row?, key?)` / `stopEdit(commit?)` | 編集の開始と終了 |
-| `search(query)` / `findNext(dir?)` / `openSearch()` | 検索 |
-| `undo()` / `redo()` / `clearHistory()` / `markSaved()` | 履歴と差分 |
-| `pasteText(text)` / `updateOptions(options)` / `refresh()` / `destroy()` | その他 |
-
-## 列ごとの拡張
-
-```ts
-{
-  key: 'rate',
-  type: 'numeric',
-  formatter: (v) => `${v} 点`,                      // 表示、絞り込み、検索で使う文字列
-  parser: (text) => Number(text.replace('点', '')),  // 入力と貼り付けの文字列を値にする
-  validator: (v) => Number(v) <= 100 || '100以下にしてください',
-  editor: (host, { value, commit, cancel }) => {     // 独自の入力部品
-    const input = document.createElement('input')
-    input.type = 'range'
-    input.value = String(value)
-    input.addEventListener('change', () => commit(Number(input.value)))
-    host.append(input)
-    input.focus()
-    return () => {}                                  // 片付けが要るときに使う
-  },
-}
-```
-
-検証に通らない入力は、既定では受け付けて赤く表示します。受け付けないようにするには `allowInvalid: false` を指定します。
-
-## 書式とコメント
-
-```ts
-grid.setFormat({ bold: true, background: '#fff1a8' }, { top: 0, left: 0, bottom: 0, right: 3 })
-grid.setBorder('outer', '2px solid #333')            // 範囲を省略すると選択範囲
-grid.setFormat({ comment: '要確認' }, { top: 2, left: 1, bottom: 2, right: 1 })
-
-const saved = JSON.stringify(grid.getFormats())      // 保存して
-new Grid(element, { data, formats: JSON.parse(saved) })   // 次に開いたときに戻す
-```
-
-`CellFormat` で指定できるのは `align` `valign` `bold` `italic` `underline` `color` `background` `border` `comment` `readOnly` `className` です。
-
-## 数式
-
-```ts
-new Grid(element, {
-  formulas: true,
-  data: [{ qty: 3, price: 100, sum: '=A1*B1' }, { qty: 2, price: 250, sum: '=A2*B2' }, { qty: null, price: null, sum: '=SUM(C1:C2)' }],
-})
-```
-
-参照は A1 形式で、行は元データの行番号、列は左からの順です（見出しに A、B、C… が出ます）。`$A$1` と `A:A` も使えます。
-使える関数の一覧は `formulaFunctions` で取れます。別のシートへの参照、結果が複数セルに広がる式、名前の定義には対応していません。
-行のほかの値から求めるだけなら、列に `compute` を書くほうが簡単です。
-
-```ts
-{ key: 'total', title: '金額', type: 'numeric', compute: (row) => row.qty * row.price, summary: 'sum' }
-```
-
-## Excel ファイル
-
-使うときだけ読み込めるよう、別の入口に分けています。
-
-```ts
-import { download, readXlsx, sheetToOptions, writeXlsx } from 'rangegrid/xlsx'
-
-download(await writeXlsx(grid, { sheetName: '受注' }), 'orders.xlsx')
-download(await writeXlsx([{ grid: a, options: { sheetName: '4月' } }, { grid: b, options: { sheetName: '5月' } }]), 'all.xlsx')
-
-const [sheet] = await readXlsx(file, { formulas: true })   // file は input[type=file] などの Blob
-grid.updateOptions(sheetToOptions(sheet, { header: true }))   // 1 行目を列名にする
-grid.setData(sheetToOptions(sheet, { header: true, columns }).data!)   // 決まった列に、見出しの名前で振り分ける
-```
-
-書き出すのは値、型、書式、結合、列幅、固定、数式です。並べ替えや絞り込み、隠した行や列があるときは、画面の内容だけを、数式は計算結果にして書き出します。
-
-## 親子の行
-
-行は平らに並べ、親の id を持たせます。入れ子のデータは `flattenTree(data, 'children')` で平らにできます。
-
-```ts
-new Grid(element, {
-  tree: { id: 'id', parent: 'parentId', collapsed: true },
-  data: [{ id: 1, parentId: null, name: '設計' }, { id: 2, parentId: 1, name: '要件の確認' }],
-})
-```
-
-Alt+→ と Alt+← で開閉します。親を消すと、子も一緒に消えます。
-
-## グループ化と小計
-
-```ts
-new Grid(element, {
-  data,
-  groupBy: ['area', 'date'],          // 並べた順に段が深くなる
-  groupFooter: true,                  // 小計を、各グループの末尾にも出す
-  groupCollapsed: true,               // 最初は閉じておく
+const grid = new Grid(element, {
+  data: [
+    { text: 'Chair', num: 12800, check: true, one: 'm', many: ['a', 'b'], date: '2027-04-01', time: '09:30', link: 'https://example.com' },
+    { text: 'Desk', num: 34500, check: false, one: 's', many: ['c'], date: '2027-04-08', time: '14:00', link: null },
+    { text: null, num: null, check: false, one: null, many: null, date: null, time: null, link: null },
+  ],
   columns: [
-    { key: 'name', title: '品名' },
-    { key: 'area', title: '地域' },
-    { key: 'date', title: '売上日', type: 'date', groupText: (v) => String(v ?? '').slice(0, 7) },   // 月ごとにまとめる
-    { key: 'amount', title: '金額', type: 'numeric', summary: 'sum' },                               // summary のある列に小計が出る
+    { key: 'text', title: 'text', placeholder: 'Type here' },
+    { key: 'num', title: 'numeric', type: 'numeric', format: { useGrouping: true } },
+    { key: 'check', title: 'checkbox', type: 'checkbox', width: 90 },
+    { key: 'one', title: 'select', type: 'select', options: [{ value: 's', label: 'Small' }, { value: 'm', label: 'Medium' }] },
+    { key: 'many', title: 'multiselect', type: 'multiselect', options: [{ value: 'a', label: 'Red' }, { value: 'b', label: 'Blue' }, { value: 'c', label: 'Green' }] },
+    { key: 'date', title: 'date', type: 'date' },
+    { key: 'time', title: 'time', type: 'time', width: 80 },
+    { key: 'link', title: 'link', type: 'link', width: 160 },
   ],
 })
 ```
 
-利用者は、列見出しのメニューかサイドパネルからも変えられます。見出しと小計は画面にだけある行で、`toSourceRow` は `-1` を返します。CSV と Excel への書き出しには含まれません。
+| Type | Stored value | Notes |
+|---|---|---|
+| `text` | string | Default |
+| `numeric` | number | `format` takes the options of `Intl.NumberFormat` |
+| `checkbox` | true / false | Change the stored values with `checkedValue` and `uncheckedValue` |
+| `select` | string or number | `strict: false` also accepts free text. `options` can be a function that searches a server |
+| `multiselect` | array | |
+| `date` | `'2027-01-05'` | Accepts `2027/1/5` and `1/5` (month/day). Opens a calendar |
+| `time` / `datetime` | `'09:30'` / `'2027-01-05 09:30'` | Accepts `9:30 PM` and similar |
+| `link` | string | Only http, https, mailto and tel become links |
+| `password` | string | Shown as dots and never copied |
 
-## 行の明細
+Text that cannot be read as the type is kept and marked as an error, so users can see and fix it. Set `allowInvalid: false` to reject it instead.
 
-```ts
-new Grid(element, {
-  data, columns,
-  detail: {
-    height: 160,
-    canOpen: (row) => row.lines.length > 0,
-    render: (host, { rowData }) => {
-      const inner = new Grid(host, { data: rowData.lines })   // 中に別の表も置ける
-      return () => inner.destroy()
-    },
-  },
-})
-```
+## Validation
 
-## 大量のデータをサーバーから読む
-
-スクロールした所の行だけを取ってきます。
+Return `false` or a message from `validator` to mark a cell. The message shows when the pointer is on the cell, and is read out by screen readers. `required` marks empty cells.
 
 ```ts
 const grid = new Grid(element, {
-  columns,
-  dataSource: {
-    blockSize: 100,
-    getRows: async ({ start, end, sort, filters, signal }) => {
-      const res = await fetch('/api/orders', { method: 'POST', body: JSON.stringify({ start, end, sort, filters }), signal })
-      return res.json()   // { rows: [...], total: 1000000, summary: { amount: 123456 } }
-    },
-  },
-  onChange: (changes) => save(changes),
-  onLoadError: (error) => console.error(error),
+  data: [
+    { email: 'aoi@example.com', age: 34 },
+    { email: 'ben.example.com', age: 210 },
+    { email: null, age: 27 },
+  ],
+  columns: [
+    { key: 'email', title: 'Email', width: 200, required: true, validator: (v) => /@/.test(String(v)) || 'Enter an email address' },
+    { key: 'age', title: 'Age', type: 'numeric', validator: (v) => v === null || (v >= 0 && v <= 130) || 'Enter 0 to 130' },
+  ],
+})
+
+// Check all
+console.log(grid.validate())
+```
+
+`grid.validate()` checks every row, including those hidden by a filter, and returns the invalid cells. Call it before saving. The `invalid` event fires when an edit leaves an error.
+
+## Custom cells
+
+Start with `formatter`, which only changes the text, and use the others when that is not enough.
+
+| Option | Use it for |
+|---|---|
+| `formatter` | Showing other text. Filtering and search use it too |
+| `parser` | Turning typed or pasted text into your value |
+| `renderer` | Drawing anything inside the cell |
+| `editor` | Your own input control |
+
+```ts
+const grid = new Grid(element, {
+  data: [
+    { task: 'Design', done: 100 },
+    { task: 'Build', done: 45 },
+    { task: 'Test', done: 10 },
+  ],
+  columns: [
+    { key: 'task', title: 'Task', width: 140 },
+    { key: 'done', title: 'Progress (double-click)', type: 'numeric', width: 230,
+      renderer: (el, value) => {
+        const bar = document.createElement('div')
+        bar.style.cssText = `width:${value}%;height:12px;margin-top:4px;background:#1a5fd0`
+        el.replaceChildren(bar)
+      },
+      editor: (host, { value, commit }) => {
+        const input = document.createElement('input')
+        input.type = 'range'
+        input.value = value
+        input.addEventListener('change', () => commit(Number(input.value)))
+        host.append(input)
+        input.focus()
+      } },
+  ],
 })
 ```
 
-- `total` を省くと、続きがある限り下へ伸びます。`summary` は最下行の集計に出ます。
-- 行の追加と削除はサーバーで行い、`grid.reloadRows()` で取り直します。
-- 並べ替えや絞り込みをすると取り直すので、編集は `onChange` のたびに保存してください。
-- 届いていない行を含む範囲をコピーすると、先に読み込んでから、もう一度コピーするよう知らせます。
+When a renderer shows text that users typed, set it with `textContent`, not `innerHTML`. If you return a string, the grid shows it safely for you.
 
-## 届いたデータを反映する
+## Events
 
-```ts
-const grid = new Grid(element, { data, columns, rowId: 'id', flashChanges: true })
-
-socket.onmessage = (e) => grid.syncRows({ upsert: JSON.parse(e.data) })   // 渡した項目だけを書き換える
-grid.syncRows({ remove: ['A001'] })
-
-import { readNdjson } from 'rangegrid'
-await grid.stream(readNdjson(await fetch('/api/logs')))   // 1 行ずつの JSON を、届いた分から足す
-```
-
-何度呼んでもまとめて描きます。選択、スクロール、入力中の内容、未保存の編集は残ります。
-
-## サイドパネルとステータスバー
+Write `onXxx` in the options, or call `grid.on('xxx', …)` later. `on` returns a function that stops listening. Options that start with `before` run first, and returning `false` cancels the action.
 
 ```ts
-new Grid(element, { data, columns, sidePanel: 'columns', statusBar: ['rows', 'sum', 'avg'] })
+const grid = new Grid(element, {
+  data: [['Apple', 3], ['Pear', 5], ['Plum', 8]],
+  columns: [{ title: 'Fruit', width: 140 }, { title: 'Count', type: 'numeric' }],
+  onChange: (changes, source) => console.log('change', source, changes),
+  onSelect: (ranges) => console.log('select', ranges),
+  // Return false to cancel
+  beforeRowsRemove: (rows) => rows.length < 3,
+})
 ```
 
-`sidePanel: true` なら閉じた状態で付きます。`statusBar: true` ですべての項目を出します。
+`source` tells where a change came from: `edit`, `paste`, `cut`, `clear`, `fill`, `merge`, `move`, `undo`, `redo`, `api` for your own method calls, or `auto` for spare rows added by the grid.
 
-## サーバー側での並べ替えとページ送り
+All names are in the [event list](#event-list).
+
+## Selection and clipboard
+
+Drag to select a range, and hold Ctrl to add more. Copy and paste work with Excel and Google Sheets in both directions.
+
+```ts
+const grid = new Grid(element, {
+  data: [
+    ['Mon', 10, 100], ['Tue', 20, 200], ['Wed', 30, 300],
+    [null, null, null], [null, null, null], [null, null, null],
+  ],
+  columns: [{ title: 'Day' }, { title: 'A', type: 'numeric' }, { title: 'B', type: 'numeric' }],
+})
+```
+
+Things to try:
+
+- Copy the selected range and paste it on the empty rows
+- Select a larger area before pasting: the values repeat to fill it
+- Drag the small square at the corner: `10, 20, 30` and `Mon, Tue, Wed` continue
+- Drag the edge of the selection to move the cells
+
+On a phone, tap a cell to select it and tap again to edit.
+
+### Limit what users can do
+
+| Option | Effect |
+|---|---|
+| `selectionMode: 'single'` | Only one cell at a time |
+| `fillHandle: false` | No autofill. `'vertical'` keeps one direction |
+| `allowMoveCells: false` | No moving by the edge |
+| `beforeCopy` / `beforePaste` | Change or stop the data |
+
+## Merge cells
+
+Users merge with Ctrl+M or the context menu. Set `merges` to start with merged cells. Merges are kept when copying, also to and from Excel.
+
+```ts
+const grid = new Grid(element, {
+  data: [
+    ['Tokyo', 'Shibuya', 420], [null, 'Ueno', 380],
+    ['Osaka', 'Umeda', 510], [null, 'Namba', 470],
+  ],
+  columns: [{ title: 'City' }, { title: 'Store' }, { title: 'Sales', type: 'numeric' }],
+  merges: [
+    { top: 0, left: 0, bottom: 1, right: 0 },
+    { top: 2, left: 0, bottom: 3, right: 0 },
+  ],
+})
+
+// Merge / unmerge the selection
+grid.toggleMerge()
+```
+
+Merging keeps the first value that is not empty. While the grid is sorted, filtered, grouped or split into pages, cells look unmerged, and the merges come back afterwards. Read them with `getMerges()`.
+
+## Formatting and comments
+
+There are two ways to format cells. Formats set by users or with `setFormat` belong to a cell and can be saved. `cells` calculates the look from the current values, so it suits conditional formatting.
+
+```ts
+const grid = new Grid(element, {
+  data: [
+    { item: 'Rent', plan: 1200, actual: 1200 },
+    { item: 'Travel', plan: 300, actual: 460 },
+    { item: 'Supplies', plan: 150, actual: 90 },
+  ],
+  columns: [
+    { key: 'item', title: 'Item', width: 140 },
+    { key: 'plan', title: 'Plan', type: 'numeric' },
+    { key: 'actual', title: 'Actual', type: 'numeric' },
+  ],
+  formats: [{ sourceRow: 1, key: 'actual', format: { comment: 'Includes the trade show' } }],
+  cells: ({ column, rowData }) => (column.key === 'actual' && rowData.actual > rowData.plan ? { format: { color: '#a32014', bold: true } } : undefined),
+})
+
+// Highlight the selection
+grid.setFormat({ background: '#fff1a8' })
+
+// Outline
+grid.setBorder('outer', '2px solid #333')
+```
+
+```ts
+const saved = JSON.stringify(grid.getFormats())
+new Grid(element, { data, columns, formats: JSON.parse(saved) })
+```
+
+A format can set `bold`, `italic`, `underline`, `color`, `background`, `align`, `valign`, `border`, `comment`, `readOnly` and `className`. Use `allowFormat: false` and `allowComment: false` to remove these from the menu.
+
+## Formulas
+
+Set `formulas: true` to calculate text that starts with `=`. References are A1 style and follow rows and columns when they are inserted, removed or moved.
+
+```ts
+const grid = new Grid(element, {
+  formulas: true,
+  data: [
+    { name: 'Design', qty: 1, price: 1800, total: '=B1*C1' },
+    { name: 'Assembly', qty: 3, price: 450, total: '=B2*C2' },
+    { name: 'Total', qty: null, price: null, total: '=SUM(D1:D2)' },
+  ],
+  columns: [
+    { key: 'name', title: 'Item', width: 140 },
+    { key: 'qty', title: 'Qty', type: 'numeric' },
+    { key: 'price', title: 'Price', type: 'numeric' },
+    { key: 'total', title: 'Amount', type: 'numeric', format: { useGrouping: true } },
+  ],
+})
+```
+
+`getValue` returns the result, and `getRawValue` returns the formula.
+
+- More than 110 functions work, including `SUMIFS`, `VLOOKUP`, `XLOOKUP`, `IF` and `TEXT`. `formulaFunctions` lists them all
+- Write function names in English, separate arguments with commas and use a decimal point, in every language
+- References to other sheets, results that spill over several cells and named ranges are not supported
+
+If a value only depends on its own row, `compute` in [Columns](#columns) is simpler.
+
+## Rows and columns
+
+Users add, remove, move, hide and freeze rows and columns from the context menu or by dragging the headers. Each has a method too, and all of them can be undone.
+
+```ts
+const grid = new Grid(element, {
+  data: Array.from({ length: 12 }, (_, i) => ({ no: i + 1, task: 'Task ' + (i + 1) })),
+  columns: [{ key: 'no', title: 'No.', type: 'numeric', width: 70 }, { key: 'task', title: 'Task', width: 180 }],
+  fixedRows: 1,
+  rowCheck: true,
+})
+
+// Insert a row at 2
+grid.insertRows(1, [{ no: 0, task: 'New' }])
+
+// Remove row 2
+grid.removeRows(1)
+
+// Undo
+grid.undo()
+```
+
+| Rows | Columns |
+|---|---|
+| `insertRows` / `removeRows` | `insertColumns` / `removeColumns` |
+| `moveRows` | `moveColumns` |
+| `hideRows` / `showRows` | `hideColumns` / `showColumns` |
+| `freezeRows` | `freezeColumns` |
+| `setRowHeight` | `setColumnWidth` / `fitColumns` |
+
+New rows get the `defaultValue` of each column. Use `minSpareRows` to keep empty rows at the end, and `allowInsertRow`, `allowRemoveRow` and similar options to take actions away from users.
+
+## Sort and filter
+
+Open the menu in a column header to sort, choose values, or set a condition. Rows can be sorted by several columns.
+
+```ts
+const grid = new Grid(element, {
+  data: rows,
+  columns: [
+    { key: 'customer', title: 'Customer', width: 170 },
+    { key: 'area', title: 'Area' },
+    { key: 'qty', title: 'Qty', type: 'numeric', summary: 'sum' },
+    { key: 'due', title: 'Due', type: 'date' },
+  ],
+  initialState: { sort: [{ key: 'area', order: 'asc' }, { key: 'qty', order: 'desc' }] },
+})
+
+// Qty 150 or more
+grid.setFilter('qty', { conditions: [{ op: 'gte', value: 150 }] })
+
+// Clear
+grid.setFilter('qty', null)
+grid.setSort(null)
+```
+
+A filter can have `values` (a list of shown texts), `contains`, or `conditions`. Conditions use `eq`, `neq`, `gt`, `gte`, `lt`, `lte`, `between`, `contains`, `notContains`, `startsWith`, `endsWith`, `empty` and `notEmpty`. Totals in the bottom row only count the rows that are left.
+
+### Search
+
+Ctrl+F opens a search box that also finds rows outside the screen. From code, use `search(text)` and `findNext()`.
+
+## Grouping and subtotals
+
+`groupBy` gathers rows with the same value under a heading. Columns with `summary` show a subtotal in each heading. `groupText` changes what counts as the same, such as dates in the same month.
+
+```ts
+const grid = new Grid(element, {
+  data: rows,
+  groupBy: ['area', 'due'],
+  columns: [
+    { key: 'customer', title: 'Customer', width: 200 },
+    { key: 'area', title: 'Area' },
+    { key: 'due', title: 'Due', type: 'date', groupText: (date) => date.slice(0, 7) },
+    { key: 'qty', title: 'Qty', type: 'numeric', summary: 'sum' },
+  ],
+})
+
+// Collapse all
+grid.collapseAll()
+
+// Group by area only
+grid.setGroupBy(['area'])
+
+// Ungroup
+grid.setGroupBy([])
+```
+
+Users can change the groups from the header menu or the [side panel](#panels-and-menus). Add `groupFooter: true` for a subtotal row at the end of each group, and `groupCollapsed: true` to start closed. Heading rows exist only on screen: they are not in `getData()`, CSV or Excel files.
+
+## Tree rows
+
+Keep rows in a flat list and give each one the id of its parent.
+
+```ts
+const grid = new Grid(element, {
+  tree: { id: 'id', parent: 'parentId' },
+  data: [
+    { id: 1, parentId: null, name: 'Design', days: 8 },
+    { id: 2, parentId: 1, name: 'Requirements', days: 3 },
+    { id: 3, parentId: 1, name: 'Screens', days: 5 },
+    { id: 4, parentId: null, name: 'Build', days: 20 },
+    { id: 5, parentId: 4, name: 'List view', days: 20 },
+  ],
+  columns: [{ key: 'name', title: 'Task', width: 220 }, { key: 'days', title: 'Days', type: 'numeric' }],
+})
+
+// Expand all
+grid.expandAll()
+
+// Collapse all
+grid.collapseAll()
+```
+
+Alt+Right and Alt+Left open and close a row. Removing a parent also removes its children. If your data is nested, `flattenTree(data, 'children')` turns it into this form. It names the properties `id` and `parent`.
+
+## Row detail
+
+Open a row to show anything below it, even another grid. `render` receives an element to fill, and can return a function that cleans up when the detail closes.
+
+```ts
+const grid = new Grid(element, {
+  data: [
+    { order: 'A001', total: 3200, lines: [['Bolt', 2000], ['Shipping', 1200]] },
+    { order: 'A002', total: 800, lines: [['Case', 800]] },
+    { order: 'A003', total: 0, lines: [] },
+  ],
+  columns: [{ key: 'order', title: 'Order', width: 160 }, { key: 'total', title: 'Total', type: 'numeric' }],
+  detail: {
+    height: 90,
+    canOpen: (row) => row.lines.length > 0,
+    render: (host, { rowData }) => {
+      const list = document.createElement('ul')
+      for (const [name, amount] of rowData.lines) {
+        const li = document.createElement('li')
+        li.textContent = `${name}: ${amount}`
+        list.append(li)
+      }
+      host.append(list)
+    },
+  },
+})
+```
+
+## Panels and menus
+
+`sidePanel` adds a panel for showing, ordering, grouping and filtering columns. `statusBar` shows the row count and the totals of the selection.
+
+```ts
+const grid = new Grid(element, {
+  data: rows,
+  sidePanel: 'columns',
+  statusBar: true,
+  columns: [
+    { key: 'customer', title: 'Customer', width: 170 },
+    { key: 'area', title: 'Area' },
+    { key: 'qty', title: 'Qty', type: 'numeric' },
+    { key: 'price', title: 'Price', type: 'numeric' },
+  ],
+  // Add your own item to the context menu
+  contextMenu: (items) => [...items, null, { label: 'My action', run: () => {} }],
+})
+```
+
+`contextMenu` and `columnMenu` receive the built-in items and return the ones to show, so you can add, remove or reorder them. Built-in items have an `id`. Set either to `false` to remove the menu.
+
+## Pagination
+
+Scrolling handles large data well, so pages are optional.
+
+```ts
+const grid = new Grid(element, {
+  data: rows,
+  pagination: { pageSize: 20, pageSizes: [10, 20, 50] },
+  columns: [
+    { key: 'id', title: 'ID' },
+    { key: 'customer', title: 'Customer', width: 180 },
+    { key: 'status', title: 'Status' },
+  ],
+})
+```
+
+To page on a server, add `remoteData: true` and tell the grid the total. It then only reports what the user asked for.
 
 ```ts
 const load = async () => {
   grid.setLoading(true)
   const { rows, total } = await fetchOrders({ sort: grid.getSort(), filters: grid.getFilters(), page: grid.getPage().page })
-  grid.updateOptions({ pagination: { pageSize: 50, total }, data: rows })
+  grid.updateOptions({ data: rows, pagination: { pageSize: 50, total } })
   grid.setLoading(false)
 }
 const grid = new Grid(element, { columns, remoteData: true, pagination: { pageSize: 50 }, onSort: load, onFilter: load, onPage: load })
 load()
 ```
 
-## そのほかの設定
+## Load from a server
 
-| 名前 | すること |
-|---|---|
-| `fixedRows` `fixedCols` `fixedRowsBottom` `fixedColsEnd` | 上下左右の固定 |
-| `rowHeaders` `rowHeaderWidth` `rowCheck` | 行番号（関数で文字を変えられる）、行のチェック |
-| `autoRowHeight` | `wrap: true` の列と改行に合わせて行を高くする |
-| `stretchCols` | 横の余白を `'last'`（最後の列）か `'all'` で埋める |
-| `minRows` `maxRows` `maxCols` `minSpareRows` | 行数と列数の下限、上限、末尾に空けておく行 |
-| `selectionMode` `fillHandle` `allowMoveCells` `outsideClickDeselects` | 選択まわりの制限 |
-| `enterKey: 'move'` | Enter で編集に入らず下へ動く |
-| `contextMenu` `columnMenu` | `false` で消す。関数にすると項目を変えられる |
-| `cells: (ctx) => ({ readOnly, className, format })` | セルごとの設定 |
-| `foldGroups` | 見出しのグループをたためるようにする |
-| `ariaLabel` | 表の名前。スクリーンリーダーが読み上げる |
-| `emptyText` `loading` `labels` `locale` `theme` | 表示の文字と見た目 |
-| `allowFormat` `allowComment` `allowMerge` `allowInsertRow` `allowRemoveRow` `allowRowLayout` など | 利用者にさせない操作を `false` にする |
+Only the rows on screen are drawn, so up to 1,000,000 rows can be passed as `data`. When the data should stay on a server, use `dataSource`: rows are requested as the user scrolls.
 
-すべての設定は、型定義の `GridOptions` と `Column` に説明付きで載っています。
-
-色や文字は CSS 変数で変えられます。
-
-```css
-.my-grid { --rg-accent: #2e7d32; --rg-head: #eef3ee; --rg-font: 14px/1.4 sans-serif; }
+```ts
+const grid = new Grid(element, {
+  columns: [
+    { key: 'id', title: 'ID', type: 'numeric', readOnly: true },
+    { key: 'name', title: 'Store', width: 200 },
+  ],
+  dataSource: {
+    blockSize: 100,
+    getRows: async ({ start, end, sort, signal }) => {
+      // In a real app: await fetch('/api/stores', { method: 'POST', body: JSON.stringify({ start, end, sort }), signal })
+      await new Promise((done) => setTimeout(done, 300))
+      signal.throwIfAborted()
+      const total = 1_000_000
+      const down = sort[0]?.order === 'desc'
+      const rows = Array.from({ length: Math.min(end, total) - start }, (_, i) => {
+        const id = down ? total - start - i : start + i + 1
+        return { id, name: 'Store ' + id }
+      })
+      return { rows, total }
+    },
+  },
+  statusBar: true,
+})
 ```
 
-## 知っておくこと
+- `getRows` receives `start`, `end`, `sort`, `filters` and a `signal` to pass to `fetch`
+- Leave out `total` if you do not know it, and the grid grows while there is more
+- Return `summary` to show totals of all rows
+- Sorting or filtering loads the rows again, so save edits in `onChange`
+- Add and remove rows on the server, then call `reloadRows()`
+- A failed request is retried up to 3 times. `loadError` tells you about it
 
-- 結合は、並べ替え、絞り込み、ページ分け、親子の行、グループ化の間と、明細を開いている間は外れて見え、戻すとまた現れます。行の移動もその間はできません。
-- `getChanges()` は行の順番の変化を含みません。順番も保存するなら `rowsMove` を受け取るか、`getData()` を使ってください。
-- ページ分け中の検索（Ctrl+F）は、開いているページの中だけを探します。
-- `renderer` に渡される要素へ利用者の入力を入れるときは、`innerHTML` ではなく `textContent` を使ってください。文字列を返せば、グリッドが安全に表示します。
+## Live updates
+
+`syncRows` applies rows that changed elsewhere. It needs `rowId` to find them. Only the properties you pass are updated, and the selection, scroll position and unsaved edits stay.
+
+```ts
+const grid = new Grid(element, {
+  rowId: 'code',
+  flashChanges: true,
+  data: Array.from({ length: 30 }, (_, i) => ({ code: 'S' + (100 + i), price: 1000 + i * 10 })),
+  columns: [
+    { key: 'code', title: 'Code' },
+    { key: 'price', title: 'Price', type: 'numeric', format: { useGrouping: true } },
+    { key: 'memo', title: 'Memo (editable)', width: 200 },
+  ],
+})
+
+// Receive an update
+const code = 'S' + (100 + Math.floor(Math.random() * 7))
+grid.syncRows({ upsert: [{ code, price: Math.round(900 + Math.random() * 400) }] })
+```
+
+```ts
+socket.onmessage = (e) => grid.syncRows({ upsert: JSON.parse(e.data) })
+grid.syncRows({ remove: ['S101'] })
+```
+
+You can call it as often as updates arrive: calls close together are drawn once.
+
+### Streaming
+
+`stream` appends rows as they arrive, so the first ones show before the response ends.
+
+```ts
+import { readNdjson } from 'rangegrid'
+
+await grid.stream(readNdjson(await fetch('/api/logs'))) // one JSON row per line
+```
+
+## Excel and CSV
+
+Reading and writing `.xlsx` is in a separate entry, `rangegrid/xlsx`, so it is only loaded when you use it. No other library is needed.
+
+```ts
+const grid = new Grid(element, {
+  data: [
+    { item: 'Chair', qty: 4, price: 128 },
+    { item: 'Desk', qty: 2, price: 345 },
+  ],
+  columns: [
+    { key: 'item', title: 'Item', width: 140 },
+    { key: 'qty', title: 'Qty', type: 'numeric' },
+    { key: 'price', title: 'Price', type: 'numeric' },
+  ],
+})
+
+// Download .xlsx
+download(await writeXlsx(grid, { sheetName: 'Orders' }), 'orders.xlsx')
+
+// Show CSV
+console.log(grid.toCsv())
+```
+
+Values, types, formats, merged cells, widths, frozen panes and formulas are written. Pass an array of `{ grid, options }` to make several sheets.
+
+### Open a file
+
+```ts
+import { readXlsx, sheetToOptions } from 'rangegrid/xlsx'
+
+const [sheet] = await readXlsx(file, { formulas: true }) // file: a Blob, such as from <input type="file">
+grid.updateOptions(sheetToOptions(sheet, { header: true })) // the first row becomes the titles
+```
+
+To load into columns you already have, pass `columns` to `sheetToOptions`: values go to the column with the same title.
+
+### CSV
+
+`toCsv()` returns the rows as they are on screen. For a file that opens in Excel, put `'\uFEFF'` at the start, and use `sanitize: true` when the data comes from users, so that text such as `=cmd` is not run as a formula.
+
+## Theme
+
+Set `theme` to `'light'`, `'dark'` or `'auto'`, which follows the device.
+
+```ts
+const grid = new Grid(element, {
+  theme: 'dark',
+  data: [{ name: 'Aoi', score: 82 }, { name: 'Ben', score: 74 }],
+  columns: [{ key: 'name', title: 'Name' }, { key: 'score', title: 'Score', type: 'numeric' }],
+})
+
+// Light
+grid.updateOptions({ theme: 'light' })
+
+// Dark
+grid.updateOptions({ theme: 'dark' })
+
+// Match the device
+grid.updateOptions({ theme: 'auto' })
+```
+
+Colors and the font are CSS variables. Set them on the container or any element around it.
+
+```css
+.my-grid {
+  --rg-accent: #2e7d32;
+  --rg-head: #eef3ee;
+  --rg-font: 14px/1.4 system-ui, sans-serif;
+}
+```
+
+| Variable | Used for |
+|---|---|
+| `--rg-bg` / `--rg-ink` | Background and text |
+| `--rg-line` | Lines between cells |
+| `--rg-head` / `--rg-head-ink` | Headers |
+| `--rg-accent` / `--rg-accent-ink` | Selection border and buttons |
+| `--rg-area` / `--rg-hit` | Selected area, highlighted headers |
+| `--rg-invalid` / `--rg-invalid-ink` | Errors |
+| `--rg-readonly` | Read-only text |
+
+Row height and header height are the options `rowHeight` and `headerHeight`.
+
+## Language
+
+The grid uses the `lang` of your page, or the language of the browser. Set `locale` to choose one. It changes menus and messages, how numbers are written, the calendar, and the sort order of text.
+
+```ts
+const grid = new Grid(element, {
+  locale: 'de',
+  statusBar: true,
+  data: [{ date: '2027-01-05', amount: 1234.5 }, { date: '2027-01-12', amount: 980 }],
+  columns: [
+    { key: 'date', title: 'Date', type: 'date' },
+    { key: 'amount', title: 'Amount', type: 'numeric', width: 150, format: { style: 'currency', currency: 'EUR' } },
+  ],
+})
+```
+
+English and Japanese are built in. Import the others you need:
+
+```ts
+import { Grid, registerLocales } from 'rangegrid'
+import { de, fr } from 'rangegrid/locales'
+
+registerLocales({ de, fr })
+const grid = new Grid(element, { data, columns, locale: 'de' })
+
+grid.updateOptions({ locale: 'fr' }) // switch at any time
+```
+
+| Tag | Language | Import |
+|---|---|---|
+| `en` | English | built in |
+| `ja` | Japanese | built in |
+| `zh-CN` | Chinese, simplified | `zhCN` |
+| `zh-TW` | Chinese, traditional | `zhTW` |
+| `ko` | Korean | `ko` |
+| `de` | German | `de` |
+| `fr` | French | `fr` |
+| `es` | Spanish | `es` |
+| `pt-BR` | Portuguese, Brazil | `ptBR` |
+
+To enable all of them, use `registerLocales(locales)`. A regional tag such as `de-AT` uses the closest text, and unknown languages use English.
+
+### Numbers
+
+In German, 1234.5 is shown and typed as `1234,5`, and copied that way so that a German Excel reads it. `getValue`, `getData` and `toCsv` always use plain numbers with a decimal point.
+
+### Change the text or add a language
+
+`labels` replaces single texts. For a new language, start from English.
+
+```ts
+new Grid(element, { data, labels: { empty: 'Nothing here yet' } })
+
+import { en } from 'rangegrid/locales'
+registerLocales({ it: { ...en, copy: 'Copia', cut: 'Taglia' } })
+```
+
+Dates are always shown as `2027-01-05`. Use `formatter` for another style. Right-to-left layout is not supported.
+
+## Keyboard and accessibility
+
+Everything can be done from the keyboard. On a Mac, use Cmd in place of Ctrl.
+
+| Key | Action |
+|---|---|
+| Arrows, Tab, Enter | Move |
+| Shift + arrows | Extend the selection |
+| Ctrl + arrows | Jump to the edge of the data |
+| Home / End, Ctrl + Home / End | Start / end of the row, or of the grid |
+| Enter, F2, or just type | Edit |
+| Esc | Cancel editing |
+| Alt + Enter | New line in a cell |
+| Ctrl + Enter while editing | Fill the whole selection |
+| Ctrl + C / X / V | Copy, cut, paste |
+| Ctrl + Z / Y | Undo, redo |
+| Ctrl + D / R | Fill down / right |
+| Ctrl + M | Merge or unmerge |
+| Ctrl + B / I / U | Bold, italic, underline |
+| Ctrl + F | Search |
+| Ctrl + A | Select all |
+| Shift + Space / Ctrl + Space | Select rows / columns |
+| Ctrl + + / Ctrl + - | Insert / remove the selected rows or columns |
+| Shift + F10 | Context menu |
+| Alt + Shift + Down | Column menu |
+| Alt + Down | Open the choices or calendar |
+| Alt + Right / Left | Expand / collapse a row |
+
+Set `enterKey: 'move'` to go down with Enter as in Excel, and use `beforeKeyDown` to stop or replace a key.
+
+### Screen readers
+
+The active cell, the size of the selection, errors and results of sorting are announced. Give the grid a name with `ariaLabel`. The structure of rows and cells is not exposed to screen readers yet.
+
+## Browsers and limits
+
+All automated tests run in Chrome. The main operations were also checked in Firefox 162 and in WebKitGTK, which shares its engine with Safari. Safari itself, real phones, specific screen readers and Excel itself have not been tested.
+
+Reading and writing `.xlsx` needs Chrome 103, Safari 16.4, Firefox 113 or later.
+
+### Good to know
+
+- Merged cells look unmerged, and rows cannot be moved, while the grid is sorted, filtered, grouped, split into pages, or used as a tree
+- With `dataSource`, adding and removing rows, merging, grouping, trees, pages and formulas are not available
+- `getChanges()` does not include the order of rows. Use `rowsMove` or `getData()` if you store it
+
+### Not available yet
+
+Pivot tables, charts, right-to-left layout, table structure for screen readers, and `.xls` files.
+
+## Options
+
+Pass these to `new Grid(element, options)` or as props. Change them later with `updateOptions`. For `onXxx`, see the [event list](#event-list).
+
+| Name | Type | Description |
+|---|---|---|
+| `data` | `Row[]` | Rows, as objects or arrays. The array you pass is not modified |
+| `columns` | `Column[]` | Column settings. Made from the first row if left out |
+| `colHeaders` | `boolean` | Column headers (default: `true`) |
+| `rowHeaders` | `boolean \| ((row: { row: number; sourceRow: number; rowData: any }) => string)` | Row numbers. A function can return other text (default: `true`) |
+| `rowHeaderWidth` | `number` | Width of the row numbers |
+| `rowCheck` | `boolean` | Checkboxes for choosing rows, next to the row numbers (default: `false`) |
+| `autoRowHeight` | `boolean` | Grows rows to fit wrapped text and line breaks. Heights set by hand take priority (default: `false`) |
+| `rowHeight` | `number` | Row height in pixels (default: `28`) |
+| `colWidth` | `number` | Width of columns without their own (default: `110`) |
+| `headerHeight` | `number` | Height of one header line (default: `30`) |
+| `stretchCols` | `'last' \| 'all'` | Fills spare width with the last column or with all columns |
+| `fixedRows` | `number` | Number of rows frozen at the top (default: `0`) |
+| `fixedCols` | `number` | Number of columns frozen at the left (default: `0`) |
+| `fixedRowsBottom` | `number` | Number of rows frozen at the bottom (default: `0`) |
+| `fixedColsEnd` | `number` | Number of columns frozen at the right (default: `0`) |
+| `readOnly` | `boolean` | Blocks all editing by the user (default: `false`) |
+| `contextMenu` | `boolean \| ((items: (MenuItem \| null)[], cell: CellEvent \| null) => (MenuItem \| null)[])` | Context menu. A function receives the built-in items, and returns the ones to show (default: `true`) |
+| `columnMenu` | `boolean \| ((items: (MenuItem \| null)[], key: Key) => (MenuItem \| null)[])` | Sort and filter menu in the column headers. A function works as in contextMenu (default: `true`) |
+| `allowFormat` | `boolean` | Formatting by the user, from the context menu and with Ctrl+B / I / U (default: `true`) |
+| `allowComment` | `boolean` | Comments by the user, from the context menu and with Ctrl+Alt+M (default: `true`) |
+| `formats` | `FormattedCell[]` | Formats and comments to start with. Applied again on every setData |
+| `allowInsertRow` | `boolean` | Adding rows, including the ones added by a paste (default: `true`) |
+| `allowRemoveRow` | `boolean` | Removing rows (default: `true`) |
+| `allowInsertColumn` | `boolean` | Adding columns (default: `true`) |
+| `allowRemoveColumn` | `boolean` | Removing columns. Users can never remove read-only columns (default: `true`) |
+| `allowRenameColumn` | `boolean` | Renaming columns. Users can never rename read-only columns (default: `true`) |
+| `merges` | `Range[]` | Merged cells to start with, as source row numbers and column positions. Applied again on every setData |
+| `allowMerge` | `boolean` | Merging by the user, from the context menu and with Ctrl+M (default: `true`) |
+| `enterKey` | `'edit' \| 'move'` | What Enter does on a selected cell. 'move' goes down, as in Excel (default: `'edit'`) |
+| `allowColumnLayout` | `boolean` | Moving, hiding and freezing columns by the user (default: `true`) |
+| `search` | `boolean` | Opens the search box with Ctrl+F. The browser's own search cannot find rows that are off screen (default: `true`) |
+| `theme` | `'light' \| 'dark' \| 'auto'` | Colors. 'auto' follows the device (default: `'light'`) |
+| `locale` | `'auto' \| 'en' \| 'ja' \| (string & {})` | Language of the interface and numbers. 'auto' uses the lang of the page, then the browser's language. en and ja are built in, and registerLocales adds more (default: `'auto'`) |
+| `labels` | `Partial<Labels>` | Replaces parts of the interface text |
+| `createRow` | `() => Row` | Makes the object for a new row |
+| `createColumn` | `() => Column` | Makes the settings for a new column. A unique key is added if left out |
+| `cells` | `(ctx: CellContext) => CellMeta \| undefined` | Settings for each cell |
+| `allowRowLayout` | `boolean` | Moving, hiding and freezing rows by the user (default: `true`) |
+| `allowMoveCells` | `boolean` | Moving cells by dragging the edge of the selection. Ctrl copies instead (default: `true`) |
+| `fillHandle` | `boolean \| 'vertical' \| 'horizontal'` | Autofill handle. 'vertical' or 'horizontal' limits the direction (default: `true`) |
+| `selectionMode` | `'single' \| 'range' \| 'multiple'` | What can be selected: one cell, one range, or several ranges with Ctrl (default: `'multiple'`) |
+| `outsideClickDeselects` | `boolean` | Clears the selection on a click outside the grid (default: `false`) |
+| `minSpareRows` | `number` | Number of empty rows always kept at the end (default: `0`) |
+| `minRows` | `number` | Smallest number of rows (default: `0`) |
+| `maxRows` | `number` | Largest number of rows |
+| `maxCols` | `number` | Largest number of columns (default: `16383`) |
+| `loading` | `boolean \| string` | Covers the grid with a loading message. A string replaces the message (default: `false`) |
+| `emptyText` | `string \| false` | Message for an empty grid. false hides it |
+| `tree` | `TreeOptions` | Shows rows as an expandable tree. Merging and moving rows are off while it is used |
+| `groupBy` | `Key[]` | Groups rows by these columns, with a count and subtotals (for columns with summary). Each key adds a level (default: `[]`) |
+| `groupFooter` | `boolean` | Adds a subtotal row at the end of each group (default: `false`) |
+| `groupCollapsed` | `boolean` | Starts with groups closed (default: `false`) |
+| `dataSource` | `DataSource` | Loads rows from a server while scrolling, in place of data. Sorting and filtering are done by the server. Adding and removing rows, merging, grouping, trees, pages and formulas are off |
+| `rowId` | `Key` | Property that identifies a row, used by syncRows |
+| `flashChanges` | `boolean` | Briefly highlights cells changed by syncRows (default: `false`) |
+| `allowGrouping` | `boolean` | Changing groups and totals by the user, from the column menu and side panel (default: `true`) |
+| `detail` | `DetailOptions` | Opens a detail area below a row. Merged cells look unmerged while one is open. Cannot be combined with tree |
+| `sidePanel` | `boolean \| 'columns' \| 'filters'` | Panel on the right for columns, grouping and filters. A name opens it from the start (default: `false`) |
+| `statusBar` | `boolean \| StatusItem[]` | Bar at the bottom with the row count and totals of the selection. An array chooses the items and their order (default: `false`) |
+| `ariaLabel` | `string` | Name of the grid for screen readers |
+| `foldGroups` | `boolean` | Lets users fold header groups down to their first column (default: `false`) |
+| `formulas` | `boolean` | Calculates text starting with =. References are A1 style, with source row numbers and columns from the left (default: `false`) |
+| `pagination` | `boolean \| PaginationOptions` | Splits rows into pages. Merging and moving rows are off while it is used (default: `false`) |
+| `remoteData` | `boolean` | Leaves sorting, filtering and paging to the server. Listen to onSort, onFilter and onPage, and call setData (default: `false`) |
+| `initialRows` | `number` | Number of empty rows to start with when there is no data |
+| `initialState` | `GridState` | Sorting, filters, column layout and selection to start with. Later changes have no effect (use setState) |
+| `allowInvalid` | `boolean` | false rejects values that fail validation. By default they are accepted and marked (default: `true`) |
+
+## Column options
+
+Settings for each item of `columns`.
+
+| Name | Type | Description |
+|---|---|---|
+| `key` | `Key` | Property name in a row object, or the index in a row array. 'address.city' reads a nested value. Defaults to the column number |
+| `title` | `string` | Header text. Defaults to A, B, C… |
+| `type` | `'text' \| 'numeric' \| 'checkbox' \| 'select' \| 'multiselect' \| 'date' \| 'time' \| 'datetime' \| 'password' \| 'link'` | How the value is edited, checked and shown. time holds HH:MM, datetime holds YYYY-MM-DD HH:MM, and multiselect holds an array |
+| `width` | `number` | Width in pixels |
+| `minWidth` | `number` | Smallest width a user can drag to. Also the lower limit when stretchCols is on |
+| `readOnly` | `boolean` | Blocks editing by the user |
+| `align` | `'left' \| 'center' \| 'right'` | Horizontal alignment. Numbers are right-aligned by default |
+| `format` | `Intl.NumberFormatOptions` | Number format for type 'numeric', for example { style: 'currency', currency: 'USD' } |
+| `options` | `(string \| Option)[] \| ((query: string, ctx: CellContext) => (string \| Option)[] \| Promise<(string \| Option)[]>)` | Choices for 'select' and 'multiselect'. With { value, label }, the label is shown and the value is stored. For 'select', a function receives the typed text and returns the choices, or a promise of them |
+| `checkedValue` | `unknown` | Value stored for a checked box, in place of true |
+| `uncheckedValue` | `unknown` | Value stored for an unchecked box, in place of false |
+| `placeholder` | `string` | Faint text shown while the cell is empty |
+| `maxLength` | `number` | Longest text a user can type |
+| `required` | `boolean` | Treats an empty cell as an error |
+| `wrap` | `boolean` | Wraps long text |
+| `strict` | `boolean` | For 'select': false also accepts values that are not in the options |
+| `group` | `string \| string[]` | Group name above the header. Neighbours with the same name are joined. An array makes several levels |
+| `summary` | `'sum' \| 'avg' \| 'min' \| 'max' \| 'count' \| ((values: unknown[]) => string \| number)` | Total shown in the bottom row. Only counts the rows left by the filter |
+| `groupText` | `(value: any) => string` | Group heading for a value when used with groupBy. Rows with the same text go together, for example dates by month |
+| `hidden` | `boolean` | Starts hidden. Users can show it from the menu |
+| `validator` | `(value: any, ctx: CellContext) => boolean \| string` | Return false or a message to mark the cell as an error |
+| `defaultValue` | `unknown` | Value for this column in new rows. A function is called for each row |
+| `compute` | `(row: any) => unknown` | Calculates the value from the rest of the row. It is not stored and cannot be edited, but can be sorted and totalled |
+| `formatter` | `(value: any) => string` | Makes the text to show. Filtering and searching also use this text |
+| `parser` | `(text: string) => unknown` | Turns typed or pasted text into a value |
+| `editor` | `(host: HTMLElement, ctx: EditorContext) => (() => void) \| void` | Custom editor. Put your control in host and return a cleanup function. Opens with Enter, F2 or a double-click |
+| `renderer` | `(el: HTMLElement, value: any, ctx: CellContext) => string \| void` | Draws the cell yourself. A returned string is shown as text, never as HTML |
+
+## Methods
+
+Methods and properties of `Grid`. `row` is the row number on screen, starting at 0. See [React](#react), [Vue](#vue) and [Angular](#angular) for how to get the `Grid` there.
+
+| Name | Type | Description |
+|---|---|---|
+| `on()` | `(name: K, listener: (...args: GridEvents[K]) => void): () => void` | Listens to an event. Call the returned function to stop |
+| `once()` | `(name: K, listener: (...args: GridEvents[K]) => void): () => void` | Listens to an event once |
+| `off()` | `(name: K, listener: (...args: GridEvents[K]) => void): void` | Stops a listener |
+| `rowCount` | `number` | Number of rows after sorting and filtering |
+| `colCount` | `number` | Number of columns, including hidden ones |
+| `canUndo` | `boolean` | Whether there is something to undo |
+| `canRedo` | `boolean` | Whether there is something to redo |
+| `isDirty` | `boolean` | Whether anything changed since loading or markSaved |
+| `isEditing` | `boolean` | Whether a cell is being edited |
+| `getChanges()` | `(): DataChanges` | Returns only the rows that were added, updated or removed, for saving to a server |
+| `markSaved()` |  | Marks the current content as saved, and starts the next difference here |
+| `getRow()` | `(row: number): Row` | Copy of one row |
+| `getColumnValues()` | `(key: Key): unknown[]` | Values of one column, in screen order |
+| `getRange()` | `(range?: Range): unknown[][]` | Values in a range. Defaults to the last selected range |
+| `setRange()` | `(row: number, col: number, values: unknown[][]): void` | Writes a 2D array with its top left at (row, col). Values outside the grid are dropped |
+| `getSelectedRows()` | `(): { row: number; sourceRow: number; data: Row; }[]` | Rows in the selection, without duplicates, in screen order |
+| `getActiveCell()` | `(): CellEvent \| null` | The cell that receives typing, or null |
+| `getText()` | `(row: number, key: Key): string` | Text shown on screen, after number formats and formatter |
+| `toSourceRow()` | `(row: number): number` | Converts a screen row number to a source row number. -1 for rows that are not in the data, such as group headings |
+| `toVisualRow()` | `(sourceRow: number): number` | Converts a source row number to a screen row number. -1 if hidden by a filter |
+| `getSort()` | `(): Sort[]` | Current sorting |
+| `getFilters()` | `(): [Key, Filter][]` | Current filters |
+| `getState()` | `(): GridState` | Sorting, filters, column layout and selection in one object that can be saved as JSON |
+| `setState()` | `(state: GridState): void` | Restores the result of getState. Missing parts are left as they are |
+| `batch()` | `(fn: () => void): void` | Makes the changes inside fn a single undo step |
+| `clearHistory()` |  | Clears undo and redo |
+| `getFormat()` | `(row: number, key: Key): CellFormat` | Format of one cell |
+| `getFormats()` | `(): FormattedCell[]` | Every cell with a format or comment. Can be passed to the formats option |
+| `setFormat()` | `(format: CellFormat, ranges?: Range \| Range[], source?: ChangeSource): void` | Changes the format of ranges, or of the selection. Only the given properties change, and undefined removes one |
+| `clearFormat()` | `(ranges?: Range \| Range[]): void` | Removes formats but keeps comments |
+| `setBorder()` | `(kind: 'outer' \| 'all' \| 'bottom' \| 'none', css?: string, ranges?: Range \| Range[]): void` | Draws borders on ranges. 'none' removes them |
+| `openComment()` |  | Opens the comment box for the active cell |
+| `startEdit()` | `(row?: number, key?: Key): boolean` | Starts editing a cell, or the selected one. Returns false if it cannot be edited |
+| `stopEdit()` | `(commit?: boolean): void` | Ends editing. false cancels it |
+| `refresh()` |  | Draws again, for when outside values used by cells or renderer change |
+| `getData()` | `(): Row[]` | Copy of all rows in source order |
+| `setData()` | `(data: Row[]): void` | Replaces the data. Selection and undo history are cleared, sorting and filters stay |
+| `updateOptions()` | `(options: GridOptions): void` | Changes options after creation |
+| `getColumns()` | `(): Column[]` | Current column settings in screen order, including hidden columns |
+| `insertColumns()` | `(at?: number, count?: number): void` | Adds columns at a position, or at the end. For array rows, the data grows too |
+| `removeColumns()` | `(at: number, count?: number): boolean` | Removes columns with their data. Returns false if no visible column would be left |
+| `getColumnTitle()` | `(key: Key): string` | Title shown on screen. A, B, C… for columns without one |
+| `renameColumn()` | `(key: Key, title: string): void` | Changes a column title |
+| `moveColumns()` | `(from: number, count: number, to: number): boolean` | Moves columns to just before to, in the numbering before the move. Returns false if it would split a merged cell |
+| `hideColumns()` | `(keys: Key[]): void` | Hides columns |
+| `showColumns()` | `(keys?: Key[]): void` | Shows hidden columns, or all of them |
+| `freezeColumns()` | `(count: number): void` | Freezes columns at the left |
+| `getColumnState()` | `(): ColumnState` | Order, visibility, widths and freezing of columns |
+| `setColumnState()` | `(state: Partial<ColumnState>): void` | Restores the result of getColumnState. New columns go to the end, and missing ones are ignored |
+| `search()` | `(query: string): void` | Finds text in the grid and marks the cells. An empty string clears it |
+| `findNext()` | `(dir?: 1 \| -1): boolean` | Goes to the next match, or the previous one with -1 |
+| `openSearch()` |  | Opens the search box |
+| `getValue()` | `(row: number, key: Key): unknown` | Value of a cell. Formulas and computed columns return the result |
+| `getRawValue()` | `(row: number, key: Key): unknown` | Value before calculation, such as '=A1*2' |
+| `setValue()` | `(row: number, key: Key, value: unknown): void` | Changes one cell. Also works on read-only cells |
+| `setValues()` | `(cells: { row: number; key: Key; value: unknown; }[]): void` | Changes several cells as one undo step |
+| `insertRows()` | `(row?: number, rows?: Row[]): void` | Inserts rows at a position, or at the end |
+| `removeRows()` | `(row: number, count?: number): void` | Removes rows |
+| `moveRows()` | `(from: number, count: number, to: number): boolean` | Moves rows to just before to, in the numbering before the move, and reorders the data. Returns false while sorted or filtered, or if it would split a merged cell |
+| `hideRows()` | `(rows: number[]): void` | Hides rows |
+| `showRows()` | `(sourceRows?: number[]): void` | Shows hidden rows given as source row numbers, or all of them |
+| `getHiddenRows()` | `(): number[]` | Source row numbers of hidden rows |
+| `fixedRows` | `number` | Number of rows frozen at the top |
+| `freezeRows()` | `(count: number): void` | Freezes rows at the top |
+| `setRowHeight()` | `(row: number, height: number \| null): void` | Sets a row height. null returns to the default |
+| `setColumnWidth()` | `(key: Key, width: number): void` | Sets a column width |
+| `getCheckedRows()` | `(): { sourceRow: number; data: Row; }[]` | Checked rows (rowCheck), including those hidden by a filter |
+| `setCheckedRows()` | `(sourceRows: number[]): void` | Sets the checked rows |
+| `moveCells()` | `(from: Range, row: number, col: number, copy?: boolean): boolean` | Moves values, formats and merges of a range to (row, col). copy keeps the original. Returns false if it does not fit, or touches read-only or partly merged cells |
+| `getMerges()` | `(): Range[]` | Current merged cells, with source row numbers |
+| `merge()` | `(range: Range): boolean` | Merges cells. Only the first value that is not empty is kept. Returns false while sorted or filtered, or if a read-only value would be lost |
+| `unmerge()` | `(range: Range): boolean` | Unmerges every merged cell that touches the range |
+| `toggleMerge()` | `(): boolean` | Unmerges if the selection is exactly one merged cell, otherwise merges |
+| `undo()` |  | Undoes the last change |
+| `redo()` |  | Redoes the last undone change |
+| `setSort()` | `(sort: Sort \| Sort[] \| null): void` | Sorts by one or more columns. Later ones break ties. null clears it |
+| `setFilter()` | `(key: Key, filter: Filter \| null): void` | Filters by a column. Rows must pass the filters of all columns. null clears it |
+| `select()` | `(range: Partial<Range> & { top: number; left: number; }): void` | Selects a cell or range |
+| `selectRows()` | `(from: number, to?: number): void` | Selects whole rows |
+| `selectColumns()` | `(from: number, to?: number): void` | Selects whole columns |
+| `deselect()` |  | Clears the selection |
+| `getSelection()` | `(): Range[]` | Selected ranges |
+| `focus()` |  | Gives the grid focus |
+| `scrollTo()` | `(row: number, col: number): void` | Scrolls just enough to show a cell |
+| `getError()` | `(row: number, key: Key): string` | Error message of a cell, or an empty string |
+| `getCellRect()` | `(row: number, key: Key): { x: number; y: number; width: number; height: number; } \| null` | Position and size of a cell from the top left of the window, for placing your own popups |
+| `fitColumns()` | `(keys?: Key[]): void` | Fits column widths to the visible rows. Defaults to all columns |
+| `appendData()` | `(rows: Row[]): void` | Appends rows while scrolling. Not part of undo or the difference |
+| `reloadRows()` |  | Loads all dataSource rows again. Unsaved edits are lost |
+| `isRowLoaded()` | `(row: number): boolean` | Whether a row has arrived. Always true without dataSource |
+| `loadRows()` | `(first: number, last: number): Promise<void>` | Loads rows from first to last even if they are not visible |
+| `syncRows()` | `({ upsert, remove }: RowsSync): void` | Applies rows changed elsewhere. Needs rowId. Calls close together are drawn once. Selection, scrolling and unsaved edits stay, and it is not part of undo or the difference |
+| `flushSync()` |  | Applies waiting syncRows calls now |
+| `stream()` | `(source: AsyncIterable<Row \| Row[]>, { signal }?: { signal?: AbortSignal; }): Promise<number>` | Appends rows as they arrive. Takes readNdjson, or any async iterable of rows. Returns the number of rows added |
+| `validate()` | `(): InvalidCell[]` | Finds invalid values in all rows. Rows hidden by a filter have row -1 |
+| `getRowOrder()` | `(): number[]` | Source row numbers after sorting and filtering, across all pages |
+| `getSourceRowCount()` | `(): number` | Number of rows, including those hidden by a filter |
+| `getSourceCell()` | `(sourceRow: number, key: Key): { value: unknown; text: string; format: CellFormat; formula?: string; }` | Reads one cell by source row number, even if it is not on screen |
+| `assertLoaded()` |  | Throws if some dataSource rows have not arrived, to avoid exporting blanks |
+| `toCsv()` | `({ separator, headers, sanitize }?: CsvOptions): string` | CSV in screen order, without hidden columns. For a file opened in Excel, put \uFEFF at the start |
+| `destroy()` |  | Removes the grid from the page |
+| `getPage()` | `(): PageState` | Current page, page size and totals |
+| `setPage()` | `(page: number): void` | Goes to a page, counted from 1 |
+| `setPageSize()` | `(size: number): void` | Changes the number of rows per page |
+| `openPanel()` | `(name: PanelName \| null): void` | Opens the side panel. null closes it |
+| `getSelectionStats()` | `(): SelectionStats` | Count, sum, average, minimum and maximum of the selection |
+| `toggleRow()` | `(row: number, open?: boolean): void` | Opens or closes a tree row, group or detail. Leave out open to switch |
+| `expandAll()` |  | Opens every row and group |
+| `collapseAll()` |  | Closes every row and group |
+| `getGroupBy()` | `(): Key[]` | Columns used for grouping |
+| `setGroupBy()` | `(keys: Key[]): void` | Groups rows by columns. An empty array clears it |
+| `getGroup()` | `(row: number): GroupInfo` | Information about a group heading row |
+| `setSummary()` | `(key: Key, summary: Column['summary'] \| null): void` | Changes how a column is totalled. null removes it |
+| `toggleDetail()` | `(row: number, open?: boolean): void` | Opens or closes the detail of a row. Leave out open to switch |
+| `setLoading()` | `(loading: boolean \| string): void` | Shows or hides the loading message |
+| `toggleGroup()` | `(path: string[], fold?: boolean): void` | Folds or unfolds a header group (foldGroups). path lists the names from the top level. Leave out fold to switch |
+| `getVisibleRows()` | `(): { first: number; last: number; }` | Rows visible on screen, without frozen rows |
+| `pasteText()` | `(text: string, html?: string): void` | Pastes tab-separated text at the top left of the selection. A table in html also restores merged cells |
+
+## Event list
+
+Use `grid.on('change', …)` or the option `onChange`. Nothing fires while the grid is being created.
+
+| Name | Type | Description |
+|---|---|---|
+| `change` | `changes: Change[], source: ChangeSource` | Values changed |
+| `invalid` | `cells: InvalidCell[], source: ChangeSource` | Values failed validation after a change |
+| `rowsChange` | `change: RowsChange` | Rows were added or removed |
+| `rowsMove` | `move: RowsMove` | Rows were moved |
+| `hiddenRowsChange` | `sourceRows: number[]` | Hidden rows changed. Receives all of them as source row numbers |
+| `checkedRowsChange` | `sourceRows: number[]` | Checked rows changed. Receives all of them as source row numbers |
+| `rowResize` | `sourceRow: number, height: number \| null` | A row height changed. null means back to the default |
+| `fieldsChange` | `change: FieldChange` | Columns were added or removed. Use getColumns for the current ones |
+| `columnsChange` | `state: ColumnState` | Order, visibility, width, freezing or title of columns changed |
+| `mergesChange` | `merges: Range[], source: ChangeSource` | Merged cells changed. Receives all of them |
+| `formatChange` | `cells: FormattedCell[], source: ChangeSource` | Formats or comments changed |
+| `select` | `ranges: Range[]` | The selection changed |
+| `sort` | `sort: Sort[]` | Sorting changed |
+| `filter` | `filters: [Key, Filter][]` | Filters changed |
+| `history` | `state: { canUndo: boolean; canRedo: boolean }` | Undo or redo may have become available or unavailable |
+| `editStart` | `cell: CellEvent` | Editing started |
+| `editEnd` | `cell: CellEvent, committed: boolean` | Editing ended. value is the value after editing |
+| `cellClick` | `cell: CellEvent, event: MouseEvent` | A cell was clicked |
+| `cellDoubleClick` | `cell: CellEvent, event: MouseEvent` | A cell was double-clicked |
+| `headerClick` | `key: Key, event: MouseEvent` | A column header was clicked |
+| `copy` | `data: string[][], range: Range, cut: boolean` | Cells were copied or cut |
+| `paste` | `data: string[][], range: Range` | Cells were pasted |
+| `visibleRowsChange` | `rows: VisibleRows` | The visible rows changed. Useful for loading more |
+| `collapse` | `ids: unknown[]` | Rows were expanded or collapsed. Receives the ids of all closed rows |
+| `loadError` | `error: unknown, range: { start: number; end: number }` | dataSource failed to load. The grid retries up to 3 times |
+| `group` | `keys: Key[]` | The grouping columns changed |
+| `detail` | `sourceRows: number[]` | Details were opened or closed. Receives all open rows as source row numbers |
+| `page` | `state: PageState` | The page or page size changed |
+| `focus` |  | The grid received focus |
+| `blur` |  | The grid lost focus |
+
+### Before an action
+
+These are options only. Return `false` to cancel.
+
+| Name | Type | Description |
+|---|---|---|
+| `beforeChange` | `(changes: Change[], source: ChangeSource) => boolean \| void` | Before values change. newValue can also be replaced |
+| `beforeSort` | `(sort: Sort[]) => boolean \| void` | Before the user sorts |
+| `beforeFilter` | `(key: Key, filter: Filter \| null) => boolean \| void` | Before the user filters |
+| `beforeKeyDown` | `(event: KeyboardEvent) => boolean \| void` | Before the grid handles a key |
+| `beforeEdit` | `(ctx: CellContext) => boolean \| void` | Before editing starts |
+| `beforeCopy` | `(data: string[][], range: Range) => string[][] \| false \| void` | Before copying. Return another table to copy that instead |
+| `beforePaste` | `(data: string[][], range: Range) => string[][] \| false \| void` | Before pasting. Return another table to paste that instead |
+| `beforeRowsRemove` | `(sourceRows: number[], source: ChangeSource) => boolean \| void` | Before rows are removed |
+| `beforeRowsMove` | `(from: number, count: number, to: number) => boolean \| void` | Before rows are moved. to is the first position afterwards |
+| `beforeColumnsRemove` | `(keys: Key[], source: ChangeSource) => boolean \| void` | Before columns are removed |
+
+## Types
+
+Objects used by options, methods and events. All of them can be imported from `rangegrid`.
+
+### Key
+
+```ts
+type Key = string | number
+```
+
+### Row
+
+```ts
+type Row = Record<Key, unknown> | unknown[]
+```
+
+### ChangeSource
+
+```ts
+type ChangeSource = 'edit' | 'paste' | 'cut' | 'clear' | 'fill' | 'merge' | 'move' | 'auto' | 'undo' | 'redo' | 'api'
+```
+
+### CellContext
+
+| Name | Type | Description |
+|---|---|---|
+| `row` | `number` | Row number on screen, after sorting and filtering |
+| `sourceRow` | `number` | Row number in the source data |
+| `col` | `number` |  |
+| `column` | `Column` |  |
+| `rowData` | `any` |  |
+
+### Option
+
+| Name | Type | Description |
+|---|---|---|
+| `value` | `string \| number` |  |
+| `label` | `string` |  |
+
+### CellFormat
+
+Format and comment of one cell. It belongs to the row, so it follows sorting and moving
+
+| Name | Type | Description |
+|---|---|---|
+| `align` | `'left' \| 'center' \| 'right'` |  |
+| `valign` | `'top' \| 'middle' \| 'bottom'` |  |
+| `bold` | `boolean` |  |
+| `italic` | `boolean` |  |
+| `underline` | `boolean` |  |
+| `color` | `string` |  |
+| `background` | `string` |  |
+| `border` | `{ top?: string; right?: string; bottom?: string; left?: string }` | CSS for each side, for example '2px solid #333' |
+| `comment` | `string` |  |
+| `readOnly` | `boolean` |  |
+| `className` | `string` |  |
+
+### FormattedCell
+
+| Name | Type | Description |
+|---|---|---|
+| `sourceRow` | `number` |  |
+| `key` | `Key` |  |
+| `format` | `CellFormat` |  |
+
+### MenuItem
+
+An item in the context menu or column menu. null is a divider
+
+| Name | Type | Description |
+|---|---|---|
+| `id` | `string` | Name that identifies a built-in item |
+| `label` | `string` |  |
+| `hint` | `string` |  |
+| `disabled` | `boolean` |  |
+| `checked` | `boolean` |  |
+| `items` | `(MenuItem \| null)[]` | Items that open below this one |
+| `colors` | `{ value: string \| undefined; label: string }[]` | Shows color swatches instead of a label |
+| `run` | `(value?: string) => void` |  |
+
+### Condition
+
+| Name | Type | Description |
+|---|---|---|
+| `op` | `'empty' \| 'notEmpty' \| 'eq' \| 'neq' \| 'contains' \| 'notContains' \| 'startsWith' \| 'endsWith' \| 'gt' \| 'gte' \| 'lt' \| 'lte' \| 'between'` |  |
+| `value` | `unknown` |  |
+| `value2` | `unknown` | Upper limit for between |
+
+### CellMeta
+
+| Name | Type | Description |
+|---|---|---|
+| `readOnly` | `boolean` |  |
+| `className` | `string` |  |
+| `format` | `CellFormat` | Format. A format set by the user takes priority |
+
+### Change
+
+| Name | Type | Description |
+|---|---|---|
+| `row` | `number` |  |
+| `sourceRow` | `number` |  |
+| `key` | `Key` |  |
+| `oldValue` | `unknown` |  |
+| `newValue` | `unknown` |  |
+
+### FieldChange
+
+| Name | Type | Description |
+|---|---|---|
+| `type` | `'insert' \| 'remove'` |  |
+| `key` | `Key` | The position when rows are arrays. Keys of the columns after it shift by one |
+| `source` | `ChangeSource` |  |
+
+### RowsChange
+
+| Name | Type | Description |
+|---|---|---|
+| `type` | `'insert' \| 'remove'` |  |
+| `sourceRows` | `number[]` | Row numbers in the source data |
+| `source` | `ChangeSource` |  |
+
+### RowsMove
+
+| Name | Type | Description |
+|---|---|---|
+| `from` | `number` | First row that moved, and how many. to is the first position afterwards. All are source row numbers |
+| `count` | `number` |  |
+| `to` | `number` |  |
+| `source` | `ChangeSource` |  |
+
+### CsvOptions
+
+| Name | Type | Description |
+|---|---|---|
+| `separator` | `string` | Defaults to a comma |
+| `headers` | `boolean` | false leaves out the header line |
+| `sanitize` | `boolean` | Puts ' before text starting with =, @ and similar, so that Excel does not run it as a formula |
+
+### Range
+
+| Name | Type | Description |
+|---|---|---|
+| `top` | `number` |  |
+| `left` | `number` |  |
+| `bottom` | `number` |  |
+| `right` | `number` |  |
+
+### Sort
+
+| Name | Type | Description |
+|---|---|---|
+| `key` | `Key` |  |
+| `order` | `'asc' \| 'desc'` |  |
+
+### Filter
+
+| Name | Type | Description |
+|---|---|---|
+| `values` | `string[]` | Keeps rows whose shown text is in this list |
+| `contains` | `string` | Keeps rows whose shown text contains this |
+| `conditions` | `Condition[]` | Keeps rows that meet every condition, or any of them with match: 'any' |
+| `match` | `'all' \| 'any'` |  |
+
+### ColumnState
+
+Column layout changed by the user. Save it as JSON and restore it with setColumnState
+
+| Name | Type | Description |
+|---|---|---|
+| `order` | `Key[]` |  |
+| `hidden` | `Key[]` |  |
+| `widths` | `[Key, number][]` |  |
+| `fixedCols` | `number` |  |
+| `folded` | `string[][]` | Folded header groups, as names from the top level down |
+
+### InvalidCell
+
+| Name | Type | Description |
+|---|---|---|
+| `row` | `number` |  |
+| `sourceRow` | `number` |  |
+| `key` | `Key` |  |
+| `value` | `unknown` |  |
+| `message` | `string` |  |
+
+### EditorContext
+
+What a custom editor receives
+
+| Name | Type | Description |
+|---|---|---|
+| `value` | `any` |  |
+| `setValue` | `(value: unknown) => void` | Sets a value to be saved when the editor is closed by clicking outside |
+| `commit` | `(value: unknown) => void` | Saves the value and closes the editor |
+| `cancel` | `() => void` |  |
+
+### GridState
+
+View state that can be saved and restored
+
+| Name | Type | Description |
+|---|---|---|
+| `columns` | `Partial<ColumnState>` |  |
+| `sort` | `Sort[]` |  |
+| `filters` | `[Key, Filter][]` |  |
+| `selection` | `Range` |  |
+| `hiddenRows` | `number[]` | Source row numbers |
+| `checkedRows` | `number[]` |  |
+| `rowHeights` | `[number, number][]` |  |
+| `collapsedRows` | `unknown[]` | Ids of closed rows. For groupBy headings, the headings joined from the top level down |
+| `groupBy` | `Key[]` |  |
+| `page` | `number` |  |
+
+### DataChanges
+
+Difference since loading or since markSaved
+
+| Name | Type | Description |
+|---|---|---|
+| `added` | `Row[]` |  |
+| `updated` | `{ sourceRow: number; row: Row; changes: { key: Key; oldValue: unknown; newValue: unknown }[] }[]` |  |
+| `removed` | `Row[]` |  |
+
+### TreeOptions
+
+Parent and child rows. Rows stay in a flat list and each holds the id of its parent
+
+| Name | Type | Description |
+|---|---|---|
+| `id` | `Key` | Property that identifies a row |
+| `parent` | `Key` | Property with the parent id. Empty or unknown ids become top-level rows |
+| `column` | `Key` | Column that shows the expand arrow. Defaults to the first column |
+| `collapsed` | `boolean` | Starts closed |
+
+### GroupInfo
+
+A heading row made by groupBy
+
+| Name | Type | Description |
+|---|---|---|
+| `key` | `Key` |  |
+| `path` | `string[]` | Headings from the top level down. The last one is this row |
+| `level` | `number` |  |
+| `open` | `boolean` |  |
+| `sourceRows` | `number[]` | Rows in the group, as source row numbers |
+
+### StatusItem
+
+An item in the status bar
+
+```ts
+type StatusItem = 'rows' | 'checked' | 'count' | 'sum' | 'avg' | 'min' | 'max'
+```
+
+### SelectionStats
+
+Totals of the selection. Group headings and subtotals are not counted
+
+| Name | Type | Description |
+|---|---|---|
+| `cells` | `number` |  |
+| `count` | `number` | Cells that are not empty |
+| `numbers` | `number` | Cells with a number |
+| `sum` | `number` |  |
+| `avg` | `number \| null` |  |
+| `min` | `number \| null` |  |
+| `max` | `number \| null` |  |
+
+### RowsRequest
+
+| Name | Type | Description |
+|---|---|---|
+| `start` | `number` | Rows from start up to, but not including, end are needed |
+| `end` | `number` |  |
+| `sort` | `Sort[]` |  |
+| `filters` | `[Key, Filter][]` |  |
+| `signal` | `AbortSignal` | Aborted when the rows are no longer needed. Can be passed straight to fetch |
+
+### RowsResult
+
+| Name | Type | Description |
+|---|---|---|
+| `rows` | `Row[]` |  |
+| `total` | `number` | Number of rows that match. Leave it out if unknown, and the grid grows while there is more |
+| `summary` | `Record<Key, unknown>` | Totals for the bottom row. Calculate them on the server, since the grid does not have every row |
+
+### DataSource
+
+Loads only the rows needed for the current scroll position
+
+| Name | Type | Description |
+|---|---|---|
+| `getRows` | `(request: RowsRequest) => Promise<RowsResult>` |  |
+| `blockSize` | `number` | Rows per request. Defaults to 100 |
+| `maxBlocks` | `number` | Blocks to keep. Far ones are released first, edited rows never. Defaults to 100 |
+
+### RowsSync
+
+| Name | Type | Description |
+|---|---|---|
+| `upsert` | `Row[]` | Updates the given properties of rows with the same rowId, and appends the rest |
+| `remove` | `unknown[]` | rowId of the rows to remove |
+
+### DetailContext
+
+| Name | Type | Description |
+|---|---|---|
+| `sourceRow` | `number` |  |
+| `rowData` | `any` |  |
+| `close` | `() => void` | Closes the detail |
+
+### DetailOptions
+
+Detail shown right below an opened row
+
+| Name | Type | Description |
+|---|---|---|
+| `render` | `(host: HTMLElement, ctx: DetailContext) => (() => void) \| void` | Puts content in host. The returned function runs when it closes |
+| `height` | `number \| ((rowData: any) => number)` | Defaults to 200 |
+| `canOpen` | `(rowData: any) => boolean` | Return false to leave out the arrow for a row |
+
+### PageState
+
+| Name | Type | Description |
+|---|---|---|
+| `page` | `number` | Counted from 1 |
+| `pageCount` | `number` |  |
+| `pageSize` | `number` |  |
+| `total` | `number` | Rows after filtering |
+
+### PaginationOptions
+
+| Name | Type | Description |
+|---|---|---|
+| `pageSize` | `number` | Defaults to 100 |
+| `pageSizes` | `number[]` | Page sizes users can choose from. Shown when there are two or more |
+| `total` | `number` | Total number of rows when remoteData is on |
+
+### VisibleRows
+
+Rows visible on screen, without frozen rows
+
+| Name | Type | Description |
+|---|---|---|
+| `first` | `number` |  |
+| `last` | `number` |  |
+
+### CellEvent
+
+| Name | Type | Description |
+|---|---|---|
+| `value` | `any` |  |
