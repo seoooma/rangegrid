@@ -1,4 +1,4 @@
-// 型定義の相対 import に拡張子を付ける。moduleResolution が node16 / nodenext の利用者でも型が読めるようにする
+// Adds file extensions to relative imports in the type definitions, so that projects with moduleResolution node16 / nodenext can read them
 import { readdir, readFile, writeFile } from 'node:fs/promises'
 
 for (const f of await readdir('dist')) {

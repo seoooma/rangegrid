@@ -1,7 +1,7 @@
 import type { Language } from './labels'
 import type { PageState } from './types'
 
-/** 表の下に出す、ページ送りの帯 */
+/** Page navigation bar shown below the grid */
 export class Pager {
   readonly el = document.createElement('div')
   private range = document.createElement('span')

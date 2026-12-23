@@ -12,8 +12,8 @@ const CYCLES = [
 ]
 
 /**
- * オートフィルの続きの値を作る。
- * step は 1 始まりで、下・右方向が正、上・左方向が負。
+ * Makes the values that continue an autofill.
+ * step starts at 1, positive going down or right and negative going up or left.
  */
 export function createFiller(source: unknown[], series = true): (step: number) => unknown {
   const n = source.length

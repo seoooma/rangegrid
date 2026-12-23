@@ -25,7 +25,7 @@ export const DataGrid = forwardRef<Grid, DataGridProps>(function DataGrid({ clas
       grid.current?.destroy()
       grid.current = null
     }
-    // 生成は最初の1回だけ。以降の変更は下の effect で反映する
+    // Create the grid only once. The effects below apply later changes
   }, [])
 
   useEffect(() => {

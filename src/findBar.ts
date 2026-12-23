@@ -1,6 +1,6 @@
 import type { Labels } from './labels'
 
-/** 右上に出す検索欄 */
+/** Search box shown at the top right */
 export class FindBar {
   private el = document.createElement('div')
   private input = document.createElement('input')

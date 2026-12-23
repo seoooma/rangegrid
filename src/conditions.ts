@@ -7,7 +7,7 @@ export const operators = [
 
 export const needsValue = (op: Condition['op']): boolean => op !== 'empty' && op !== 'notEmpty'
 
-/** 列の型に合う条件だけを画面に出す */
+/** Only conditions that suit the column type are shown */
 export function operatorsFor(column: Column): Condition['op'][] {
   const ordered = ['numeric', 'date', 'time', 'datetime'].includes(column.type ?? 'text')
   return operators.filter((op) => {
@@ -17,7 +17,7 @@ export function operatorsFor(column: Column): Condition['op'][] {
   })
 }
 
-/** 条件を、値と表示文字列を受け取る関数にする。日付や時刻はそろえた文字列なので、そのまま大小を比べられる */
+/** Turns a condition into a function of the value and the displayed text. Dates and times are normalized text, so they can be compared directly */
 export function compileCondition(c: Condition, column: Column, decimal?: string): (value: unknown, text: string) => boolean {
   const parse = (v: unknown) => (typeof v === 'string' ? cellTypes[column.type ?? 'text'].parse(v, column, decimal) : v)
   const a = parse(c.value)

@@ -1,6 +1,6 @@
 import { defineConfig } from 'vite'
 
-// 説明サイトを、配布ファイルの代わりにソースを直接読ませて動かす
+// Runs the documentation site directly from the source instead of the built files
 const file = (path: string) => new URL(path, import.meta.url).pathname
 export default defineConfig({
   root: 'site',

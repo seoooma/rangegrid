@@ -1,4 +1,4 @@
-// 説明サイトの全ページを、英語と日本語、パソコンとスマートフォンの幅で開いて確かめる。先に npm run site
+// Opens every page of the documentation site in English and Japanese, at desktop and phone widths. Run npm run site first
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import { createServer } from 'node:http'
@@ -19,7 +19,7 @@ await Promise.all([['en', 1280], ['ja', 1280], ['en', 360], ['ja', 390]].map(asy
   const page = await context.newPage()
   const errors = []
   page.on('pageerror', (e) => errors.push(String(e)))
-  // 最初は、ブラウザの言語によらず英語
+  // The site starts in English, whatever the language of the browser
   await page.goto(`http://localhost:${server.address().port}/`)
   assert.equal(await page.locator('#lang').inputValue(), 'en')
   await page.locator('#lang').selectOption(lang)
@@ -44,6 +44,6 @@ await Promise.all([['en', 1280], ['ja', 1280], ['en', 360], ['ja', 390]].map(asy
   await page.locator('#lang').selectOption(lang === 'en' ? 'ja' : 'en')
   assert.equal(await page.locator('h1').textContent(), lang === 'en' ? '言語' : 'Language')
 }))
-console.log(`${ids.length} ページ × 4 通り、成功`)
+console.log(`${ids.length} pages x 4 variations passed`)
 await browser.close()
 server.close()

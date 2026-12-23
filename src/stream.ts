@@ -19,7 +19,7 @@ export async function* readNdjson(source: Response | ReadableStream<Uint8Array>)
       if (done) return
     }
   } finally {
-    // 途中でやめたときに、受信も止める
+    // Also stop receiving when the reader quits early
     await reader.cancel().catch(() => {})
   }
 }

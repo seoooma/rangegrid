@@ -2,7 +2,7 @@ import { formatIsoDate, isIsoDate } from './cellTypes'
 
 const DAY = 86_400_000
 
-/** ローカル時刻での今日 */
+/** Today in local time */
 function today(): string {
   const d = new Date()
   return formatIsoDate(new Date(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate())))
@@ -11,13 +11,13 @@ function today(): string {
 export const addDays = (iso: string, days: number): string =>
   formatIsoDate(new Date(Date.parse(isIsoDate(iso) ? iso : today()) + (isIsoDate(iso) ? days * DAY : 0)))
 
-/** 週の始まり（日曜が 0）。わからないブラウザでは日曜にする */
+/** First day of the week (0 is Sunday). Sunday in browsers that cannot tell */
 function firstWeekday(locale: string): number {
   const l = new Intl.Locale(locale) as Intl.Locale & { getWeekInfo?: () => { firstDay: number }; weekInfo?: { firstDay: number } }
   return ((l.getWeekInfo?.() ?? l.weekInfo)?.firstDay ?? 7) % 7
 }
 
-/** 月めくりのカレンダーを host の中に描く */
+/** Draws a calendar with month navigation inside host */
 export function drawCalendar(host: HTMLElement, value: string, locale: string, pick: (iso: string) => void): void {
   const selected = isIsoDate(value) ? value : ''
   const start = new Date(Date.parse(selected || today()))
