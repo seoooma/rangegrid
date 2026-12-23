@@ -27,7 +27,7 @@ async function pump(data: Bytes, stream: CompressionStream | DecompressionStream
     size += value.length
     if (size > limit) {
       await reader.cancel()
-      throw new Error('展開後のファイルが大きすぎます')
+      throw new Error('The uncompressed file is too large')
     }
     parts.push(value as Bytes)
   }
@@ -74,7 +74,7 @@ export function unzip(data: Bytes): { names: string[]; text: (path: string) => P
   const view = new DataView(data.buffer, data.byteOffset, data.byteLength)
   let end = data.length - 22
   while (end >= 0 && view.getUint32(end, true) !== 0x06054b50) end--
-  if (end < 0) throw new Error('Excel ファイル（.xlsx）として読めません')
+  if (end < 0) throw new Error('Cannot read this as an Excel file (.xlsx)')
   const files = new Map<string, { method: number; packed: number; offset: number }>()
   let p = view.getUint32(end + 16, true)
   for (let i = view.getUint16(end + 10, true); i > 0 && view.getUint32(p, true) === 0x02014b50; i--) {

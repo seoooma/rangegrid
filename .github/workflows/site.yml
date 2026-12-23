@@ -1,4 +1,4 @@
-# テストして、main の説明サイトを GitHub Pages に公開する
+# Run the tests, and publish the documentation site from main to GitHub Pages
 name: Test and site
 on:
   push:

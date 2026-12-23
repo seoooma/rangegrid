@@ -1424,7 +1424,7 @@ export class Grid {
 
   /** Applies rows changed elsewhere. Needs rowId. Calls close together are drawn once. Selection, scrolling and unsaved edits stay, and it is not part of undo or the difference */
   syncRows({ upsert = [], remove = [] }: RowsSync): void {
-    if (this.opts.rowId === undefined) throw new Error('syncRows には rowId の設定が必要です')
+    if (this.opts.rowId === undefined) throw new Error('syncRows needs the rowId option')
     if (remove.length && this.queue.upsert.length) this.flushSync()
     for (const r of upsert) this.queue.upsert.push(r)
     for (const r of remove) this.queue.remove.push(r)
@@ -3473,7 +3473,7 @@ export class Grid {
   }
 
   private travel(from: Command[], to: Command[], source: 'undo' | 'redo'): void {
-    if (this.group) throw new Error('batch の中では undo / redo を使えません')
+    if (this.group) throw new Error('undo and redo cannot be used inside batch')
     const cmd = from.pop()
     if (!cmd) return
     const back = invert(cmd.ops)

@@ -425,7 +425,7 @@ export async function readXlsx(file: Blob | ArrayBuffer, { formulas = false }: {
     const text = await files.text(path)
     if (text === null) return null
     const doc = new DOMParser().parseFromString(text, 'application/xml')
-    if (doc.querySelector('parsererror')) throw new Error(`${path} を読めません`)
+    if (doc.querySelector('parsererror')) throw new Error(`Cannot read ${path}`)
     return doc
   }
   const targets = async (path: string) => {
@@ -435,7 +435,7 @@ export async function readXlsx(file: Blob | ArrayBuffer, { formulas = false }: {
   const root = [...(await targets('_rels/.rels')).values()].find((r) => r.getAttribute('Type')?.endsWith('/officeDocument'))
   const main = (root?.getAttribute('Target') ?? 'xl/workbook.xml').replace(/^\//, '')
   const book = (await load(main))?.documentElement
-  if (!book) throw new Error('Excel ファイル（.xlsx）として読めません')
+  if (!book) throw new Error('Cannot read this as an Excel file (.xlsx)')
   const dir = main.slice(0, main.lastIndexOf('/') + 1)
   const rels = await targets(`${dir}_rels/${main.slice(dir.length)}.rels`)
   const pathOf = (target: string) => (target.startsWith('/') ? target.slice(1) : dir + target)
