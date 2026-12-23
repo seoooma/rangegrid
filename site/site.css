@@ -32,6 +32,7 @@ nav a{color:inherit;text-decoration:none}
 .feats{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:26px 36px}
 .feats h3{margin:0 0 4px}.feats p{margin:0;color:var(--sub);font-size:15px}
 .feats a{color:inherit;text-decoration-color:var(--blue)}
+.repo{margin-inline-start:auto;font-size:15px}
 .foot{border-top:1px solid var(--line);padding:20px 16px;color:var(--sub);font-size:14px;text-align:center}
 
 .docs{display:grid;grid-template-columns:250px minmax(0,1fr);max-width:1240px;margin:0 auto}
@@ -86,7 +87,7 @@ output:empty{display:none}
   .menu a{padding:9px 8px}
 }
 @media(max-width:600px){
-  .top{gap:4px 8px;flex-wrap:wrap}.top select{padding-inline:8px;order:1;margin-inline-start:auto}#nav{order:2;width:100%;margin-inline:-12px}
+  .top{gap:4px 8px;flex-wrap:wrap}.top select{padding-inline:8px;order:1}.repo{order:1}#nav{order:2;width:100%;margin-inline:-12px}
   .api>div{grid-template-columns:minmax(0,1fr)}
   table{font-size:14px}
 }

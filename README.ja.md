@@ -2,11 +2,11 @@
 
 Excel のように使える、無料の Web 用データグリッドです。範囲を選んでコピーと貼り付け、セル結合、数式が使えます。
 
-[![npm](https://img.shields.io/npm/v/rangegrid)](https://www.npmjs.com/package/rangegrid) [![MIT license](https://img.shields.io/npm/l/rangegrid)](LICENSE) ![TypeScript](https://img.shields.io/badge/types-included-3178c6)
+[![MIT license](https://img.shields.io/badge/license-MIT-3178c6)](LICENSE) ![TypeScript](https://img.shields.io/badge/types-included-3178c6)
 
-[使い方と API](API.ja.md) · [変更履歴](CHANGELOG.md) · [English](README.md)
+**[デモと説明サイト](https://seoooma.github.io/rangegrid/)** · [使い方と API](API.ja.md) · [変更履歴](CHANGELOG.md) · [English](README.md)
 
-![rangegrid で範囲を選んでコピーし、連続入力と結合をしているところ](https://unpkg.com/rangegrid/media/demo.gif)
+![rangegrid で範囲を選んでコピーし、連続入力と結合をしているところ](media/demo.gif)
 
 - **Excel のように使える**: 範囲選択、Excel や Google スプレッドシートとのコピーと貼り付け、オートフィル、元に戻す、キー操作
 - **すべて無料**: セル結合、数式、`.xlsx` の読み書き、グループ化、サーバーからの読み込みまで MIT ライセンス
