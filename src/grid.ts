@@ -11,7 +11,7 @@ import { fillFilter, fillMenu, fillPrompt, Popup, type MenuItem } from './popup'
 import { invert, readCell, RowModel, type Op, type RowItem } from './rowModel'
 import { summarize } from './summary'
 import type {
-  CellContext, CellMeta, Change, ChangeSource, Column, ColumnState, Filter, GridOptions, InvalidCell, Key, Range, Row, Sort,
+  CellContext, CellEvent, CellMeta, Change, ChangeSource, Column, ColumnState, DataChanges, Filter, GridEvents, GridOptions, GridState, InvalidCell, Key, Range, Row, Sort,
 } from './types'
 
 interface Pos {
@@ -56,6 +56,7 @@ const defaults = {
   allowMerge: true,
   allowColumnLayout: true,
   search: true,
+  allowInvalid: true,
   enterKey: 'edit' as 'edit' | 'move',
   theme: 'light' as 'light' | 'dark' | 'auto',
   locale: 'ja' as 'ja' | 'en',
@@ -183,11 +184,59 @@ export class Grid {
 
     this.model.load(this.opts.data ?? [])
     this.setupColumns()
+    this.fillInitialRows()
     this.resetMerges()
     this.layout()
+    if (this.opts.initialState) this.setState(this.opts.initialState)
+    this.clearHistory()
+    this.quiet = false
     this.listen()
     this.observer = new ResizeObserver(() => this.layout())
     this.observer.observe(this.scroller)
+  }
+
+  // ---------------------------------------------------------------- イベント
+
+  /** 生成中は通知しない。受け手がまだ grid を変数に受け取っていないため */
+  private quiet = true
+  private listeners = new Map<string, Set<unknown>>()
+
+  /** イベントを受け取る。返り値を呼ぶと解除する */
+  on<K extends keyof GridEvents>(name: K, listener: (...args: GridEvents[K]) => void): () => void {
+    let set = this.listeners.get(name)
+    if (!set) this.listeners.set(name, (set = new Set()))
+    set.add(listener)
+    return () => this.off(name, listener)
+  }
+
+  once<K extends keyof GridEvents>(name: K, listener: (...args: GridEvents[K]) => void): () => void {
+    const off = this.on(name, (...args) => {
+      off()
+      listener(...args)
+    })
+    return off
+  }
+
+  off<K extends keyof GridEvents>(name: K, listener: (...args: GridEvents[K]) => void): void {
+    this.listeners.get(name)?.delete(listener)
+  }
+
+  private emit<K extends keyof GridEvents>(name: K, ...args: GridEvents[K]): void {
+    if (this.quiet) return
+    const option = (this.opts as unknown as Record<string, unknown>)[`on${name[0].toUpperCase()}${name.slice(1)}`]
+    const all = [...(typeof option === 'function' ? [option] : []), ...(this.listeners.get(name) ?? [])]
+    for (const fn of all) {
+      try {
+        ;(fn as (...a: GridEvents[K]) => void)(...args)
+      } catch (e) {
+        // 受け手の失敗で、グリッドの処理やほかの受け手を止めない
+        reportError(e)
+      }
+    }
+  }
+
+  private emitHistory(): void {
+    this.emit('history', { canUndo: this.canUndo, canRedo: this.canRedo })
   }
 
   // ---------------------------------------------------------------- 公開 API
@@ -201,6 +250,163 @@ export class Grid {
     return this.cols.length
   }
 
+  get canUndo(): boolean {
+    return this.undoStack.length > 0
+  }
+
+  get canRedo(): boolean {
+    return this.redoStack.length > 0
+  }
+
+  /** 読み込み、または markSaved のあとに変更があるか */
+  get isDirty(): boolean {
+    const c = this.getChanges()
+    return c.added.length + c.updated.length + c.removed.length > 0
+  }
+
+  get isEditing(): boolean {
+    return !!this.editing || !!this.customEditor
+  }
+
+  /** 追加、更新、削除された行だけを返す。サーバーへの差分保存に使う */
+  getChanges(): DataChanges {
+    return this.model.changes()
+  }
+
+  /** いまの内容を保存済みとして、差分の起点にする */
+  markSaved(): void {
+    this.model.markSaved()
+  }
+
+  /** 1 行分のコピー */
+  getRow(row: number): Row | undefined {
+    if (row < 0 || row >= this.rowCount) return undefined
+    const r = this.model.row(row)
+    return Array.isArray(r) ? r.slice() : { ...r }
+  }
+
+  /** 1 列分の値を、画面の行順で返す */
+  getColumnValues(key: Key): unknown[] {
+    return Array.from({ length: this.rowCount }, (_, r) => this.getValue(r, key))
+  }
+
+  /** 範囲の値。省略時は、最後に選択した範囲 */
+  getRange(range: Range | undefined = this.getSelection().at(-1)): unknown[][] {
+    if (!range) return []
+    const out: unknown[][] = []
+    for (let r = Math.max(0, range.top); r <= Math.min(range.bottom, this.rowCount - 1); r++) {
+      out.push(this.cols.slice(range.left, range.right + 1).map((c) => this.getValue(r, c.key)))
+    }
+    return out
+  }
+
+  /** 左上を (row, col) として、2 次元配列の値を入れる。表からはみ出す分は捨てる */
+  setRange(row: number, col: number, values: unknown[][]): void {
+    this.change(values.flatMap((line, i) => line.map((value, j) => ({ row: row + i, col: col + j, value }))), 'api')
+  }
+
+  /** 選択に含まれる行（重複なし、画面の順） */
+  getSelectedRows(): { row: number; sourceRow: number; data: Row }[] {
+    return this.selectedRows().map((row) => ({ row, sourceRow: this.model.source(row), data: this.getRow(row)! }))
+  }
+
+  /** 入力を受けるセル。選択がなければ null */
+  getActiveCell(): CellEvent | null {
+    const a = this.active
+    return a && this.cellEvent(a.row, a.col)
+  }
+
+  /** 画面に出る文字列（桁区切りや formatter を通したもの） */
+  getText(row: number, key: Key): string {
+    const col = this.colIndex(key)
+    return col < 0 ? '' : this.displayText(this.getValue(row, key), this.cols[col])
+  }
+
+  /** 画面の行番号を元データの行番号にする */
+  toSourceRow(row: number): number {
+    return row >= 0 && row < this.rowCount ? this.model.source(row) : -1
+  }
+
+  /** 元データの行番号を画面の行番号にする。絞り込みで隠れていれば -1 */
+  toVisualRow(sourceRow: number): number {
+    if (sourceRow < 0 || sourceRow >= this.model.rows.length) return -1
+    return this.model.view ? this.model.view.indexOf(sourceRow) : sourceRow
+  }
+
+  getSort(): Sort[] {
+    return this.sorts.map((s) => ({ ...s }))
+  }
+
+  getFilters(): [Key, Filter][] {
+    return [...this.filters].map(([k, f]) => [k, { ...f }])
+  }
+
+  /** 並べ替え、絞り込み、列の見た目、選択をまとめて返す。JSON にして保存できる */
+  getState(): GridState {
+    return { columns: this.getColumnState(), sort: this.getSort(), filters: this.getFilters(), selection: this.getSelection().at(-1) }
+  }
+
+  /** getState の結果を戻す。含まれない項目は変えない */
+  setState(state: GridState): void {
+    if (state.columns) this.setColumnState(state.columns)
+    if (state.filters) {
+      this.filters = new Map(state.filters)
+      this.emit('filter', this.getFilters())
+    }
+    if (state.sort) {
+      this.sorts = [...state.sort]
+      this.emit('sort', this.getSort())
+    }
+    if (state.filters || state.sort) this.refreshView()
+    if (state.selection) this.select(state.selection)
+  }
+
+  /** fn の中の変更を、「元に戻す」1 回分にまとめる */
+  batch(fn: () => void): void {
+    if (this.group) return fn()
+    this.commitEdit()
+    this.group = { ops: [], selection: this.selections }
+    try {
+      fn()
+    } finally {
+      const { group } = this
+      this.group = null
+      if (group.ops.length) this.record(group)
+    }
+  }
+  private group: Command | null = null
+
+  clearHistory(): void {
+    this.undoStack = []
+    this.redoStack = []
+    this.emitHistory()
+  }
+
+  /** 指定したセル（省略時は選択中のセル）の編集を始める。編集できないセルなら false */
+  startEdit(row?: number, key?: Key): boolean {
+    this.commitEdit()
+    if (row !== undefined && key !== undefined) {
+      const col = this.colIndex(key)
+      if (col < 0 || row < 0 || row >= this.rowCount) return false
+      this.selectOne(row, col)
+    }
+    this.beginEdit('edit')
+    return this.isEditing
+  }
+
+  /** 編集を終える。commit に false を渡すと取り消す */
+  stopEdit(commit = true): void {
+    if (this.customEditor) this.popup?.close(true)
+    else if (commit) this.commitEdit()
+    else this.cancelEdit()
+  }
+
+  /** cells や renderer が参照する外の値が変わったときに、描き直す */
+  refresh(): void {
+    this.summaries = null
+    this.schedule(true, true)
+  }
+
   /** 元データの順の全行（コピー） */
   getData(): Row[] {
     return this.model.rows.map((r) => (Array.isArray(r) ? r.slice() : { ...r }))
@@ -211,8 +417,7 @@ export class Grid {
     this.cancelEdit()
     this.opts.data = data
     this.model.load(data)
-    this.undoStack = []
-    this.redoStack = []
+    this.clearHistory()
     this.selections = []
     this.copied = null
     if (!this.opts.columns) this.setupColumns()
@@ -221,6 +426,14 @@ export class Grid {
   }
 
   updateOptions(options: GridOptions): void {
+    // React などで毎回作り直される関数を渡されても、編集中の内容や並びを変えない
+    const light = (k: string) => /^(on|before|create|initial)[A-Z]/.test(k)
+    const keys = Object.keys(options)
+    if (keys.every((k) => light(k) || k === 'cells')) {
+      Object.assign(this.opts, options)
+      if (keys.includes('cells')) this.refresh()
+      return
+    }
     this.commitEdit()
     const { data, ...rest } = options
     const next: Record<string, unknown> = { ...this.opts, ...rest }
@@ -239,8 +452,7 @@ export class Grid {
     else {
       if ('columns' in rest || 'merges' in rest) {
         // 履歴には変更前の列番号と結合が入っているので、残すと食い違う
-        this.undoStack = []
-        this.redoStack = []
+        this.clearHistory()
         this.resetMerges()
       }
       this.refreshView()
@@ -272,7 +484,7 @@ export class Grid {
         const key = typeof next === 'number' ? next : Math.max(Array.isArray(sample) ? sample.length : 0, ...cols.map((c) => Number(c.key) + 1))
         cols = cols.map((c) => (Number(c.key) >= key ? { ...c, key: Number(c.key) + 1 } : c))
         column = { ...given, key, title: given.title ?? '', lettered: given.title === undefined }
-        ops.push({ type: 'field', action: 'insert', key, values: null })
+        ops.push({ type: 'field', action: 'insert', key, values: this.model.rows.map(() => this.defaultOf(given)) })
       } else {
         const used = new Set<Key>([...cols.map((c) => c.key), ...Object.keys(sample ?? {})])
         const free = (make: (n: number) => string, taken: (s: string) => boolean) => {
@@ -283,7 +495,7 @@ export class Grid {
         const key = given.key !== undefined && !used.has(given.key) ? given.key : free((n) => `column${n}`, (k) => used.has(k))
         const title = given.title ?? free((n) => `${this.t.newColumn}${n}`, (x) => cols.some((c) => c.title === x))
         column = { ...given, key, title }
-        ops.push({ type: 'field', action: 'insert', key, values: null })
+        ops.push({ type: 'field', action: 'insert', key, values: this.model.rows.map(() => this.defaultOf(given)) })
       }
       cols = [...cols.slice(0, at + i), column, ...cols.slice(at + i)]
     }
@@ -463,10 +675,12 @@ export class Grid {
   }
 
   undo(): void {
+    this.commitEdit()
     this.travel(this.undoStack, this.redoStack, 'undo')
   }
 
   redo(): void {
+    this.commitEdit()
     this.travel(this.redoStack, this.undoStack, 'redo')
   }
 
@@ -475,6 +689,7 @@ export class Grid {
     this.commitEdit()
     this.sorts = sort ? [sort].flat() : []
     this.refreshView()
+    this.emit('sort', this.getSort())
   }
 
   /** null で解除。複数列に設定すると、すべてを満たす行だけが残る */
@@ -483,6 +698,7 @@ export class Grid {
     if (filter) this.filters.set(key, filter)
     else this.filters.delete(key)
     this.refreshView()
+    this.emit('filter', this.getFilters())
   }
 
   select(range: Partial<Range> & { top: number; left: number }): void {
@@ -580,7 +796,7 @@ export class Grid {
   private columnsChanged(): void {
     this.layout()
     this.rescan()
-    this.opts.onColumnsChange?.(this.getColumnState())
+    this.emit('columnsChange', this.getColumnState())
   }
 
   /** 並び順を変える。結合している列が離れてしまうなら false */
@@ -654,8 +870,18 @@ export class Grid {
   private newRow(): Row {
     if (this.opts.createRow) return this.opts.createRow()
     const sample = this.model.rows[0] ?? (typeof this.cols[0]?.key === 'number' ? [] : {})
-    if (Array.isArray(sample)) return new Array(sample.length || this.colCount).fill(null)
-    return Object.fromEntries(this.cols.map((c) => [c.key, null]))
+    const row: Row = Array.isArray(sample) ? new Array(Math.max(sample.length, this.colCount)).fill(null) : {}
+    for (const c of this.cols) (row as Record<Key, unknown>)[c.key] = this.defaultOf(c)
+    return row
+  }
+
+  private defaultOf(c: Column): unknown {
+    return typeof c.defaultValue === 'function' ? c.defaultValue() : (c.defaultValue ?? null)
+  }
+
+  private fillInitialRows(): void {
+    if (this.model.rows.length || !this.opts.initialRows) return
+    this.model.load(Array.from({ length: this.opts.initialRows }, () => this.newRow()))
   }
 
   private refreshView(): void {
@@ -751,6 +977,7 @@ export class Grid {
     const left = this.cols.filter((_, i) => !gone.includes(i))
     if (!gone.length || this.opts.readOnly || left.every((c) => this.hidden.has(c.key))) return false
     this.commitEdit()
+    if (this.opts.beforeColumnsRemove?.(gone.map((c) => this.cols[c].key), source) === false) return false
     const { merges, rows } = this.model
     const isArray = Array.isArray(rows[0])
     const removed = gone.map((c) => this.cols[c].key)
@@ -947,6 +1174,17 @@ export class Grid {
     this.drawMarks(this.marks.left, { ...seen, ...pinX }, 0, oy)
     this.drawMarks(this.marks.corner, { ...pinX, ...pinY }, 0, 0)
     this.placeInput(g)
+    if (rows.from !== this.seenRows.first || rows.to !== this.seenRows.last) {
+      this.seenRows = { first: rows.from, last: rows.to }
+      this.emit('visibleRowsChange', { ...this.seenRows })
+    }
+  }
+
+  private seenRows = { first: 0, last: -1 }
+
+  /** 画面に見えている行の範囲（固定行を除く） */
+  getVisibleRows(): { first: number; last: number } {
+    return { ...this.seenRows }
   }
 
   private drawMarks(host: HTMLElement, clip: Range, ox: number, oy: number): void {
@@ -987,7 +1225,15 @@ export class Grid {
   }
 
   private displayText(value: unknown, column: Column): string {
-    return cellTypes[column.type ?? 'text'].format(value, column)
+    return column.formatter ? column.formatter(value) : cellTypes[column.type ?? 'text'].format(value, column)
+  }
+
+  private parseText(text: string, column: Column): unknown {
+    return column.parser ? column.parser(text) : cellTypes[column.type ?? 'text'].parse(text, column)
+  }
+
+  private cellEvent(row: number, col: number): CellEvent {
+    return { ...this.context(row, col), value: this.getValue(row, this.cols[col].key) }
   }
 
   private errorOf(value: unknown, ctx: CellContext): string {
@@ -1138,10 +1384,13 @@ export class Grid {
   }
 
   private setSelections(next: Selection[]): void {
+    const before = this.selections
     this.selections = next.map((s) => ({ ...s, active: this.origin(s.active) }))
     this.syncInput()
     this.schedule(false, true)
-    this.opts.onSelect?.(this.getSelection())
+    const same = before.length === this.selections.length && this.selections.every((s, i) =>
+      sameRange(this.rangeOf(s), this.rangeOf(before[i])) && s.active.row === before[i].active.row && s.active.col === before[i].active.col)
+    if (!same) this.emit('select', this.getSelection())
   }
 
   private selectOne(row: number, col: number): void {
@@ -1260,7 +1509,16 @@ export class Grid {
     }
     const refused = changes.length > 0 && this.opts.beforeChange?.(changes, source) === false
     if (refused) changes = []
+    const rejected: InvalidCell[] = []
+    if (!this.opts.allowInvalid && source !== 'api' && source !== 'merge') {
+      changes = changes.filter((c) => {
+        const message = this.errorOf(c.newValue, this.context(c.row, c.col))
+        if (message) rejected.push({ row: c.row, sourceRow: c.sourceRow, key: c.key, value: c.newValue, message })
+        return !message
+      })
+    }
     for (const op of invert(before)) this.model.apply(op)
+    if (rejected.length) this.emit('invalid', rejected, source)
     // 値も結合も変わらないなら、そのための行も増やさない
     if (refused || (!changes.length && !before.some((op) => op.type === 'merge'))) return false
     const ops: Op[] = changes.map((c) => ({ type: 'set', source: c.sourceRow, key: c.key, from: c.oldValue, to: c.newValue }))
@@ -1281,10 +1539,16 @@ export class Grid {
       ops.push({ type: 'merge', from: merges, to })
       merges = to
     }
-    this.undoStack.push({ ops, selection: this.selections })
+    if (this.group) this.group.ops.push(...ops)
+    else this.record({ ops, selection: this.selections })
+    this.perform(ops, source)
+  }
+
+  private record(command: Command): void {
+    this.undoStack.push(command)
     if (this.undoStack.length > HISTORY_LIMIT) this.undoStack.shift()
     this.redoStack = []
-    this.perform(ops, source)
+    this.emitHistory()
   }
 
   /** 結合の先頭行だけを消したとき、表示されていた値を残った行へ引き継ぐ */
@@ -1311,7 +1575,7 @@ export class Grid {
       const { view } = this.model
       const visual = view && new Map(view.map((s, v) => [s, v]))
       const batch = visual ? sets.map((c) => ({ ...c, row: visual.get(c.sourceRow) ?? -1 })) : sets
-      events.push(() => this.opts.onChange?.(batch, source))
+      events.push(() => this.emit('change', batch, source))
       sets = []
     }
     let structural = false
@@ -1326,21 +1590,21 @@ export class Grid {
       structural = true
       this.model.apply(op)
       if (op.type === 'merge') {
-        events.push(() => this.opts.onMergesChange?.(op.to.map((m) => ({ ...m })), source))
+        events.push(() => this.emit('mergesChange', op.to.map((m) => ({ ...m })), source))
         continue
       }
       if (op.type === 'field') {
         if (this.remapKeys(op.action, op.key)) stale = true
-        events.push(() => this.opts.onFieldsChange?.({ type: op.action, key: op.key, source }))
+        events.push(() => this.emit('fieldsChange', { type: op.action, key: op.key, source }))
         continue
       }
       if (op.type === 'columns') {
         this.cols = op.to as FullColumn[]
         this.opts.fixedCols = op.toFixed
-        events.push(() => this.opts.onColumnsChange?.(this.getColumnState()))
+        events.push(() => this.emit('columnsChange', this.getColumnState()))
         continue
       }
-      events.push(() => this.opts.onRowsChange?.({ type: op.type, sourceRows: op.items.map((i) => i.source), source }))
+      events.push(() => this.emit('rowsChange', { type: op.type, sourceRows: op.items.map((i) => i.source), source }))
     }
     flush()
     this.summaries = null
@@ -1350,15 +1614,29 @@ export class Grid {
     this.syncInput()
     this.rescan()
     for (const fire of events) fire()
+    if (this.quiet || source === 'undo' || source === 'redo') return
+    const invalid = ops.flatMap((op): InvalidCell[] => {
+      if (op.type !== 'set') return []
+      const col = this.colIndex(op.key)
+      const rowData = this.model.rows[op.source]
+      if (col < 0 || !rowData) return []
+      const row = op.source
+      const message = this.errorOf(op.to, { row, sourceRow: row, col, column: this.cols[col], rowData })
+      return message ? [{ row, sourceRow: row, key: op.key, value: op.to, message }] : []
+    })
+    if (!invalid.length) return
+    const at = this.model.view && new Map(this.model.view.map((x, v) => [x, v]))
+    this.emit('invalid', at ? invalid.map((c) => ({ ...c, row: at.get(c.sourceRow) ?? -1 })) : invalid, source)
   }
 
   private travel(from: Command[], to: Command[], source: 'undo' | 'redo'): void {
-    this.commitEdit()
+    if (this.group) throw new Error('batch の中では undo / redo を使えません')
     const cmd = from.pop()
     if (!cmd) return
     const back = invert(cmd.ops)
     to.push({ ops: back, selection: this.selections })
     this.perform(back, source)
+    this.emitHistory()
     if (cmd.selection.length && this.rowCount) {
       this.setSelections(cmd.selection.map((s) => ({ ...s, anchor: this.bound(s.anchor), head: this.bound(s.head), active: this.bound(s.active) })))
       const a = this.active!
@@ -1382,7 +1660,8 @@ export class Grid {
         const s = this.model.source(visual)
         return { source: s, visual, row: this.model.rows[s], height: this.model.heights.get(s) }
       })
-    if (items.length) this.run([{ type: 'remove', items }], source)
+    if (!items.length || this.opts.beforeRowsRemove?.(items.map((i) => i.source), source) === false) return
+    this.run([{ type: 'remove', items }], source)
   }
 
   private selectedCols(): number[] {
@@ -1464,7 +1743,8 @@ export class Grid {
   // ---------------------------------------------------------------- 編集
 
   private isTypable(p: Pos): boolean {
-    return this.cols[p.col].type !== 'checkbox' && !this.isReadOnly(p.row, p.col)
+    const { type, editor } = this.cols[p.col]
+    return type !== 'checkbox' && !editor && !this.isReadOnly(p.row, p.col)
   }
 
   /** 入力欄を選択中のセルに合わせる。編集中は触らない */
@@ -1512,9 +1792,15 @@ export class Grid {
   /** mode 'type' は文字を打ち始めた編集で、矢印キーで確定して隣へ動ける */
   private beginEdit(mode: 'type' | 'edit'): void {
     const a = this.active
-    if (!a || this.editing || !this.isTypable(a)) return
-    this.scrollTo(a.row, a.col)
+    if (!a || this.editing) return
     const column = this.cols[a.col]
+    if (column.editor ? this.isReadOnly(a.row, a.col) : !this.isTypable(a)) return
+    if (this.opts.beforeEdit?.(this.context(a.row, a.col)) === false) {
+      this.input.value = ''
+      return
+    }
+    this.scrollTo(a.row, a.col)
+    if (column.editor) return this.openEditor(a, column.editor)
     const initial = valueToText(this.getValue(a.row, column.key))
     this.editing = { ...a, mode, initial }
     this.root.classList.add('msm-editing')
@@ -1531,6 +1817,38 @@ export class Grid {
     }
     this.placeInput()
     this.schedule()
+    this.emit('editStart', this.cellEvent(a.row, a.col))
+  }
+
+  private customEditor = false
+
+  private openEditor(p: Pos, open: NonNullable<Column['editor']>): void {
+    const g = this.geometry()
+    const area = this.areaOf(p)
+    const v = this.view.getBoundingClientRect()
+    const x = v.left + g.sideW + this.colAxis.offset(area.left) - (p.col < g.fixedCols ? 0 : this.scrollX)
+    const y = v.top + g.headH + this.rowAxis.offset(area.bottom + 1) - (p.row < g.fixedRows ? 0 : this.scrollY)
+    const ctx = this.cellEvent(p.row, p.col)
+    let cleanup: (() => void) | void
+    let committed = false
+    const popup = this.openPopup(() => {
+      this.customEditor = false
+      cleanup?.()
+      this.emit('editEnd', this.cellEvent(p.row, p.col), committed)
+    })
+    popup.el.classList.add('msm-editor')
+    this.customEditor = true
+    cleanup = open(popup.el, {
+      ...ctx,
+      commit: (value) => {
+        committed = true
+        this.change([{ row: p.row, col: p.col, value }], 'edit')
+        popup.close(true)
+      },
+      cancel: () => popup.close(true),
+    })
+    popup.show(x, y + 2, y - v.top - g.headH)
+    this.emit('editStart', ctx)
   }
 
   private endEdit(): void {
@@ -1545,7 +1863,10 @@ export class Grid {
   }
 
   private cancelEdit(): void {
-    if (this.editing) this.endEdit()
+    const e = this.editing
+    if (!e) return
+    this.endEdit()
+    if (e.row < this.rowCount) this.emit('editEnd', this.cellEvent(e.row, e.col), false)
   }
 
   private commitEdit(picked?: string): void {
@@ -1553,9 +1874,10 @@ export class Grid {
     if (!e) return
     const text = picked ?? this.input.value
     this.endEdit()
-    if (text === e.initial) return
+    if (text === e.initial) return this.emit('editEnd', this.cellEvent(e.row, e.col), true)
     const column = this.cols[e.col]
-    this.change([{ row: e.row, col: e.col, value: cellTypes[column.type ?? 'text'].parse(text, column) }], 'edit')
+    this.change([{ row: e.row, col: e.col, value: this.parseText(text, column) }], 'edit')
+    this.emit('editEnd', this.cellEvent(e.row, e.col), true)
   }
 
   private updateCalendar(): void {
@@ -1615,14 +1937,17 @@ export class Grid {
     if (this.editing || !s || !e.clipboardData) return
     e.preventDefault()
     const r = this.rangeOf(s)
-    const rows: string[][] = []
+    let rows: string[][] = []
     for (let row = r.top; row <= r.bottom; row++) {
       const line: string[] = []
       for (let col = r.left; col <= r.right; col++) line.push(valueToText(this.getValue(row, this.cols[col].key)))
       rows.push(line)
     }
+    const custom = this.opts.beforeCopy?.(rows, r)
+    if (custom === false) return
+    if (custom) rows = custom
     e.clipboardData.setData('text/plain', toDelimited(rows))
-    const joined = this.merges.filter((m) => intersects(m, r))
+    const joined = custom ? [] : this.merges.filter((m) => intersects(m, r))
     if (joined.length) {
       const local = joined.map((m) => ({ top: Math.max(0, m.top - r.top), left: Math.max(0, m.left - r.left), bottom: Math.min(r.bottom, m.bottom) - r.top, right: Math.min(r.right, m.right) - r.left }))
       e.clipboardData.setData('text/html', toHtmlTable(rows, local))
@@ -1633,6 +1958,7 @@ export class Grid {
     }
     this.copied = r
     this.schedule()
+    this.emit('copy', rows, r, cut)
   }
 
   private paste(e: ClipboardEvent): void {
@@ -1647,10 +1973,13 @@ export class Grid {
   pasteText(text: string, html = ''): void {
     const s = this.selections[this.selections.length - 1]
     if (!s) return
-    const data = parseTsv(text)
-    const h = data.length
-    const w = Math.max(...data.map((r) => r.length))
     const r = this.rangeOf(s)
+    let data = parseTsv(text)
+    const custom = this.opts.beforePaste?.(data, r)
+    if (custom === false || custom?.length === 0) return
+    if (custom) data = custom
+    const h = data.length
+    const w = data.reduce((n, line) => Math.max(n, line.length), 1)
     // 選択範囲がコピー元の整数倍なら、範囲いっぱいに繰り返す
     const across = r.right - r.left + 1
     const down = r.bottom - r.top + 1
@@ -1684,10 +2013,11 @@ export class Grid {
         const cell = line[j % w]
         if (cell === undefined) continue
         const column = this.cols[r.left + j]
-        cells.push({ row: r.top + i, col: r.left + j, value: cellTypes[column.type ?? 'text'].parse(cell, column) })
+        cells.push({ row: r.top + i, col: r.left + j, value: this.parseText(cell, column) })
       }
     }
     this.change(cells, 'paste', before)
+    this.emit('paste', data, { top: r.top, left: r.left, bottom: Math.min(this.rowCount, r.top + height) - 1, right: r.left + width - 1 })
     const anchor = { row: r.top, col: r.left }
     this.setSelections([{ anchor, active: anchor, head: this.bound({ row: r.top + height - 1, col: r.left + width - 1 }), kind: 'cells' }])
   }
@@ -1784,6 +2114,7 @@ export class Grid {
       const edge = this.edgeAt(e)
       this.view.style.cursor = edge ? (edge.axis === 'col' ? 'col-resize' : 'row-resize') : ''
     })
+    on(this.view, 'click', (e) => this.reportClick(e))
     on(this.view, 'dblclick', (e) => this.doubleClick(e))
     on(this.view, 'contextmenu', (e) => this.openContextMenu(e))
     on(this.root, 'keydown', (e) => {
@@ -1801,11 +2132,27 @@ export class Grid {
     on(this.input, 'focus', () => {
       this.root.classList.add('msm-focus')
       if (!this.active) this.selectOne(0, 0)
+      this.emit('focus')
     })
     on(this.input, 'blur', () => {
       this.root.classList.remove('msm-focus')
       this.commitEdit()
+      this.emit('blur')
     })
+  }
+
+  private reportClick(e: MouseEvent): void {
+    if (e.target === this.input || (e.target as HTMLElement).closest('.msm-menu, .msm-handle')) return
+    const p = this.locate(e)
+    if (p.inSide || p.inFoot || !this.colCount || p.cx >= this.colAxis.total) return
+    if (p.inHead) {
+      if (p.level >= this.groups[p.col].length && !this.edgeAt(e)) this.emit('headerClick', this.cols[p.col].key, e)
+      return
+    }
+    // ドラッグで範囲を選んだときの click は含めない
+    const s = this.selections[this.selections.length - 1]
+    const o = this.origin(p)
+    if (p.inside && s && this.isSingle(s) && s.active.row === o.row && s.active.col === o.col) this.emit('cellClick', this.cellEvent(o.row, o.col), e)
   }
 
   private onKey(e: KeyboardEvent): void {
@@ -1897,7 +2244,7 @@ export class Grid {
       }
       case 'Enter':
         if (this.cols[a.col].type === 'checkbox' && this.opts.enterKey === 'edit') this.toggle(a.row, a.col)
-        else if (this.opts.enterKey === 'edit' && this.isTypable(a) && !e.shiftKey) this.beginEdit('edit')
+        else if (this.opts.enterKey === 'edit' && !this.isReadOnly(a.row, a.col) && !e.shiftKey) this.beginEdit('edit')
         else this.advance(e.shiftKey ? -1 : 1, 0)
         return true
       case 'F2': this.beginEdit('edit'); return true
@@ -1956,7 +2303,7 @@ export class Grid {
   }
 
   /** 見出しの境目にいれば、大きさを変える対象を返す */
-  private edgeAt(e: PointerEvent): { axis: 'col' | 'row'; index: number } | null {
+  private edgeAt(e: MouseEvent): { axis: 'col' | 'row'; index: number } | null {
     const p = this.locate(e)
     if (p.inHead === p.inSide || p.inFoot) return null
     const axis = p.inHead ? this.colAxis : this.rowAxis
@@ -2053,7 +2400,7 @@ export class Grid {
     const target = e.target as HTMLElement
     if (target.classList.contains('msm-handle')) return this.fillDown()
     if (target.closest('.msm-menu')) return
-    const edge = this.edgeAt(e as PointerEvent)
+    const edge = this.edgeAt(e)
     if (edge) {
       if (edge.axis === 'col') this.autoWidth(edge.index)
       else {
@@ -2064,7 +2411,10 @@ export class Grid {
     }
     const p = this.locate(e)
     if (p.inHead && !p.inSide && this.colCount && p.cx < this.colAxis.total && p.level >= this.groups[p.col].length) return this.startRename(p.col)
-    if (p.inside && !p.inHead && !p.inSide && !p.inFoot) this.beginEdit('edit')
+    if (!p.inside || p.inHead || p.inSide || p.inFoot) return
+    const o = this.origin(p)
+    this.emit('cellDoubleClick', this.cellEvent(o.row, o.col), e)
+    this.beginEdit('edit')
   }
 
   /** ドラッグ中の動きを追う。端を越えたら自動でスクロールする */
@@ -2177,7 +2527,7 @@ export class Grid {
         for (const c of cols) this.widths.set(this.cols[c].key, Math.max(30, next))
       }
       this.layout()
-    }, { x: false, y: false }, () => axis === 'col' && this.opts.onColumnsChange?.(this.getColumnState()))
+    }, { x: false, y: false }, () => axis === 'col' && this.emit('columnsChange', this.getColumnState()))
   }
 
   /** 見えている行の中身に合わせて列幅を決める */
@@ -2201,10 +2551,11 @@ export class Grid {
 
   // ---------------------------------------------------------------- メニュー
 
-  private openPopup(): Popup {
+  private openPopup(closed?: () => void): Popup {
     this.popup?.close()
     const popup = new Popup(this.root, (byKeyboard) => {
       this.popup = null
+      closed?.()
       if (byKeyboard) this.focus()
     })
     this.popup = popup

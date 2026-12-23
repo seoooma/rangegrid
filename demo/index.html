@@ -17,6 +17,7 @@ h1{font-size:32px;line-height:1.1;margin:0}
 header p{margin:6px 0 12px;color:var(--sub);max-width:60ch}
 .bar{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:10px;align-items:center}
 .bar button,.bar select{min-height:44px;padding:0 16px;font:inherit;color:inherit;background:none;border:1px solid var(--line);border-radius:6px;cursor:pointer}
+.bar button:disabled{opacity:.45;cursor:default}
 .bar select option{color:#14161a;background:#fff}
 .bar :focus-visible{outline:2px solid var(--blue);outline-offset:2px}
 #sum{margin-left:auto;color:var(--sub);font-size:14px;font-variant-numeric:tabular-nums}
@@ -25,6 +26,8 @@ header p{margin:6px 0 12px;color:var(--sub);max-width:60ch}
 .tips{padding-block:8px 40px}
 .tips h2{font-size:20px;margin:0 0 6px}
 .tips dl{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:12px 28px;margin:0}
+.api p{margin:0 0 8px;color:var(--sub);font-size:15px}.api ol{list-style:none;margin:0 0 12px;padding:10px 12px;height:190px;overflow:auto;border:1px solid var(--line);border-radius:6px;font:14px/1.7 ui-monospace,Menlo,Consolas,monospace;overflow-wrap:anywhere}
+.api button{min-height:44px;padding:0 16px;font:inherit;color:inherit;background:none;border:1px solid var(--line);border-radius:6px;cursor:pointer}.api button:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
 .tips dt{font-weight:700}.tips dd{margin:0;color:var(--sub);font-size:15px}
 </style>
 </head>
@@ -47,6 +50,12 @@ header p{margin:6px 0 12px;color:var(--sub);max-width:60ch}
 </header>
 <div id="grid"></div>
 <div class="log" id="log" role="status">セルを編集すると、ここに変更内容が出ます。</div>
+<section class="tips api">
+  <h2>発火したイベント</h2>
+  <p>表を操作すると、受け取ったイベントが新しい順に並びます。</p>
+  <ol id="events"></ol>
+  <p><button id="diff" type="button">変更された行を取得</button> <span id="diffout" role="status"></span></p>
+</section>
 <section class="tips">
   <h2>試せる操作</h2>
   <dl>
@@ -98,7 +107,7 @@ const grid = new Grid($('grid'), {
     { key: 'id', title: '受注番号', width: 110, readOnly: true },
     { key: 'customer', group: '注文', title: '得意先', type: 'select', options: customers, width: 140 },
     { key: 'product', group: '注文', title: '品名', type: 'select', options: products, strict: false, width: 170 },
-    { key: 'qty', group: '注文', summary: 'sum', title: '数量', type: 'numeric', format: { useGrouping: true }, width: 90, validator: (v) => v === null || v > 0 || '数量は1以上にしてください' },
+    { key: 'qty', group: '注文', summary: 'sum', title: '数量', type: 'numeric', format: { useGrouping: true }, width: 100, validator: (v) => v === null || v > 0 || '数量は1以上にしてください' },
     { key: 'price', group: '注文', summary: 'avg', title: '単価', type: 'numeric', format: yen, width: 110 },
     { key: 'due', group: '進行', title: '納期', type: 'date', width: 120 },
     { key: 'status', group: '進行', title: '状態', type: 'select', options: states, width: 110 },
@@ -123,6 +132,32 @@ const grid = new Grid($('grid'), {
   },
 })
 window.grid = grid
+const show = (name, detail) => {
+  const li = document.createElement('li')
+  li.textContent = `${name}  ${detail}`
+  $('events').prepend(li)
+  while ($('events').children.length > 40) $('events').lastChild.remove()
+}
+const at = (c) => `${c.sourceRow + 1}行目 ${c.column.key} = ${text(c.value)}`
+grid.on('change', (changes, source) => show('change', `${source}、${changes.length.toLocaleString()}セル`))
+grid.on('invalid', (cells) => show('invalid', `${cells[0].sourceRow + 1}行目 ${cells[0].key}: ${cells[0].message}`))
+grid.on('select', (r) => r.length && show('select', JSON.stringify(r.at(-1))))
+grid.on('cellClick', (c) => show('cellClick', at(c)))
+grid.on('editStart', (c) => show('editStart', at(c)))
+grid.on('editEnd', (c, committed) => show('editEnd', `${at(c)}、${committed ? '確定' : '取り消し'}`))
+grid.on('copy', (d) => show('copy', `${d.length}行 × ${d[0].length}列`))
+grid.on('paste', (d) => show('paste', `${d.length}行 × ${d[0].length}列`))
+grid.on('sort', (s) => show('sort', JSON.stringify(s)))
+grid.on('filter', (f) => show('filter', f.map(([k]) => k).join(', ') || '解除'))
+grid.on('rowsChange', (c) => show('rowsChange', `${c.type}、${c.sourceRows.length}行`))
+grid.on('fieldsChange', (c) => show('fieldsChange', `${c.type}、${c.key}`))
+const buttons = ({ canUndo, canRedo }) => { $('undo').disabled = !canUndo; $('redo').disabled = !canRedo }
+grid.on('history', buttons)
+buttons(grid)
+$('diff').onclick = () => {
+  const { added, updated, removed } = grid.getChanges()
+  $('diffout').textContent = `追加 ${added.length}行、更新 ${updated.length}行、削除 ${removed.length}行`
+}
 grid.select({ top: 2, left: 2, bottom: 6, right: 4 })
 $('undo').onclick = () => { grid.undo(); grid.focus() }
 $('redo').onclick = () => { grid.redo(); grid.focus() }

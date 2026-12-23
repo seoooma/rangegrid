@@ -1,4 +1,4 @@
-import type { Column, Key, Range, Row } from './types'
+import type { Column, DataChanges, Key, Range, Row } from './types'
 
 export interface RowItem {
   source: number
@@ -15,6 +15,8 @@ export type Op =
   /** 全行の項目を増減する。values は元データの行順で、null なら空 */
   | { type: 'field'; action: 'insert' | 'remove'; key: Key; values: unknown[] | null }
 
+const copyRow = (r: Row): Row => (Array.isArray(r) ? r.slice() : { ...r })
+
 export const readCell = (row: Row, key: Key): unknown => (row as Record<Key, unknown>)[key]
 
 /** 元データの行と、並べ替え・絞り込み後の見え方の対応を持つ */
@@ -27,10 +29,60 @@ export class RowModel {
   merges: Range[] = []
 
   load(rows: readonly Row[]): void {
-    this.rows = rows.map((r) => (Array.isArray(r) ? r.slice() : { ...r }))
+    this.rows = rows.map(copyRow)
     this.view = null
     this.heights.clear()
     this.merges = []
+    this.markSaved()
+  }
+
+  /** 変更前の値。行は増減や並べ替えで番号が変わるので、行そのものを鍵にする */
+  private originals = new Map<Row, Map<Key, unknown>>()
+  private added = new Set<Row>()
+  private removed = new Set<Row>()
+  /** 列の削除で外した「変更前の値」。削除を元に戻したときに使う */
+  private stash = new WeakMap<unknown[], Map<Row, unknown>>()
+
+  markSaved(): void {
+    this.originals.clear()
+    this.added.clear()
+    this.removed.clear()
+  }
+
+  changes(): DataChanges {
+    const index = new Map<Row, number>()
+    if (this.originals.size) this.rows.forEach((r, i) => this.originals.has(r) && index.set(r, i))
+    const updated: DataChanges['updated'] = []
+    for (const [row, sourceRow] of index) {
+      if (this.added.has(row)) continue
+      const changes = [...this.originals.get(row)!]
+        .map(([key, oldValue]) => ({ key, oldValue, newValue: readCell(row, key) }))
+        .filter((c) => !Object.is(c.oldValue, c.newValue))
+      if (changes.length) updated.push({ sourceRow, row: copyRow(row), changes })
+    }
+    return { added: this.rows.filter((r) => this.added.has(r)).map(copyRow), updated, removed: [...this.removed].map(copyRow) }
+  }
+
+  private trackSet(row: Row, key: Key): void {
+    let old = this.originals.get(row)
+    if (!old) this.originals.set(row, (old = new Map()))
+    if (!old.has(key)) old.set(key, readCell(row, key))
+  }
+
+  private trackField(action: 'insert' | 'remove', key: Key, values: unknown[] | null): void {
+    const kept = (action === 'insert' && values && this.stash.get(values)) || new Map<Row, unknown>()
+    const dropped = new Map<Row, unknown>()
+    for (const [row, old] of this.originals) {
+      const next = new Map<Key, unknown>()
+      for (const [k, v] of old) {
+        if (action === 'remove' && k === key) dropped.set(row, v)
+        else if (!Array.isArray(row) || k < key) next.set(k, v)
+        else next.set(action === 'insert' ? Number(k) + 1 : Number(k) - 1, v)
+      }
+      this.originals.set(row, next)
+    }
+    for (const [row, v] of kept) this.originals.set(row, (this.originals.get(row) ?? new Map<Key, unknown>()).set(key, v))
+    if (action === 'remove' && values) this.stash.set(values, dropped)
   }
 
   get length(): number {
@@ -56,14 +108,17 @@ export class RowModel {
   }
 
   apply(op: Op): void {
-    if (op.type === 'set') (this.rows[op.source] as Record<Key, unknown>)[op.key] = op.to
-    else if (op.type === 'merge') this.merges = op.to
+    if (op.type === 'set') {
+      this.trackSet(this.rows[op.source], op.key)
+      ;(this.rows[op.source] as Record<Key, unknown>)[op.key] = op.to
+    } else if (op.type === 'merge') this.merges = op.to
     else if (op.type === 'field') this.applyField(op.action, op.key, op.values)
     else if (op.type === 'insert') this.insert(op.items)
     else if (op.type === 'remove') this.remove(op.items)
   }
 
   private applyField(action: 'insert' | 'remove', key: Key, values: unknown[] | null): void {
+    this.trackField(action, key, values)
     this.rows.forEach((row, i) => {
       const value = values ? values[i] : null
       if (Array.isArray(row)) {
@@ -76,6 +131,7 @@ export class RowModel {
   }
 
   private insert(items: RowItem[]): void {
+    for (const { row } of items) if (!this.removed.delete(row)) this.added.add(row)
     const bySource = [...items].sort((a, b) => a.source - b.source)
     const total = this.rows.length + items.length
     const next: Row[] = new Array(total)
@@ -102,6 +158,7 @@ export class RowModel {
   }
 
   private remove(items: RowItem[]): void {
+    for (const { row } of items) if (!this.added.delete(row)) this.removed.add(row)
     const gone = new Set(items.map((it) => it.source))
     const moved: number[] = new Array(this.rows.length)
     let n = 0
