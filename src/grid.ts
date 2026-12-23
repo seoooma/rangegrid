@@ -72,6 +72,7 @@ const defaults = {
   allowRowLayout: true,
   allowMoveCells: true,
   fillHandle: true as NonNullable<GridOptions['fillHandle']>,
+  touchBar: true,
   selectionMode: 'multiple' as 'single' | 'range' | 'multiple',
   outsideClickDeselects: false,
   rowCheck: false,
@@ -106,6 +107,7 @@ const ORIGIN_STEP = 100_000
 const HISTORY_LIMIT = 200
 const RESIZE_ZONE = 5
 const BORDER_ZONE = 3
+const EDGE_ZONE = 28
 const FIND_LIMIT = 10_000
 const isMac = typeof navigator !== 'undefined' && /Mac|iP(hone|ad)/.test(navigator.platform)
 
@@ -2808,6 +2810,7 @@ export class Grid {
       }
     }
     this.placeInput(g)
+    this.placeTouch(g)
     if (rows.from !== this.seenRows.first || rows.to !== this.seenRows.last) {
       this.seenRows = { first: rows.from, last: rows.to }
       this.remote?.want(rows.from, rows.to)
@@ -2849,7 +2852,7 @@ export class Grid {
       const r = this.rangeOf(last)
       const x = this.colAxis.offset(r.right + 1)
       const y = this.rowAxis.offset(r.bottom + 1)
-      if (this.selections.length === 1 && !this.editing && !this.opts.readOnly && this.opts.fillHandle && x <= clip.right && x >= clip.left && y <= clip.bottom && y >= clip.top) {
+      if (this.selections.length === 1 && !this.editing && !this.opts.readOnly && this.opts.fillHandle && !this.touch && x <= clip.right && x >= clip.left && y <= clip.bottom && y >= clip.top) {
         const el = document.createElement('div')
         el.className = 'rg-handle'
         // 端の行・列でも切れないように内側へ寄せる
@@ -3825,9 +3828,49 @@ export class Grid {
   private withTitles = false
 
   private copy(e: ClipboardEvent, cut: boolean): void {
-    const s = this.selections[this.selections.length - 1]
-    if (this.editing || !s || !e.clipboardData) return
+    const { clipboardData } = e
+    if (this.editing || !this.selections.length || !clipboardData) return
     e.preventDefault()
+    this.copyFired = true
+    this.copyTo((type, text) => clipboardData.setData(type, text), cut)
+  }
+
+  private copyFired = false
+  /** 最後にコピーした内容。クリップボードを読めない場所（http のページ）での貼り付けに使う */
+  private ownCopy: { text: string; html?: string } | null = null
+
+  /** メニューやボタンからのコピー */
+  private copyNow(name: 'copy' | 'cut'): void {
+    this.focus()
+    this.copyFired = false
+    document.execCommand(name)
+    if (this.copyFired) return
+    // 文字を選んでいないと copy が起きないブラウザでは、直接書き込む
+    this.copyTo((type, text) => {
+      if (type === 'text/plain') navigator.clipboard?.writeText(text).catch(() => {})
+    }, name === 'cut')
+  }
+
+  /** ボタンからの貼り付け。許可を求めるかどうかはブラウザが決める */
+  private async pasteNow(): Promise<void> {
+    this.focus()
+    let from = this.ownCopy
+    if (navigator.clipboard?.read) {
+      try {
+        const [item] = await navigator.clipboard.read()
+        const read = async (type: string) => (item?.types.includes(type) ? (await item.getType(type)).text() : '')
+        from = { text: await read('text/plain'), html: await read('text/html') }
+      } catch {
+        if (!this.abort.signal.aborted) this.notify(this.t.pasteFailed)
+        return
+      }
+    }
+    if (from?.text && !this.editing && !this.opts.loading && !this.opts.readOnly && !this.abort.signal.aborted) this.pasteText(from.text, from.html)
+  }
+
+  private copyTo(write: (type: string, text: string) => void, cut: boolean): void {
+    const s = this.selections[this.selections.length - 1]
+    if (!s) return
     const r = this.rangeOf(s)
     if (this.remote && !this.readyToCopy(r)) return
     let rows: string[][] = []
@@ -3840,11 +3883,13 @@ export class Grid {
     const custom = this.opts.beforeCopy?.(rows, r)
     if (custom === false) return
     if (custom) rows = custom
-    e.clipboardData.setData('text/plain', toDelimited(rows))
+    this.ownCopy = { text: toDelimited(rows) }
+    write('text/plain', this.ownCopy.text)
     const joined = custom || this.withTitles ? [] : this.merges.filter((m) => intersects(m, r))
     if (joined.length) {
       const local = joined.map((m) => ({ top: Math.max(0, m.top - r.top), left: Math.max(0, m.left - r.left), bottom: Math.min(r.bottom, m.bottom) - r.top, right: Math.min(r.right, m.right) - r.left }))
-      e.clipboardData.setData('text/html', toHtmlTable(rows, local))
+      this.ownCopy.html = toHtmlTable(rows, local)
+      write('text/html', this.ownCopy.html)
     }
     // 貼り付け先に合わせて参照をずらせるよう、数式は別に覚えておく
     const formulas = this.opts.formulas ? rows.map((_, i) => this.cols.slice(r.left, r.right + 1).map((c) => {
@@ -4080,6 +4125,8 @@ export class Grid {
     on(this.view, 'pointerdown', (e) => {
       this.touch = e.pointerType !== 'mouse'
       if (e.target === this.input) return
+      const grip = (e.target as HTMLElement).closest('.rg-grip')
+      if (grip) return this.dragGrip(e, grip.classList.contains('rg-start'))
       // 指では押したまま動かすとスクロールになるので、離したときに選ぶ
       if (e.pointerType === 'touch') return
       this.press(e)
@@ -4135,7 +4182,7 @@ export class Grid {
   }
 
   private reportClick(e: MouseEvent): void {
-    if (e.target === this.input || (e.target as HTMLElement).closest('.rg-menu, .rg-handle, .rg-toggle, .rg-fold')) return
+    if (e.target === this.input || this.under(e).closest('.rg-menu, .rg-handle, .rg-toggle, .rg-fold')) return
     const p = this.locate(e)
     if (p.inSide || p.inFoot || !this.colCount || p.cx >= this.colAxis.total) return
     if (p.inHead) {
@@ -4426,21 +4473,168 @@ export class Grid {
     }, { x: kind !== 'rows', y: kind !== 'cols' })
   }
 
+  /** 押した場所の要素。つまみは、動かさずに離したときには無いものとして、その下を触ったことにする */
+  private under(e: MouseEvent): HTMLElement {
+    const el = e.target as HTMLElement
+    if (!el.closest('.rg-grip')) return el
+    const root = this.root.getRootNode() as Document | ShadowRoot
+    return (root.elementsFromPoint(e.clientX, e.clientY).find((x) => !x.closest('.rg-grip')) ?? this.view) as HTMLElement
+  }
+
+  // ---------------------------------------------------------------- 指での範囲選択
+
+  /** 選択範囲の左上と右下のつまみと、その近くに出すボタン */
+  private touchUi: { start: HTMLElement; end: HTMLElement; bar: HTMLElement; fill: HTMLButtonElement } | null = null
+  /** つまみを次に引いたとき、範囲を広げる代わりにオートフィルする */
+  private filling = false
+
+  private makeTouch() {
+    const grip = (name: string) => {
+      const el = document.createElement('div')
+      el.className = `rg-grip ${name}`
+      return el
+    }
+    const bar = document.createElement('div')
+    bar.className = 'rg-touchbar'
+    // 表のセルを触ったことにせず、フォーカスも移さない
+    for (const type of ['mousedown', 'pointerdown', 'click', 'dblclick', 'contextmenu']) {
+      bar.addEventListener(type, (e) => {
+        e.stopPropagation()
+        if (type === 'mousedown') e.preventDefault()
+      })
+    }
+    const button = (name: string, run: () => void) => {
+      const b = document.createElement('button')
+      b.type = 'button'
+      b.tabIndex = -1
+      b.dataset.name = name
+      b.addEventListener('click', run)
+      bar.append(b)
+      return b
+    }
+    button('copy', () => this.copyNow('copy'))
+    button('paste', () => void this.pasteNow())
+    const fill = button('autofill', () => {
+      this.filling = !this.filling
+      this.schedule()
+    })
+    const more = button('moreActions', () => {
+      const at = more.getBoundingClientRect()
+      this.showContextMenu(at.left, at.bottom + 4)
+      this.schedule()
+    })
+    this.view.append(bar)
+    const ui = { start: grip('rg-start'), end: grip('rg-end'), bar, fill }
+    this.view.append(ui.start, ui.end)
+    return ui
+  }
+
+  private placeTouch(g = this.geometry()): void {
+    const s = this.selections[this.selections.length - 1]
+    const on = this.touch && !!s && !this.editing && !this.opts.loading && this.rowCount > 0 && this.colCount > 0
+    if (!on && !this.touchUi) return
+    const ui = (this.touchUi ??= this.makeTouch())
+    const canFill = on && !this.opts.readOnly && !!this.opts.fillHandle && this.selections.length === 1
+    if (!canFill) this.filling = false
+    if (!on) {
+      for (const el of [ui.start, ui.end, ui.bar]) el.hidden = true
+      return
+    }
+    const r = this.rangeOf(s)
+    const left = this.screenX(r.left, g)
+    const right = this.screenX(r.right, g) + this.colAxis.size(r.right)
+    const top = this.screenY(r.top, g)
+    const bottom = this.screenY(r.bottom, g) + this.rowAxis.size(r.bottom)
+    // 固定した行と列の下に隠れている角には、つまみを出さない
+    const [x0, x1] = [g.sideW, g.sideW + g.bodyW]
+    const [y0, y1] = [g.headH, g.headH + g.bodyH]
+    const seenX = (x: number, col: number) => (col < g.fixedCols || col >= g.colTail ? x >= x0 && x <= x1 : x >= x0 + g.frozenW && x <= x1 - g.tailW)
+    const seenY = (y: number, row: number) => (row < g.fixedRows || row >= g.rowTail ? y >= y0 && y <= y1 : y >= y0 + g.frozenH && y <= y1 - g.tailH)
+    const place = (el: HTMLElement, x: number, y: number, seen: boolean) => {
+      el.hidden = !seen
+      el.style.left = `${x}px`
+      el.style.top = `${y}px`
+    }
+    const grips = this.opts.selectionMode !== 'single'
+    // 行や列の全体を選んでいるときは、見えている範囲の中ほどに置く
+    const { kind } = s
+    const midX = (x0 + x1) / 2
+    const midY = (y0 + y1) / 2
+    place(ui.start, kind === 'rows' ? midX : left, kind === 'cols' ? midY : top,
+      grips && !this.filling && (kind === 'rows' || seenX(left, r.left)) && (kind === 'cols' || seenY(top, r.top)))
+    place(ui.end, kind === 'rows' ? midX : right, kind === 'cols' ? midY : bottom,
+      (grips || this.filling) && (kind === 'rows' || seenX(right, r.right)) && (kind === 'cols' || seenY(bottom, r.bottom)))
+    ui.end.classList.toggle('rg-fill', this.filling)
+
+    const visible = right > x0 && left < x1 && bottom > y0 && top < y1
+    ui.bar.hidden = !this.opts.touchBar || !visible || !!this.endDrag || !!this.popup
+    if (ui.bar.hidden) return
+    for (const b of ui.bar.children as HTMLCollectionOf<HTMLButtonElement>) {
+      const name = b.dataset.name as 'copy' | 'paste' | 'autofill' | 'moreActions'
+      b.textContent = name === 'moreActions' ? '⋯' : this.t[name]
+      if (name === 'moreActions') b.setAttribute('aria-label', this.t.moreActions)
+      b.hidden = name === 'paste' ? this.opts.readOnly : name === 'autofill' ? !canFill : name === 'moreActions' && !this.opts.contextMenu
+    }
+    ui.fill.setAttribute('aria-pressed', String(this.filling))
+    const { offsetWidth: w, offsetHeight: h } = ui.bar
+    const gap = 14
+    // 範囲の上、入らなければ下、それも無理なら中の下端
+    const y = top - gap - h >= 0 ? top - gap - h : Math.min(bottom + gap, this.size.h - h - 4)
+    ui.bar.style.left = `${clamp((Math.max(left, x0) + Math.min(right, x1)) / 2 - w / 2, 4, Math.max(4, this.size.w - w - 4))}px`
+    ui.bar.style.top = `${Math.max(4, y)}px`
+  }
+
+  private dragGrip(e: PointerEvent, start: boolean): void {
+    const s = this.selections[this.selections.length - 1]
+    if (!s) return
+    // つまみが隠れても途切れないよう、指の動きは表の側で受け続ける
+    this.view.setPointerCapture(e.pointerId)
+    if (this.filling) {
+      this.dragFill(() => (this.filling = false))
+      return
+    }
+    const r = this.rangeOf(s)
+    const g = this.geometry()
+    const v = this.view.getBoundingClientRect()
+    const fixed = start ? { row: r.bottom, col: r.right } : { row: r.top, col: r.left }
+    // 指とつまみの中心のずれを保つ
+    const dx = e.clientX - v.left - (start ? this.screenX(r.left, g) : this.screenX(r.right, g) + this.colAxis.size(r.right))
+    const dy = e.clientY - v.top - (start ? this.screenY(r.top, g) : this.screenY(r.bottom, g) + this.rowAxis.size(r.bottom))
+    // 範囲の端は、指にいちばん近い境目に合わせる
+    const snap = (axis: Axis, i: number, at: number, stay: number) => {
+      const past = at > axis.offset(i) + axis.size(i) / 2
+      const end = past ? i : i - 1
+      return end >= stay ? end : Math.min(past ? i + 1 : i, stay)
+    }
+    this.drag((m) => {
+      const p = this.locate({ clientX: m.clientX - dx, clientY: m.clientY - dy })
+      const now = this.selections[this.selections.length - 1].head
+      const row = s.kind === 'cols' ? now.row : snap(this.rowAxis, p.row, p.cy, fixed.row)
+      const col = s.kind === 'rows' ? now.col : snap(this.colAxis, p.col, p.cx, fixed.col)
+      if (row === now.row && col === now.col) return
+      const next: Selection = s.kind === 'cols' ? this.colsSelection(fixed.col, col)
+        : s.kind === 'rows' ? this.rowsSelection(fixed.row, row)
+        : { anchor: fixed, active: fixed, head: { row, col }, kind: 'cells' }
+      this.setSelections([...this.selections.slice(0, -1), next])
+    }, { x: s.kind !== 'rows', y: s.kind !== 'cols' }, () => this.schedule())
+    this.schedule()
+  }
+
   private tap(e: PointerEvent): void {
     const hit = this.locate(e)
     const p = hit.inHead || hit.inSide || !hit.inside ? hit : { ...hit, ...this.origin(hit) }
-    const menu = (e.target as HTMLElement).closest<HTMLElement>('.rg-menu')
+    const pressed = this.under(e)
+    const menu = pressed.closest<HTMLElement>('.rg-menu')
     if (menu) return this.openColumnMenu(p.col, menu.getBoundingClientRect())
-    const pressed = e.target as HTMLElement
     if (pressed.closest('.rg-toggle')) return this.toggleRow(p.row)
     if (pressed.closest('.rg-fold')) return this.toggleGroup(this.groups[p.col].slice(0, p.level + 1))
     if (!p.inside || p.inFoot) return
     const a = this.active
     this.commitEdit()
-    if (p.inSide && (e.target as HTMLElement).closest('.rg-check')) return this.pressCheck(e, p)
+    if (p.inSide && pressed.closest('.rg-check')) return this.pressCheck(e, p)
     if (p.inHead) return this.setSelections([this.colsSelection(p.col, p.col)])
     if (p.inSide) return this.setSelections([this.rowsSelection(p.row, p.row)])
-    if ((e.target as HTMLElement).closest('.rg-check') && !this.isReadOnly(p.row, p.col)) {
+    if (pressed.closest('.rg-check') && !this.isReadOnly(p.row, p.col)) {
       this.selectOne(p.row, p.col)
       return this.toggle(p.row, p.col)
     }
@@ -4472,16 +4666,22 @@ export class Grid {
   private drag(move: (e: PointerEvent) => void, scroll: { x: boolean; y: boolean }, done?: () => void, cancel?: () => void): void {
     this.endDrag?.()
     const abort = new AbortController()
+    let first: PointerEvent | null = null
     let last: PointerEvent | null = null
     let timer = 0
+    // 指は画面の端より外へ出せないので、端に向かって動いているときは、手前から送り始める
+    const near = (moved: number, at: number, min: number, max: number) =>
+      last!.pointerType !== 'touch' || Math.abs(moved) < 8 ? 0
+        : moved < 0 ? Math.min(0, at - min - EDGE_ZONE) / 3 : Math.max(0, at - max + EDGE_ZONE) / 3
     const tick = () => {
       timer = 0
       if (!last) return
       const v = this.view.getBoundingClientRect()
       const g = this.geometry()
       const past = (at: number, min: number, max: number) => (at < min ? at - min : at > max ? at - max : 0)
-      const dx = scroll.x ? past(last.clientX, v.left + g.sideW, v.left + this.size.w) : 0
-      const dy = scroll.y ? past(last.clientY, v.top + g.headH, v.top + this.size.h - g.footH) : 0
+      const amount = (at: number, from: number, min: number, max: number) => past(at, min, max) || near(at - from, at, min, max)
+      const dx = scroll.x ? amount(last.clientX, first!.clientX, v.left + g.sideW, v.left + this.size.w) : 0
+      const dy = scroll.y ? amount(last.clientY, first!.clientY, v.top + g.headH, v.top + this.size.h - g.footH) : 0
       if (dx || dy) {
         this.moveX(this.scrollX + clamp(dx, -60, 60))
         this.moveY(this.scrollY + clamp(dy, -60, 60))
@@ -4498,6 +4698,7 @@ export class Grid {
     this.endDrag = stop
     const { signal } = abort
     document.addEventListener('pointermove', (e) => {
+      first ??= e
       last = e
       timer ||= requestAnimationFrame(tick)
     }, { signal })
@@ -4604,7 +4805,7 @@ export class Grid {
     }, finish)
   }
 
-  private dragFill(): void {
+  private dragFill(done?: () => void): void {
     const from = this.rangeOf(this.selections[0])
     this.drag((e) => {
       const p = this.locate(e)
@@ -4622,7 +4823,10 @@ export class Grid {
     }, { x: true, y: true }, () => {
       const target = this.fillTarget
       this.fillTarget = null
-      if (target) this.fill(from, target)
+      if (target) {
+        this.fill(from, target)
+        done?.()
+      }
       this.schedule()
     })
   }
@@ -4673,6 +4877,7 @@ export class Grid {
     this.popup?.close()
     const popup = new Popup(this.root, (byKeyboard) => {
       this.popup = null
+      if (this.touchUi) this.schedule()
       closed?.()
       if (byKeyboard) this.focus()
     })
@@ -4683,6 +4888,9 @@ export class Grid {
   private openContextMenu(e: MouseEvent): void {
     if (!this.opts.contextMenu || e.target === this.input) return
     e.preventDefault()
+    // 指の長押しでは、まだ選んでいないセルの上なら、そこを選んでから開く
+    const p = this.locate(e)
+    if (this.touch && p.inside && !p.inHead && !p.inSide && !p.inFoot && !this.getSelection().some((s) => covers(s, p.row, p.col))) this.selectOne(p.row, p.col)
     this.showContextMenu(e.clientX, e.clientY)
   }
 
@@ -4695,10 +4903,7 @@ export class Grid {
     const none = !this.selections.length
     const o = this.opts
     const locked = o.readOnly
-    const exec = (name: 'copy' | 'cut') => () => {
-      this.focus()
-      document.execCommand(name)
-    }
+    const exec = (name: 'copy' | 'cut') => () => this.copyNow(name)
     const items: (MenuItem | null)[] = [
       { id: 'undo', label: t.undo, hint: `${key}Z`, disabled: !this.undoStack.length, run: () => this.undo() },
       { id: 'redo', label: t.redo, hint: isMac ? '⇧⌘Z' : 'Ctrl+Y', disabled: !this.redoStack.length, run: () => this.redo() },

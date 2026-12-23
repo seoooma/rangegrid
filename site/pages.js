@@ -495,7 +495,13 @@ Things to try:
 - Drag the small square at the corner: \`10, 20, 30\` and \`Mon, Tue, Wed\` continue
 - Drag the edge of the selection to move the cells
 
-On a phone, tap a cell to select it and tap again to edit.
+## On a phone
+
+- Tap a cell to select it, and tap again to edit
+- Drag the round handles at the corners to select a range. Swiping anywhere else scrolls
+- Copy, paste and autofill with the buttons next to the selection. After \`Autofill\`, the next drag of the handle fills cells instead of selecting
+
+Set \`touchBar: false\` to hide the buttons.
 
 ## Limit what users can do
 
@@ -517,7 +523,13 @@ On a phone, tap a cell to select it and tap again to edit.
 - 角の小さな四角をドラッグする。「10、20、30」や「月、火、水」の続きが入ります
 - 選択範囲の枠をドラッグして、セルを動かす
 
-スマートフォンでは、セルを1回触ると選択、もう1回触ると編集です。
+## スマートフォンでの操作
+
+- セルを1回触ると選択、もう1回触ると編集
+- 角の丸いつまみを引っ張ると、範囲が広がる。それ以外をなぞるとスクロール
+- 範囲のそばのボタンで、コピー、貼り付け、オートフィル。「オートフィル」を押すと、次につまみを引いたときだけ、選択の代わりにオートフィルになる
+
+ボタンを出さないようにするには \`touchBar: false\` を指定します。
 
 ## できることを制限する
 

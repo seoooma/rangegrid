@@ -835,6 +835,43 @@ await test('指での操作: キーボードは文字を打つときだけ出し
   await cell(...at.a); assert.deepEqual(await mode(), ['none', true, 2]); await p.evaluate(() => (log.length = 0)); await cell(...at.a); assert.deepEqual(await mode(), ['', true, 3]); await p.keyboard.type('z'); await p.keyboard.press('Enter'); assert.equal(await p.evaluate(() => g.getValue(0, 'a')), 'xz'); assert.deepEqual(await p.evaluate(() => log), ['editStart', 'editEnd'])
   await phone.close()
 })
+await test('指での範囲選択: つまみで広げる、コピーと貼り付け、オートフィルの切り替え', async () => {
+  const phone = await browser.newContext({ viewport: { width: 390, height: 640 }, hasTouch: true, isMobile: true, permissions: ['clipboard-read', 'clipboard-write'] }); const p = await phone.newPage(); await p.goto(page.url())
+  p.on('pageerror', (e) => errors.push(String(e)))
+  await p.evaluate(async () => {
+    const { Grid } = await import('./index.js'); document.body.innerHTML = '<div id="t" style="height:400px"></div>'
+    window.g = new Grid(document.getElementById('t'), { data: Array.from({ length: 200 }, (_, r) => Object.fromEntries(Array.from({ length: 12 }, (_, c) => [`c${c}`, r * 100 + c]))), columns: Array.from({ length: 12 }, (_, c) => ({ key: `c${c}`, type: 'numeric', width: 80 })) })
+  })
+  const cdp = await phone.newCDPSession(p); const send = (type, x, y) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y }] })
+  const drag = async (from, to, hold = 120) => { await send('touchStart', ...from); for (let i = 1; i <= 8; i++) { await send('touchMove', from[0] + (to[0] - from[0]) * i / 8, from[1] + (to[1] - from[1]) * i / 8); await p.waitForTimeout(16) } await p.waitForTimeout(hold); await send('touchEnd'); await p.waitForTimeout(80) }
+  const cell = (r, c) => p.evaluate(([r, c]) => { const b = [...document.querySelectorAll('.rg-cell')].find((e) => e.textContent === String(r * 100 + c)).getBoundingClientRect(); return [b.x + b.width / 2, b.y + b.height / 2] }, [r, c])
+  const mid = async (q) => { const b = await p.locator(q).boundingBox(); return [b.x + b.width / 2, b.y + b.height / 2] }
+  const got = () => p.evaluate(() => { const r = g.getSelection().at(-1); return [r.top, r.left, r.bottom, r.right] }); const top = () => p.locator('.rg-scroll').evaluate((e) => [e.scrollLeft, e.scrollTop])
+  const press = async (name) => { await p.locator(`.rg-touchbar [data-name=${name}]`).tap(); await p.waitForTimeout(80) }; const tap = async (r, c) => { await p.touchscreen.tap(...await cell(r, c)); await p.waitForTimeout(80) }
+  await tap(3, 1); assert.deepEqual(await got(), [3, 1, 3, 1]); assert.equal(await p.locator('.rg-grip:visible').count(), 2); assert.equal(await p.locator('.rg-handle').count(), 0)
+  await drag(await mid('.rg-end'), (([x, y]) => [x + 45, y + 8])(await cell(5, 2))); assert.deepEqual(await got(), [3, 1, 5, 2]); assert.deepEqual(await top(), [0, 0])
+  await drag(await mid('.rg-start'), (([x, y]) => [x - 38, y - 8])(await cell(2, 0))); assert.deepEqual(await got(), [2, 0, 5, 2]); await p.screenshot({ path: 'test/shots/phone-range.png' })
+  await drag(await mid('.rg-end'), (([x, y]) => [x + 38, y + 8])(await cell(2, 0))); assert.deepEqual(await got(), [2, 0, 2, 0])
+  // 反対側の角を越えると、向きが入れ替わる
+  await tap(4, 2); await drag(await mid('.rg-end'), (([x, y]) => [x - 38, y - 8])(await cell(3, 1))); assert.deepEqual(await got(), [3, 1, 4, 2])
+  await press('copy'); assert.equal(await p.evaluate(() => navigator.clipboard.readText()), '301\t302\r\n401\t402'); assert.equal(await p.locator('.rg-copied').count(), 1)
+  await tap(7, 0); await press('paste'); await p.waitForTimeout(120); assert.deepEqual(await p.evaluate(() => [g.getValue(7, 'c0'), g.getValue(8, 'c1')]), [301, 402]); await p.evaluate(() => g.undo())
+  // オートフィルは、押した後の1回だけ
+  await p.evaluate(() => g.select({ top: 1, left: 1, bottom: 2, right: 1 })); await p.waitForTimeout(60); await press('autofill'); await p.waitForTimeout(60); assert.equal(await p.locator('.rg-grip:visible').count(), 1); assert.equal(await p.locator('[data-name=autofill]').getAttribute('aria-pressed'), 'true'); await p.screenshot({ path: 'test/shots/phone-fill.png' })
+  await p.evaluate(() => g.setValue(2, 'c1', 111)); await drag(await mid('.rg-end'), await cell(5, 1)); assert.deepEqual(await p.evaluate(() => [3, 4, 5].map((r) => g.getValue(r, 'c1'))), [121, 131, 141]); assert.equal(await p.locator('.rg-grip:visible').count(), 2)
+  await drag(await mid('.rg-end'), await cell(7, 2)); assert.equal(await p.evaluate(() => g.getValue(7, 'c1')), 701)
+  // つまみを動かさずに触ったときは、その下のセルを触ったことになる
+  await p.evaluate(() => { window.edits = 0; g.on('editStart', () => edits++) }); await tap(6, 1); await p.touchscreen.tap(...(([x, y]) => [x + 34, y + 6])(await cell(6, 1))); await p.waitForTimeout(80); assert.equal(await p.evaluate(() => edits), 1); await p.keyboard.press('Escape')
+  // 端まで引くと送られ、つまみ以外をなぞるとスクロールする
+  await tap(5, 0); const r = await p.locator('.rg-view').boundingBox(); await drag(await mid('.rg-end'), [200, r.y + r.height - 6], 400); assert.ok((await got())[2] > 14, String(await got())); assert.ok((await top())[1] > 40)
+  await p.evaluate(() => g.scrollTo(0, 0)); await p.waitForTimeout(80); const kept = await got(); await drag(await cell(9, 0), await cell(3, 0), 100); assert.ok((await top())[1] > 60); assert.deepEqual(await got(), kept)
+  await p.evaluate(() => { g.scrollTo(0, 0); g.updateOptions({ locale: 'en' }) }); await p.waitForTimeout(80)
+  // 列の見出しを選んだときは、列だけが広がる
+  const head = await p.locator('.rg-pane-colhead .rg-cell, .rg-colname').nth(1).boundingBox(); await p.touchscreen.tap(head.x + 20, head.y + head.height / 2); await p.waitForTimeout(80); const cols = await got(); await drag(await mid('.rg-end'), (([x, y]) => [x + 80, y + 60])(await mid('.rg-end'))); assert.deepEqual(await got(), [0, cols[1], 199, cols[3] + 1])
+  await tap(3, 0); await press('moreActions'); assert.ok(await p.locator('.rg-popup').isVisible()); assert.equal(await p.locator('.rg-touchbar').isVisible(), false); await p.screenshot({ path: 'test/shots/phone-menu.png' }); await p.getByRole('menuitem', { name: 'Cut' }).tap(); assert.equal(await p.evaluate(() => g.getValue(3, 'c0')), null)
+  await p.evaluate(() => g.updateOptions({ readOnly: true })); await p.waitForTimeout(60); assert.deepEqual(await p.locator('.rg-touchbar button:visible').allTextContents(), ['Copy', '⋯']); await p.evaluate(() => g.updateOptions({ touchBar: false })); await p.waitForTimeout(60); assert.equal(await p.locator('.rg-touchbar').isVisible(), false); assert.equal(await p.locator('.rg-grip:visible').count(), 2)
+  await phone.close()
+})
 await test('言語: ドイツ語の数の入力とコピー、カレンダー、途中での切り替え', async () => {
   await run(async () => { const { registerLocales } = await import('./index.js'); const { de } = await import('./locales.js'); registerLocales({ de }) })
   await mount(() => ({ locale: 'de', statusBar: true, sidePanel: 'columns', pagination: { pageSize: 2, pageSizes: [2, 5] }, data: [{ n: 1234.5, p: 0.5, d: '2027-01-05' }, { n: 2, p: 1, d: null }, { n: 3, p: 1, d: null }], columns: [{ key: 'n', type: 'numeric', format: { minimumFractionDigits: 2 } }, { key: 'p', type: 'numeric' }, { key: 'd', type: 'date' }] }))

@@ -158,6 +158,7 @@
   "GridOptions.allowMoveCells": "選択範囲の枠をドラッグして、セルを移動する（Ctrl を押しながらなら複製）",
   "GridOptions.fillHandle": "フィルハンドル。'vertical' / 'horizontal' にすると、その向きにだけ延ばせる",
   "GridOptions.selectionMode": "選べる範囲。single は 1 セル、range は 1 つの範囲、multiple は Ctrl で複数の範囲",
+  "GridOptions.touchBar": "指で選んだとき、範囲のそばにコピー、貼り付け、オートフィルのボタンを出す",
   "GridOptions.outsideClickDeselects": "グリッドの外を押したら選択を外す",
   "GridOptions.minSpareRows": "末尾に、常に空けておく行の数",
   "GridOptions.minRows": "行数の下限",
