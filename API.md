@@ -758,6 +758,30 @@ const grid = new Grid(element, {
 
 ## Panels and menus
 
+The toolbar and the formula bar are shown above the grid from the start. On narrow screens the toolbar stays in one row and scrolls sideways. Turn them off, or choose the buttons, with options.
+
+```ts
+const grid = new Grid(element, {
+  formulas: true,
+  // true, false, or the buttons to show. null is a divider
+  toolbar: ['undo', 'redo', null, 'bold', 'color', 'background', null, 'merge'],
+  formulaBar: true,
+  columns: [
+    { key: 'item', title: 'Item', width: 150 },
+    { key: 'qty', title: 'Qty', type: 'numeric', width: 90 },
+    { key: 'price', title: 'Price', type: 'numeric', width: 90 },
+    { key: 'sum', title: 'Amount', type: 'numeric' },
+  ],
+  data: [
+    { item: 'Hex bolt M8', qty: 120, price: 40, sum: '=B1*C1' },
+    { item: 'Bearing 6204', qty: 40, price: 680, sum: '=B2*C2' },
+    { item: 'Total', sum: '=SUM(D1:D2)' },
+  ],
+})
+```
+
+Both are left out while the grid is lower than 240 pixels, so that the rows stay visible. The toolbar is also left out with `readOnly`, and buttons follow options such as `allowFormat` and `allowMerge`.
+
 `sidePanel` adds a panel for showing, ordering, grouping and filtering columns. `statusBar` shows the row count and the totals of the selection.
 
 ```ts
@@ -1143,6 +1167,8 @@ Pass these to `new Grid(element, options)` or as props. Change them later with `
 | `detail` | `DetailOptions` | Opens a detail area below a row. Merged cells look unmerged while one is open. Cannot be combined with tree |
 | `sidePanel` | `boolean \| 'columns' \| 'filters'` | Panel on the right for columns, grouping and filters. A name opens it from the start (default: `false`) |
 | `statusBar` | `boolean \| StatusItem[]` | Bar at the bottom with the row count and totals of the selection. An array chooses the items and their order (default: `false`) |
+| `toolbar` | `boolean \| (ToolbarItem \| null)[]` | Row of buttons for undo, formatting and merging, above the grid. An array chooses the buttons and their order, with null as a divider. Not shown with readOnly, or in a grid lower than 240 pixels (default: `true`) |
+| `formulaBar` | `boolean` | Box above the grid that shows the whole content or formula of the selected cell, and edits it. Not shown in a grid lower than 240 pixels (default: `true`) |
 | `ariaLabel` | `string` | Name of the grid for screen readers |
 | `foldGroups` | `boolean` | Lets users fold header groups down to their first column (default: `false`) |
 | `formulas` | `boolean` | Calculates text starting with =. References are A1 style, with source row numbers and columns from the left (default: `false`) |
@@ -1667,6 +1693,14 @@ An item in the status bar
 
 ```ts
 type StatusItem = 'rows' | 'checked' | 'count' | 'sum' | 'avg' | 'min' | 'max'
+```
+
+### ToolbarItem
+
+A button in the toolbar
+
+```ts
+type ToolbarItem = 'undo' | 'redo' | 'fontSize' | 'bold' | 'italic' | 'underline' | 'color' | 'background' | 'border' | 'align' | 'merge' | 'clearFormat'
 ```
 
 ### SelectionStats

@@ -321,6 +321,9 @@ export interface GroupInfo {
 /** An item in the status bar */
 export type StatusItem = 'rows' | 'checked' | 'count' | 'sum' | 'avg' | 'min' | 'max'
 
+/** A button in the toolbar */
+export type ToolbarItem = 'undo' | 'redo' | 'fontSize' | 'bold' | 'italic' | 'underline' | 'color' | 'background' | 'border' | 'align' | 'merge' | 'clearFormat'
+
 /** Totals of the selection. Group headings and subtotals are not counted */
 export interface SelectionStats {
   cells: number
@@ -600,6 +603,10 @@ export interface GridOptions extends EventOptions {
   sidePanel?: boolean | 'columns' | 'filters'
   /** Bar at the bottom with the row count and totals of the selection. An array chooses the items and their order */
   statusBar?: boolean | StatusItem[]
+  /** Row of buttons for undo, formatting and merging, above the grid. An array chooses the buttons and their order, with null as a divider. Not shown with readOnly, or in a grid lower than 240 pixels */
+  toolbar?: boolean | (ToolbarItem | null)[]
+  /** Box above the grid that shows the whole content or formula of the selected cell, and edits it. Not shown in a grid lower than 240 pixels */
+  formulaBar?: boolean
   /** Name of the grid for screen readers */
   ariaLabel?: string
   /** Lets users fold header groups down to their first column */

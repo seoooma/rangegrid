@@ -38,6 +38,13 @@ await Promise.all([['en', 1280], ['ja', 1280], ['en', 360], ['ja', 390]].map(asy
     if (id.endsWith('options') || ['methods', 'event-list', 'types'].includes(id)) assert.ok(await page.locator('.api > div').count() > 10, at)
     for (const b of await page.locator('.example .bar button').all()) await b.click()
     for (const b of await page.locator('.tabs button').all()) { await b.click(); await page.waitForTimeout(100) }
+    if (id === 'demo') {
+      const parts = () => page.evaluate(() => ['.rg-toolbar', '.rg-formula', '.rg-status', '.rg-side'].map((x) => !!document.querySelector(x)))
+      const before = await parts()
+      for (const b of (await page.locator('.settings button').all()).slice(0, 4)) await b.click()
+      assert.deepEqual(await parts(), before.map((x) => !x), at)
+      assert.match(await page.locator('.now').textContent(), /updateOptions\(\{ sidePanel: (true|false) \}\)/)
+    }
     assert.deepEqual(errors, [], at)
   }
   await page.goto(`http://localhost:${server.address().port}/#language`)

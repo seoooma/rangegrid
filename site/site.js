@@ -273,6 +273,18 @@ function home() {
   ]
 }
 
+/** Options to switch in the demo: [option, English, Japanese, value when on, value when off] */
+const SETTINGS = [
+  ['toolbar', 'Toolbar', 'ツールバー', true, false],
+  ['formulaBar', 'Formula bar', '数式バー', true, false],
+  ['statusBar', 'Status bar', 'ステータスバー', true, false],
+  ['sidePanel', 'Side panel', 'サイドパネル', true, false],
+  ['rowHeaders', 'Row numbers', '行番号', true, false],
+  ['readOnly', 'Read-only', '読み取り専用', true, false],
+  ['theme', 'Dark', 'ダーク', 'dark', 'light'],
+]
+const ON_AT_FIRST = ['toolbar', 'formulaBar', 'rowHeaders']
+
 let sample = 'orders'
 function demo() {
   const stage = el('div', { className: 'stage', id: 'demo-grid' })
@@ -281,6 +293,14 @@ function demo() {
   const about = el('p', { className: 'hint' })
   const tabs = el('div', { className: 'bar tabs' })
   const tools = el('div', { className: 'bar' })
+  const settings = el('div', { className: 'settings' })
+  settings.setAttribute('role', 'group')
+  settings.setAttribute('aria-label', t('Settings', '設定'))
+  const code = el('code')
+  /** Options changed by the buttons. Kept when switching samples */
+  const changed = {}
+  let last = ['toolbar', true]
+  let given = {}
   let grid = null, stop = null, tag = lang
   const close = () => { stop?.(); grid?.destroy(); stop = grid = null }
   cleanup.push(close)
@@ -290,9 +310,6 @@ function demo() {
     tools.append(b)
     return b
   }
-  const undo = button(t('Undo', '元に戻す'), () => { grid.undo(); grid.focus() })
-  const redo = button(t('Redo', 'やり直す'), () => { grid.redo(); grid.focus() })
-  button(t('Merge', '結合 / 解除'), () => { grid.toggleMerge(); grid.focus() })
   button(t('Search', '検索'), () => grid.openSearch())
   const save = button(t('Save as Excel', 'Excel に保存'), async () => {
     grid.setLoading(true)
@@ -312,19 +329,40 @@ function demo() {
   tools.append(el('label', { className: 'file' }, t('Open Excel', 'Excel を開く'), input))
   tools.append(el('label', {}, t('Grid language', '表の言語'), languageSelect(tag, (next) => { tag = next; grid.updateOptions({ locale: next }) })))
 
+  const isOn = ([name, , , on]) => {
+    if (name in changed) return changed[name] === on
+    if (name === 'theme') return theme() === 'dark' || (theme() === 'auto' && matchMedia('(prefers-color-scheme: dark)').matches)
+    return name in given ? !!given[name] : ON_AT_FIRST.includes(name)
+  }
+  const showSettings = () => {
+    SETTINGS.forEach((x, i) => settings.children[i].setAttribute('aria-pressed', String(isOn(x))))
+    const [name, value] = last
+    code.innerHTML = highlight(`grid.updateOptions({ ${name}: ${typeof value === 'string' ? `'${value}'` : value} })`)
+  }
+  for (const x of SETTINGS) {
+    const [name, en, ja, on, off] = x
+    const b = el('button', { type: 'button', textContent: t(en, ja) })
+    b.onclick = () => {
+      changed[name] = isOn(x) ? off : on
+      last = [name, changed[name]]
+      grid.updateOptions({ [name]: changed[name] })
+      showSettings()
+    }
+    settings.append(b)
+  }
+
   function show(s) {
     close()
     out.textContent = ''
     about.textContent = pick(s.about)
     save.disabled = !s.file
     for (const b of tabs.children) b.setAttribute('aria-pressed', String(b.dataset.id === s.id))
-    const history = ({ canUndo, canRedo }) => { undo.disabled = !canUndo; redo.disabled = !canRedo }
-    grid = new Grid(stage, { theme: theme(), locale: tag, ...s.options(t, { log }) })
-    grid.on('history', history)
+    given = s.options(t, { log })
+    grid = new Grid(stage, { theme: theme(), locale: tag, ...given, ...changed })
+    showSettings()
     grid.on('change', (c, source) => log('change', source, c.length > 1 ? `${c.length} cells` : { row: c[0].sourceRow, key: c[0].key, oldValue: c[0].oldValue, newValue: c[0].newValue }))
     grid.on('sort', (x) => log('sort', x))
     grid.on('filter', (x) => log('filter', x.map(([k]) => k)))
-    history(grid)
     grid.select((innerWidth > 700 && s.select) || { top: 0, left: 0 })
     stop = s.start?.(grid)
   }
@@ -335,7 +373,7 @@ function demo() {
     tabs.append(b)
   }
   queueMicrotask(() => show(samples.find((s) => s.id === sample)))
-  return [el('main', { className: 'demo' }, el('h1', { textContent: t('Demo', 'デモ') }), tabs, about, tools, stage, el('p', { className: 'hint', textContent: t('Events appear here as you work. All data is made up.', '操作すると、届いたイベントがここに出ます。データはすべて架空です。') }), out)]
+  return [el('main', { className: 'demo' }, el('h1', { textContent: t('Demo', 'デモ') }), tabs, about, tools, el('p', { className: 'hint', textContent: t('Every part can be turned on or off with an option. Try it:', '画面の部品は、どれも設定で出し入れできます。押して試せます。') }), settings, el('p', { className: 'now' }, code), stage, el('p', { className: 'hint', textContent: t('Events appear here as you work. All data is made up.', '操作すると、届いたイベントがここに出ます。データはすべて架空です。') }), out)]
 }
 
 // ---------------------------------------------------------------- 画面の切り替え
