@@ -1,4 +1,4 @@
-// README の動画（media/demo.gif）を撮り直す。先に npm run site。Chrome と ffmpeg が必要
+// Records the animation of the README (media/demo.gif) again. Run npm run site first. Needs Chrome and ffmpeg
 import { execFileSync } from 'node:child_process'
 import { mkdir, mkdtemp, readFile } from 'node:fs/promises'
 import { createServer } from 'node:http'
@@ -40,22 +40,22 @@ const cell = async (row, key) => { const r = await page.evaluate(([row, key]) =>
 const drag = async (from, to) => { await move(...from); await page.mouse.down(); await move(...to); await page.mouse.up(); await shot(4) }
 const key = async (k, wait = 5) => { await page.keyboard.press(k); await page.waitForTimeout(40); await shot(wait) }
 await shot(4)
-// 選んで、コピーして、貼り付ける
+// Select, copy and paste
 await drag(await cell(0, 1), await cell(3, 2))
 await key('Control+c')
 await move(...await cell(5, 1)); await page.mouse.down(); await page.mouse.up(); await shot(2)
 await key('Control+v', 7)
-// 連続入力
+// Autofill
 for (const [from, to, end] of [[0, 1, 6], [0, 1, 6]].entries().map(([i, [a, b, e]]) => [[a, i ? 3 : 0], [b, i ? 3 : 0], e])) {
   await page.evaluate(([a, b, c]) => { grid.select({ top: a, left: c, bottom: b, right: c }) }, [from[0], to[0], from[1]]); await page.waitForTimeout(40); await shot(2)
   const r = await page.locator('.rg-handle').first().boundingBox()
   await drag([r.x + r.width / 2, r.y + r.height / 2], await cell(end, from[1]))
 }
-// 数式
+// Formula
 await move(...await cell(0, 4)); await page.mouse.down(); await page.mouse.up()
 for (const c of '=SUM(C1:C9)') { await page.keyboard.type(c); await shot() }
 await key('Enter', 6)
-// 結合
+// Merge
 await drag(await cell(0, 1), await cell(1, 1)); await key('Control+m', 4)
 await drag(await cell(2, 1), await cell(3, 1)); await key('Control+m', 12)
 await mkdir('media', { recursive: true })

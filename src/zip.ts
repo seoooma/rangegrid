@@ -14,7 +14,7 @@ function crc32(data: Uint8Array): number {
 
 type Bytes = Uint8Array<ArrayBuffer>
 
-/** 展開後の合計がこれを超えるファイルは、壊れているか悪意があるものとして開かない */
+/** A file that uncompresses to more than this in total is treated as broken or malicious, and is not opened */
 const MAX_UNZIPPED = 1_000_000_000
 
 async function pump(data: Bytes, stream: CompressionStream | DecompressionStream, limit = Infinity): Promise<Bytes> {
@@ -44,9 +44,9 @@ export async function zip(files: Record<string, string>, type: string): Promise<
     const packed = await pump(raw, new CompressionStream('deflate-raw'))
     const common = new DataView(new ArrayBuffer(26))
     common.setUint16(0, 20, true)
-    common.setUint16(2, 0x800, true) // 名前は UTF-8
+    common.setUint16(2, 0x800, true) // The name is UTF-8
     common.setUint16(4, 8, true)
-    common.setUint32(6, 0x210000, true) // 1980-01-01。作るたびに中身が変わらないようにする
+    common.setUint32(6, 0x210000, true) // 1980-01-01, so that the same content always gives the same file
     common.setUint32(10, crc32(raw), true)
     common.setUint32(14, packed.length, true)
     common.setUint32(18, raw.length, true)
@@ -69,7 +69,7 @@ export async function zip(files: Record<string, string>, type: string): Promise<
   return new Blob([...body, ...index, new Uint8Array(end.buffer)], { type })
 }
 
-/** 必要なファイルだけを、読むときに展開する */
+/** Uncompresses only the files that are needed, when they are read */
 export function unzip(data: Bytes): { names: string[]; text: (path: string) => Promise<string | null> } {
   const view = new DataView(data.buffer, data.byteOffset, data.byteLength)
   let end = data.length - 22

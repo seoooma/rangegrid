@@ -2,15 +2,15 @@ import { readCell } from './rowModel'
 import type { Key, Row, TreeOptions } from './types'
 
 export interface TreeInfo {
-  /** 元データの行番号ごとの深さ */
+  /** Depth of each row, by row number in the source data */
   level: number[]
-  /** 子がある行 */
+  /** Rows that have children */
   branch: boolean[]
 }
 
 /**
- * 親子の順に並べた行番号を返す。order は並べ替えと絞り込みを当てた順で、兄弟はこの順に並ぶ。
- * 絞り込みで親だけが外れても、残った子の親は一緒に出す。
+ * Returns the row numbers in tree order. order is the order after sorting and filtering, and siblings follow it.
+ * If filtering removes only a parent, it is still shown with its remaining children.
  */
 export function arrangeTree(rows: Row[], order: number[], { id, parent }: TreeOptions, closed: ReadonlySet<unknown>): { view: number[]; info: TreeInfo } {
   const at = new Map<unknown, number>()
@@ -37,7 +37,7 @@ export function arrangeTree(rows: Row[], order: number[], { id, parent }: TreeOp
   const view: number[] = []
   const seen = new Set<number>()
   const walk = (start: number[], level: number) => {
-    // 深い親子でも再帰の上限に当たらないよう、積んでおいて順に処理する
+    // Use a stack, so that deep trees do not reach the recursion limit
     const stack = start.map((s) => ({ s, level, shown: true })).reverse()
     while (stack.length) {
       const { s, level, shown } = stack.pop()!
@@ -52,7 +52,7 @@ export function arrangeTree(rows: Row[], order: number[], { id, parent }: TreeOp
     }
   }
   walk(kids.get(-1) ?? [], 0)
-  // 互いを親に指している行も、見失わないように最上位へ出す
+  // Show rows that are each other's parent at the top level, so that they are not lost
   for (const s of kept) if (!seen.has(s)) walk([s], 0)
   return { view, info }
 }

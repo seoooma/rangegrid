@@ -1,10 +1,10 @@
 /**
- * 行または列の「番号 ⇔ 画面上の位置」を変換する。
- * 既定サイズと異なるものだけを持つので、100万行でもメモリを使わない。
+ * Converts between the index of a row or column and its position on screen.
+ * Only sizes that differ from the default are stored, so even 1,000,000 rows take no memory.
  */
 export class Axis {
   private idx: number[] = []
-  /** extra[i] = 先頭から i 個の例外による、既定サイズとの差の合計 */
+  /** extra[i] = total difference from the default size made by the first i exceptions */
   private extra: number[] = [0]
   private sizes = new Map<number, number>()
 
@@ -18,7 +18,7 @@ export class Axis {
     for (const i of this.idx) this.extra.push(this.extra[this.extra.length - 1] + sizes.get(i)! - this.base)
   }
 
-  /** 一部の大きさだけを変える */
+  /** Changes only some of the sizes */
   resize(changed: Map<number, number>): void {
     for (const [i, size] of changed) this.sizes.set(i, size)
     this.reset(this.count, this.sizes)
@@ -28,7 +28,7 @@ export class Axis {
     return this.sizes.get(i) ?? this.base
   }
 
-  /** i 番目の開始位置。i = count なら全体の長さ */
+  /** Start of item i. With i = count, the total length */
   offset(i: number): number {
     let lo = 0
     let hi = this.idx.length
@@ -44,7 +44,7 @@ export class Axis {
     return this.offset(this.count)
   }
 
-  /** 位置 px を含む番号。範囲外は端に丸める */
+  /** Index of the item at px. Positions outside are clamped to the ends */
   indexAt(px: number): number {
     let lo = 0
     let hi = Math.max(0, this.count - 1)

@@ -1,6 +1,6 @@
-// 説明サイト（site-dist）とと API.md を作る。
-// 設定やメソッドの一覧は、型定義の説明（英語）と site/reference.ja.json（日本語）から作るので、書き漏れはここで止まる。
-// --data を付けると、開発用に site/reference.js だけを作る
+// Builds the documentation site (site-dist) and API.md.
+// The lists of options and methods come from the comments in the types (English) and site/reference.ja.json (Japanese), so a missing description stops the build here.
+// With --data, only site/reference.js is written, for development
 import { cp, mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { examples } from '../site/examples.js'
 import { groups, pages } from '../site/pages.js'
@@ -94,7 +94,7 @@ const out = [
 ]
 await writeFile('API.md', `<!-- scripts/site.mjs -->\n${out.join('\n\n')}\n`)
 
-// ---------------------------------------------------------------- サイト
+// ---------------------------------------------------------------- Site
 
 await rm('site-dist', { recursive: true, force: true })
 await mkdir('site-dist/lib', { recursive: true })

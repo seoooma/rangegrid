@@ -1,7 +1,7 @@
 import { isEmpty } from './cellTypes'
 import type { Column } from './types'
 
-/** 1列分の集計。数値を返したときは、その列の表示形式を当てる */
+/** Totals for one column. A number is shown in the format of the column */
 export function summarize(kind: NonNullable<Column['summary']>, values: unknown[]): number | string {
   if (typeof kind === 'function') return kind(values)
   if (kind === 'count') return values.reduce<number>((n, v) => n + (isEmpty(v) ? 0 : 1), 0)
@@ -16,7 +16,7 @@ export function summarize(kind: NonNullable<Column['summary']>, values: unknown[
     if (v < min) min = v
     if (v > max) max = v
   }
-  // 0.1 + 0.2 のような誤差を表示に出さない
+  // Do not show errors like that of 0.1 + 0.2
   const tidy = (v: number) => Number(v.toPrecision(14))
   if (kind === 'sum') return tidy(sum)
   if (!n) return ''

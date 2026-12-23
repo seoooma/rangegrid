@@ -2,13 +2,13 @@ import { defineComponent, h, onBeforeUnmount, onMounted, onUpdated, ref, toRaw, 
 import { Grid } from './grid'
 import type { GridOptions } from './types'
 
-/** fixed-cols は fixedCols に、値のない read-only は true にする。class と style は外枠に付ける */
+/** Turns fixed-cols into fixedCols, and read-only without a value into true. class and style go on the outer element */
 function toOptions(attrs: Record<string, unknown>): GridOptions {
   const out: Record<string, unknown> = {}
   for (const [name, value] of Object.entries(attrs)) {
     if (name === 'class' || name === 'style' || name === 'id') continue
     const key = name.replace(/-(\w)/g, (_, c: string) => c.toUpperCase())
-    // ref の中の配列は見張り役に包まれていて遅いので、中身を取り出す
+    // Arrays inside a ref are wrapped in a proxy, which is slow, so take out the raw value
     out[key] = value === '' && !TEXTS.has(key) ? true : toRaw(value)
   }
   return out as GridOptions

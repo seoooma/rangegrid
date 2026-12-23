@@ -3,13 +3,13 @@ import type { DataSource, RowsRequest, RowsResult } from './types'
 const SETTLE = 60
 const RETRIES = 3
 
-/** 必要になった行のかたまりを、サーバーから順に取ってくる */
+/** Loads blocks of rows from the server, in order, as they are needed */
 export class BlockLoader {
   private state = new Map<number, { abort: AbortController | null; ready: boolean; tries: number; again: number }>()
   private used: number[] = []
   private timer = 0
   private wanted: [number, number] = [0, -1]
-  /** 世代。並べ替えなどのあとに、古い条件の結果が届いても使わない */
+  /** Generation. Results for old conditions that arrive after sorting and the like are not used */
   private age = 0
   readonly size: number
 
@@ -18,7 +18,7 @@ export class BlockLoader {
     private hooks: {
       query: () => Omit<RowsRequest, 'start' | 'end' | 'signal'>
       loaded: (start: number, result: RowsResult, first: boolean) => void
-      /** false を返したら、まだ手放せない */
+      /** Return false if the block cannot be released yet */
       drop: (start: number, end: number) => boolean
       failed: (start: number, end: number, error: unknown) => void
     },
@@ -30,7 +30,7 @@ export class BlockLoader {
     return ![...this.state.values()].some((s) => s.ready)
   }
 
-  /** first から last までの行が必要。スクロールが落ち着くのを待ってから取りに行く */
+  /** Rows from first to last are needed. Waits for scrolling to settle before loading */
   want(first: number, last: number, now = false): void {
     this.wanted = [Math.max(0, first), last]
     clearTimeout(this.timer)
@@ -38,12 +38,12 @@ export class BlockLoader {
     else this.timer = setTimeout(() => this.pull(), SETTLE) as unknown as number
   }
 
-  /** 範囲がすべて届くまで待つ。取れなければ例外を投げる */
+  /** Waits until the whole range has arrived. Throws if it cannot be loaded */
   async ensure(first: number, last: number): Promise<void> {
     const jobs: Promise<void>[] = []
     for (let b = Math.floor(first / this.size); b <= Math.floor(last / this.size); b++) {
       if (!this.state.get(b)?.ready) jobs.push(this.fetch(b))
-      // 一度に送りすぎない
+      // Do not send too many requests at once
       if (jobs.length >= 4) await Promise.all(jobs.splice(0))
     }
     await Promise.all(jobs)
@@ -52,7 +52,7 @@ export class BlockLoader {
   private pull(): void {
     const [first, last] = this.wanted
     if (last < first) return
-    // 次にスクロールしそうな前後 1 つずつも、先に取っておく
+    // Also load one block before and after, where the user is likely to scroll next
     const from = Math.floor(first / this.size)
     const to = Math.floor(last / this.size)
     for (const [b, s] of this.state) {
@@ -95,7 +95,7 @@ export class BlockLoader {
     }
   }
 
-  /** 覚えておく数を超えたら、いま見ている所から遠いものを手放す */
+  /** When there are more blocks than the limit, releases those farthest from the current position */
   private trim(): void {
     const max = this.source.maxBlocks ?? 100
     if (this.used.length <= max) return
@@ -112,7 +112,7 @@ export class BlockLoader {
     return !!this.state.get(Math.floor(row / this.size))?.ready
   }
 
-  /** 条件が変わったので、すべて取り直す */
+  /** Loads everything again, because the conditions changed */
   reset(first: number, last: number): void {
     this.stop()
     this.want(first, last, true)

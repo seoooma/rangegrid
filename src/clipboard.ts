@@ -25,13 +25,13 @@ export function parseTsv(text: string): string[][] {
     }
     i++
   }
-  // Excel は末尾に改行を1つ付けるので、その分の空行を捨てる
+  // Excel adds one line break at the end, so drop the empty row it makes
   const last = rows[rows.length - 1]
   if (rows.length > 1 && last.length === 1 && last[0] === '') rows.pop()
   return rows
 }
 
-/** 引用として正しく閉じている位置。閉じていなければ -1（ただの " で始まる文字列） */
+/** Position where the quote is properly closed, or -1 if it is not (plain text that starts with ") */
 function closingQuote(src: string, open: number): number {
   for (let i = open + 1; i < src.length; i++) {
     if (src[i] !== '"') continue

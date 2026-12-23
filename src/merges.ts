@@ -11,7 +11,7 @@ export const sameRange = (a: Range, b: Range): boolean =>
 
 export const isOneCell = (r: Range): boolean => r.top === r.bottom && r.left === r.right
 
-/** 結合セルを途中で切らないところまで範囲を広げる */
+/** Expands a range until it no longer cuts through a merged cell */
 export function expand(range: Range, merges: Range[]): Range {
   let r = range
   for (let grew = true; grew; ) {
@@ -25,7 +25,7 @@ export function expand(range: Range, merges: Range[]): Range {
   return r
 }
 
-/** 表からはみ出すもの、1セルだけのもの、先に出たものと重なるものを捨てる */
+/** Drops merges that go outside the grid, cover only one cell, or overlap an earlier one */
 export function cleanMerges(merges: Range[], rows: number, cols: number): Range[] {
   const out: Range[] = []
   for (const { top, left, bottom, right } of merges) {
@@ -36,7 +36,7 @@ export function cleanMerges(merges: Range[], rows: number, cols: number): Range[
   return out
 }
 
-/** 行の挿入・削除に合わせて結合をずらす。途中への挿入では広がり、途中の削除では縮む */
+/** Shifts merges when rows are inserted or removed. Inserting inside a merge expands it, and removing inside shrinks it */
 export function shiftMerges(merges: Range[], type: 'insert' | 'remove', items: { source: number }[]): Range[] {
   const at = items.map((i) => i.source).sort((a, b) => a - b)
   if (type === 'insert') {
@@ -57,7 +57,7 @@ export function shiftMerges(merges: Range[], type: 'insert' | 'remove', items: {
 
 const flip = (m: Range): Range => ({ top: m.left, left: m.top, bottom: m.right, right: m.bottom })
 
-/** 列の増減に合わせてずらす */
+/** Shifts merges when columns are added or removed */
 export const shiftMergeColumns = (merges: Range[], type: 'insert' | 'remove', cols: number[]): Range[] =>
   shiftMerges(merges.map(flip), type, cols.map((source) => ({ source }))).map(flip)
 
@@ -65,7 +65,7 @@ const escape = (s: string) =>
   s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
     .replace(/\n/g, '<br style="mso-data-placement:same-cell">')
 
-/** Excel が結合ごと貼り付けられる HTML の表。merges は rows の左上を基準にした位置 */
+/** HTML table that Excel can paste with its merges. merges are positions relative to the top left of rows */
 export function toHtmlTable(rows: string[][], merges: Range[]): string {
   const body = rows.map((line, r) => {
     const cells = line.map((text, c) => {
@@ -79,7 +79,7 @@ export function toHtmlTable(rows: string[][], merges: Range[]): string {
   return `<table>${body.join('')}</table>`
 }
 
-/** 貼り付ける HTML の表から結合だけを読む。値はテキスト形式のほうから取る */
+/** Reads only the merges from a pasted HTML table. The values are taken from the text format */
 export function readHtmlMerges(html: string, rows: number, cols: number): Range[] {
   if (!/(row|col)span/i.test(html)) return []
   const tables = new DOMParser().parseFromString(html, 'text/html').querySelectorAll('table')
