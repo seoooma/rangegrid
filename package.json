@@ -1,6 +1,6 @@
 {
   "name": "masume",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Excelのように編集できる、依存ゼロのTypeScript製データグリッド",
   "type": "module",
   "license": "MIT",

@@ -24,6 +24,14 @@ export interface Column {
   format?: Intl.NumberFormatOptions
   /** type: 'select' の選択肢 */
   options?: string[]
+  /** type: 'select' で false にすると、選択肢にない値も入力できる（候補つきの自由入力） */
+  strict?: boolean
+  /** 列見出しの上に置くグループ名。隣り合う同じ名前がまとまる。配列にすると多段になる */
+  group?: string | string[]
+  /** 最下行に出す集計。絞り込み中は、表示している行だけを数える */
+  summary?: 'sum' | 'avg' | 'min' | 'max' | 'count' | ((values: unknown[]) => string | number)
+  /** 最初から隠しておく。画面のメニューで表示できる */
+  hidden?: boolean
   /** false かメッセージを返すと、そのセルをエラー表示にする */
   validator?: (value: unknown, ctx: CellContext) => boolean | string
   /** セルの中身を自分で描く。文字列を返すとテキストとして表示する（HTMLとしては解釈しない） */
@@ -69,6 +77,14 @@ export interface Filter {
   contains?: string
 }
 
+/** 利用者が変えた列の見た目。JSON にして保存し、次に開いたとき setColumnState で戻せる */
+export interface ColumnState {
+  order: Key[]
+  hidden: Key[]
+  widths: [Key, number][]
+  fixedCols: number
+}
+
 export interface InvalidCell {
   row: number
   sourceRow: number
@@ -102,6 +118,10 @@ export interface GridOptions {
   allowMerge?: boolean
   /** 選択中に Enter を押したとき。Excel と同じ動きにするなら 'move' */
   enterKey?: 'edit' | 'move'
+  /** 列見出しのメニューとドラッグによる、列の移動・非表示・固定 */
+  allowColumnLayout?: boolean
+  /** Ctrl+F で、グリッド内の検索欄を開く（画面外の行はブラウザの検索では見つからないため） */
+  search?: boolean
   theme?: 'light' | 'dark' | 'auto'
   locale?: 'ja' | 'en'
   createRow?: () => Row
@@ -113,5 +133,7 @@ export interface GridOptions {
   onRowsChange?: (change: RowsChange) => void
   /** 結合、解除、または行の増減で結合の位置が変わったとき。いまの結合をすべて渡す */
   onMergesChange?: (merges: Range[], source: ChangeSource) => void
+  /** 列の順番、表示、幅、固定が変わったとき */
+  onColumnsChange?: (state: ColumnState) => void
   onSelect?: (ranges: Range[]) => void
 }

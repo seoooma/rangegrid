@@ -43,8 +43,8 @@ const setClip = (t) => page.evaluate((t) => navigator.clipboard.writeText(t), t)
 const at = async (r, c) => {
   const b = await page.locator('#grid').boundingBox()
   const w = [110, 140, 170, 90, 110, 120, 110, 80, 220]
-  const side = await page.locator('.msm-pane-origin').evaluate((e) => e.offsetWidth)
-  return [b.x + side + w.slice(0, c).reduce((a, x) => a + x, 0) + w[c] / 2, b.y + 30 + r * 28 + 14]
+  const [side, head] = await page.locator('.msm-pane-origin').evaluate((e) => [e.offsetWidth, e.offsetHeight])
+  return [b.x + side + w.slice(0, c).reduce((a, x) => a + x, 0) + w[c] / 2, b.y + head + r * 28 + 14]
 }
 const dragTo = async (a, b) => { await page.mouse.move(...a); await page.mouse.down(); await page.mouse.move(...b, { steps: 6 }); await settle(); await page.mouse.up(); await settle() }
 
@@ -293,6 +293,60 @@ await test('結合: 左上が見えなくなっても残りが表示される', 
   await pick(200, 4); await page.evaluate(() => { document.querySelector('.msm-scroll').scrollTop = 28 * 150 }); await settle(); await settle()
   const id = await page.evaluate(() => { const b = document.querySelector('.msm-view').getBoundingClientRect(); return document.elementFromPoint(b.x + 400, b.y + 200).offsetHeight })
   assert.equal(id, 401 * 28)
+})
+const order = () => page.evaluate(() => grid.getColumnState().order.slice(0, 5).join())
+const openMenu = async (title) => { const h = page.locator('.msm-colname', { hasText: title }); await h.hover(); await h.locator('.msm-menu').click() }
+await test('列: 見出しをつかんで移動し、元に戻す', async () => {
+  const [x, y] = await at(0, 1); const [x3] = await at(0, 3)
+  await page.mouse.click(x, y - 28); await settle(); assert.equal((await sel())[1], 1)
+  await page.mouse.move(x, y - 28); await page.mouse.down(); await page.mouse.move(x3 + 20, y - 28, { steps: 5 }); await settle()
+  await page.screenshot({ path: 'test/shots/move.png' }); await page.mouse.up(); await settle()
+  assert.equal(await order(), 'id,product,qty,customer,price'); assert.deepEqual((await sel()).slice(1), [3, 99999, 3])
+  await press('Control+z'); assert.equal(await order(), 'id,customer,product,qty,price')
+  await page.evaluate(() => grid.merge({ top: 0, left: 2, bottom: 0, right: 3 }))
+  assert.equal(await page.evaluate(() => grid.moveColumns(1, 1, 3)), false)
+  assert.equal(await page.evaluate(() => grid.moveColumns(1, 1, 4)), true)
+  assert.deepEqual((await merges()).at(-1), [0, 1, 0, 2])
+})
+await test('列: 隠した列はキー移動で飛ばし、表示の設定を保存して戻せる', async () => {
+  await openMenu('品名'); await page.getByText('この列を隠す').click(); await settle()
+  assert.equal(await page.locator('.msm-colname', { hasText: '品名' }).count(), 0)
+  await pick(0, 1); await press('ArrowRight'); assert.deepEqual(await sel(), [0, 3, 0, 3])
+  await press('ArrowLeft', 'Tab'); assert.deepEqual(await sel(), [0, 3, 0, 3])
+  assert.ok(!(await page.evaluate(() => { grid.setData(grid.getData().slice(0, 3)); return grid.toCsv() })).includes('品名'))
+  const saved = await page.evaluate(() => JSON.stringify(grid.getColumnState()))
+  await openMenu('得意先'); await page.screenshot({ path: 'test/shots/colmenu.png' }); await page.getByText('隠した列をすべて表示').click(); await settle()
+  assert.equal(await page.locator('.msm-colname', { hasText: '品名' }).count(), 1)
+  await page.evaluate((s) => grid.setColumnState(JSON.parse(s)), saved); assert.equal(await page.evaluate(() => grid.getColumnState().hidden[0]), 'product')
+  await openMenu('得意先'); await page.getByText('この列まで固定').click(); assert.equal(await page.evaluate(() => grid.getColumnState().fixedCols), 2)
+})
+await test('検索: 画面外も探し、Enter で進む', async () => {
+  await pick(0, 1); await press('Control+f'); await page.keyboard.type('a0099998')
+  await page.waitForFunction(() => document.querySelector('.msm-find span').textContent === '1')
+  await press('Enter'); assert.deepEqual(await sel(), [99997, 0, 99997, 0]); assert.equal(await page.locator('.msm-match').count(), 1)
+  assert.equal(await page.locator('.msm-find span').textContent(), '1 / 1')
+  await page.fill('.msm-find input', '軸受'); await page.waitForTimeout(300); await press('Enter', 'Enter'); await page.screenshot({ path: 'test/shots/find.png' })
+  await press('Escape'); assert.equal(await page.locator('.msm-match').count(), 0); assert.equal(await page.locator('.msm-focus').count(), 1)
+})
+await test('集計行は編集と絞り込みに追従し、グループ見出しで列をまとめて選ぶ', async () => {
+  const total = () => page.locator('.msm-pane-foot .msm-total').evaluateAll((e) => e.map((x) => x.textContent).filter(Boolean))
+  const want = () => page.evaluate(() => { let s = 0; for (let r = 0; r < grid.rowCount; r++) s += grid.getValue(r, 'qty') ?? 0; return String(s) })
+  assert.equal((await total())[0], await want())
+  await pick(0, 3); await page.keyboard.type('5000'); await press('Enter'); assert.equal((await total())[0], await want())
+  await page.evaluate(() => grid.setFilter('status', { values: ['取消'] })); await settle(); assert.equal((await total())[0], await want())
+  await page.locator('.msm-group', { hasText: '進行' }).click(); assert.deepEqual((await sel()).filter((_, i) => i % 2), [5, 7])
+  await press('Control+End'); const f = await page.locator('.msm-pane-foot').first().boundingBox(); const a = await page.locator('.msm-pane-main .msm-active').boundingBox()
+  assert.ok(a.y + a.height <= f.y + 1)
+})
+await test('カレンダー、自由入力の候補、複数列の並べ替え', async () => {
+  await page.evaluate(() => grid.setValue(0, 'due', '2027-01-05')); await pick(0, 5); await press('Enter'); await page.screenshot({ path: 'test/shots/calendar.png' })
+  await page.locator('.msm-day[aria-label="2027-01-20"]').click(); await settle(); assert.equal(await val(0, 'due'), '2027-01-20')
+  await press('F2', 'ArrowDown', 'Enter'); assert.equal(await val(0, 'due'), '2027-01-21')
+  await pick(0, 2); await page.keyboard.type('軸受'); await press('Enter'); assert.equal(await val(0, 'product'), '軸受')
+  await pick(0, 2); await page.keyboard.type('軸受'); await press('ArrowDown', 'Enter'); assert.equal(await val(0, 'product'), '軸受 6204')
+  await page.evaluate(() => grid.setSort({ key: 'status', order: 'asc' })); await settle()
+  await openMenu('数量'); await page.getByText('次の条件に降順を追加').click(); await settle()
+  assert.ok(await page.evaluate(() => { const v = (r, k) => grid.getValue(r, k); for (let r = 1; r < 500; r++) if (v(r, 'status') === v(r - 1, 'status') && v(r, 'qty') > v(r - 1, 'qty')) return false; return true }))
 })
 await test('選択枠がどの列のセルよりも手前に描かれる', async () => {
   const z = await page.evaluate(() => [...new Set([...document.querySelectorAll('.msm-cell')].map((e) => getComputedStyle(e).zIndex))])

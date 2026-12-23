@@ -1,4 +1,4 @@
-import type { Key, Range, Row } from './types'
+import type { Column, Key, Range, Row } from './types'
 
 export interface RowItem {
   source: number
@@ -11,6 +11,7 @@ export type Op =
   | { type: 'set'; source: number; key: Key; from: unknown; to: unknown }
   | { type: 'insert' | 'remove'; items: RowItem[] }
   | { type: 'merge'; from: Range[]; to: Range[] }
+  | { type: 'columns'; from: Column[]; to: Column[] }
 
 export const readCell = (row: Row, key: Key): unknown => (row as Record<Key, unknown>)[key]
 
@@ -56,7 +57,7 @@ export class RowModel {
     if (op.type === 'set') (this.rows[op.source] as Record<Key, unknown>)[op.key] = op.to
     else if (op.type === 'merge') this.merges = op.to
     else if (op.type === 'insert') this.insert(op.items)
-    else this.remove(op.items)
+    else if (op.type === 'remove') this.remove(op.items)
   }
 
   private insert(items: RowItem[]): void {
@@ -104,10 +105,9 @@ export class RowModel {
 
 export function invert(ops: Op[]): Op[] {
   return ops
-    .map((op): Op =>
-      op.type === 'set' || op.type === 'merge'
-        ? ({ ...op, from: op.to, to: op.from } as Op)
-        : { type: op.type === 'insert' ? 'remove' : 'insert', items: op.items },
-    )
+    .map((op): Op => {
+      if ('items' in op) return { type: op.type === 'insert' ? 'remove' : 'insert', items: op.items }
+      return { ...op, from: op.to, to: op.from } as Op
+    })
     .reverse()
 }

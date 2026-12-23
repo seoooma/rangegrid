@@ -31,23 +31,27 @@ import { DataGrid } from 'masume/react'
 
 - 範囲選択（ドラッグ、Shift、Ctrl で複数範囲、行・列全体）
 - コピー、切り取り、貼り付け（Excel 形式のタブ区切り。繰り返し貼り付け、末尾での行の自動追加）
+- セル結合（右クリックか Ctrl+M。コピペと行の増減に追従。並べ替え・絞り込み中は一時的に外れる）
 - オートフィル（数値、日付、連番つき文字列、曜日、月）、Ctrl+D / Ctrl+R
 - 日本語入力（1文字目から変換でき、変換確定の Enter ではセルが確定しない）
 - 元に戻す / やり直す（200回）
-- 並べ替え、値での絞り込み、右クリックメニュー、行の挿入と削除
+- 並べ替え（複数列）、値での絞り込み、右クリックメニュー、行の挿入と削除
+- 列の移動、非表示、固定と、その状態の保存（`getColumnState` / `setColumnState`）
+- 見出しのグループ化（`group`）、集計行（`summary`）、表の中の検索（Ctrl+F）
 - 行・列の固定、列幅と行高の変更、100万行の仮想スクロール
-- セルの型: text / numeric / checkbox / select / date。検証、読み取り専用、独自の描画
+- セルの型: text / numeric / checkbox / select（`strict: false` で自由入力も可） / date（カレンダーつき）。検証、読み取り専用、独自の描画
 - ライト / ダークテーマ（`--msm-*` の CSS 変数で変更可）、日本語 / 英語
 
 設定の一覧は `src/types.ts` の `GridOptions` と `Column` にあります。
 
 ## まだないもの
 
-セル結合、数式、列の追加・移動・非表示、見出しのグループ化、カレンダーでの日付入力、独自エディター、スクリーンリーダー向けの表構造。
+数式、列の追加と削除、行の移動、セルのコメント、独自エディター、Excel ファイルの読み書き、スクリーンリーダー向けの表構造。
 
 ## 主なメソッド
 
 `getData` `setData` `getValue` `setValue` `setValues` `insertRows` `removeRows` `undo` `redo` `setSort` `setFilter`
+`merge` `unmerge` `getMerges` `moveColumns` `hideColumns` `showColumns` `freezeColumns` `search` `findNext`
 `select` `getSelection` `scrollTo` `pasteText` `validate` `toCsv` `updateOptions` `focus` `destroy`
 
 渡した `data` は書き換えません。最新の内容は `getData()` か `onChange` / `onRowsChange` で受け取ります。
