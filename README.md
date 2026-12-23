@@ -107,7 +107,7 @@ Also included: Chinese (simplified and traditional), Japanese, Korean, Spanish a
 
 ## Browsers
 
-Current versions of Chrome, Edge, Firefox and Safari are the target. Automated tests run in Chrome, and the main operations were checked in Firefox 162 and WebKitGTK. Safari itself and real phones have not been tested. See [Browsers and limits](API.md#browsers-and-limits).
+Current versions of Chrome, Edge, Firefox and Safari are the target. Automated tests run in Chrome, and the main operations were also checked in Firefox 162, in WebKit on macOS (the engine of Safari), and by hand on an Android phone. See [Browsers and limits](API.md#browsers-and-limits).
 
 ## Development
 
