@@ -1,6 +1,6 @@
 # rangegrid
 
-Excel のように編集できる、依存ゼロの TypeScript 製データグリッドです。素の JavaScript / TypeScript でも React でも使えます。MIT ライセンスで、商用でも無料です。
+Excel のように編集できる、依存ゼロの TypeScript 製データグリッドです。素の JavaScript / TypeScript、React、Vue、Angular で使えます。MIT ライセンスで、商用でも無料です。
 
 [English](README.md) / [API](API.md) / [変更履歴](CHANGELOG.md)
 
@@ -39,23 +39,39 @@ export function Orders({ rows }) {
 
 `data` と `columns` は参照が変わると読み込み直すので、コンポーネントの外か `useMemo` / `useState` で作ってください。`ref` で `Grid` のメソッドを呼べます。
 
-## Vue など
-
-生成と破棄だけつなげば、どのフレームワークでも使えます。
+## Vue
 
 ```vue
-<script setup>
-import { onBeforeUnmount, onMounted, ref } from 'vue'
-import { Grid } from 'rangegrid'
+<script setup lang="ts">
+import { ref } from 'vue'
+import { DataGrid } from 'rangegrid/vue'
 import 'rangegrid/style.css'
 
-const host = ref()
-let grid
-onMounted(() => (grid = new Grid(host.value, { data: [{ name: 'ボルト' }] })))
-onBeforeUnmount(() => grid.destroy())
+const rows = ref([{ name: 'ボルト' }])
+const columns = [{ key: 'name', title: '品名' }]
 </script>
-<template><div ref="host" style="height: 400px" /></template>
+<template>
+  <DataGrid :data="rows" :columns="columns" style="height: 400px" @change="(changes) => console.log(changes)" />
+</template>
 ```
+
+`Grid` のメソッドは、`ref` で受けた部品の `grid` から呼びます。`rows.value` は、中身を書き換えず新しい配列に入れ替えたときに読み込み直します。
+
+## Angular（20 以降）
+
+```ts
+import { Component } from '@angular/core'
+import { RangeGrid } from 'rangegrid/angular'
+
+@Component({
+  selector: 'app-orders',
+  imports: [RangeGrid],
+  styles: 'range-grid { height: 400px }',
+  template: `<range-grid [data]="rows" [columns]="columns" [options]="options" (ready)="grid = $event" (gridChange)="save($event.changes)" />`,
+})
+```
+
+`angular.json` の `styles` に `node_modules/rangegrid/dist/style.css` を足してください。`options` には残りの設定を渡します。テンプレートの中で毎回作らず、部品の変数に置いてください。
 
 ## できること
 
@@ -67,18 +83,21 @@ onBeforeUnmount(() => grid.destroy())
 - **Excel ファイル**: `.xlsx` の書き出しと読み込み（値、書式、結合、列幅、固定、数式）。CSV も
 - **行と列**: 追加、削除、移動、非表示、上下左右の固定、幅と高さの変更、折り返しに合わせた高さ、行のチェック
 - **表示**: 並べ替え（複数列）、条件や値での絞り込み、検索、集計行、見出しのグループと折りたたみ、親子の行、ページ分け
-- **大きなデータ**: 見えている分だけを描くので、100万行でもスクロールできる。サーバー側での並べ替えと絞り込みにも対応
+- **グループ化**: 多段のグループと小計、月ごとなどのまとめ方、行を開いて出す明細
+- **大きなデータ**: 見えている分だけを描くので、100万行でもスクロールできる。スクロールに合わせたサーバーからの読み込み、値のリアルタイム更新、ストリーミング
+- **まわりの部品**: 列、グループ化、絞り込みを操作するサイドパネル。選択範囲の合計や平均を出すステータスバー
+- **アクセシビリティ**: キーボードだけで操作でき、動いたセルや選択範囲、エラーをスクリーンリーダーに伝える
 - **見た目**: ライト / ダーク、CSS 変数での変更、日本語 / 英語、文字の差し替え
 
 ## 動く環境
 
-Chrome で自動テストをしています。Safari と Firefox は、必要な機能（`ResizeObserver`、`overflow: clip` など）のある版で動く想定ですが、まだ確認していません。
+すべての自動テストは Chrome で行っています。主な操作は、Firefox 162 と、Safari と同じ系統のエンジンの WebKitGTK でも確かめました。Safari そのもの、スマートフォン、個々のスクリーンリーダーでは確かめていません。
 Excel ファイルの読み書きには `CompressionStream` の `deflate-raw` が必要です（Chrome 103、Safari 16.4、Firefox 113 以降）。
 サーバー側では import だけができ、描画はブラウザで行います。
 
 ## まだないもの
 
-スクリーンリーダー向けの表構造、右から左へ書く言語、グラフ、`.xls` 形式。
+スクリーンリーダー向けの表構造（行とセルの関係）、ピボット、右から左へ書く言語、グラフ、`.xls` 形式。
 
 ## 開発
 

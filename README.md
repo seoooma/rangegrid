@@ -1,6 +1,6 @@
 # rangegrid
 
-An Excel-like editable data grid with zero dependencies, written in TypeScript. Works with plain JavaScript or React. MIT licensed, free for commercial use.
+An Excel-like editable data grid with zero dependencies, written in TypeScript. Works with plain JavaScript, React, Vue and Angular. MIT licensed, free for commercial use.
 
 [日本語](README.ja.md) / [API reference (Japanese)](API.md) / [Changelog](CHANGELOG.md)
 
@@ -40,6 +40,40 @@ export function Orders({ rows }) {
 
 The grid reloads when the `data` or `columns` reference changes, so keep them outside the component or in `useMemo` / `useState`. Use a `ref` to call `Grid` methods.
 
+## Vue
+
+```vue
+<script setup lang="ts">
+import { ref } from 'vue'
+import { DataGrid } from 'rangegrid/vue'
+import 'rangegrid/style.css'
+
+const rows = ref([{ name: 'Bolt' }])
+const columns = [{ key: 'name', title: 'Item' }]
+</script>
+<template>
+  <DataGrid locale="en" :data="rows" :columns="columns" style="height: 400px" @change="(changes) => console.log(changes)" />
+</template>
+```
+
+`Grid` methods are on `ref.value.grid`.
+
+## Angular (20 or later)
+
+```ts
+import { Component } from '@angular/core'
+import { RangeGrid } from 'rangegrid/angular'
+
+@Component({
+  selector: 'app-orders',
+  imports: [RangeGrid],
+  styles: 'range-grid { height: 400px }',
+  template: `<range-grid [data]="rows" [columns]="columns" [options]="options" (ready)="grid = $event" (gridChange)="save($event.changes)" />`,
+})
+```
+
+Add `node_modules/rangegrid/dist/style.css` to `styles` in `angular.json`.
+
 ## Excel files
 
 ```ts
@@ -61,16 +95,19 @@ new Grid(element, sheetToOptions(sheet, { header: true }))
 - **Files**: read and write `.xlsx` (values, formats, merges, widths, frozen panes, formulas), write CSV
 - **Rows and columns**: insert, remove, move, hide, freeze on all four sides, resize, auto height, row checkboxes
 - **Views**: multi-column sort, filter by condition or value, search, summary row, collapsible column groups, tree rows, pagination
-- **Large data**: virtual scrolling up to 1,000,000 rows, server-side sort and filter
+- **Grouping**: multi-level row groups with subtotals, group by month or any text, expandable detail rows
+- **Large data**: virtual scrolling up to 1,000,000 rows, rows loaded from a server while scrolling, live updates and streaming
+- **Panels**: side panel for columns, grouping and filters; status bar with sum and average of the selection
+- **Accessibility**: full keyboard control; the active cell, selection size, errors and results are announced to screen readers
 - **Look**: light and dark themes, CSS variables, English and Japanese, replaceable labels
 
 ## Browser support
 
-Automated tests run in Chrome. Recent Safari and Firefox are expected to work but have not been tested yet.
+All automated tests run in Chrome. The main operations were also checked in Firefox 162 and in WebKitGTK, which shares its engine with Safari. Safari itself, mobile devices and specific screen readers have not been tested.
 Reading and writing `.xlsx` needs `CompressionStream` with `deflate-raw` (Chrome 103, Safari 16.4, Firefox 113 or later).
 The modules can be imported on a server, but rendering happens in the browser.
 
-Not available yet: table semantics for screen readers, right-to-left layout, charts, `.xls` files.
+Not available yet: table semantics (rows and cells) for screen readers, pivot tables, right-to-left layout, charts, `.xls` files.
 
 ## Development
 

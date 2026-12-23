@@ -137,6 +137,7 @@ class Styles {
 const textCell = (ref: string, style: number, text: string) => `<c r="${ref}" s="${style}" t="inlineStr"><is><t xml:space="preserve">${esc(text.slice(0, 32767))}</t></is></c>`
 
 function sheetXml(grid: Grid, o: XlsxWriteOptions, styles: Styles): string {
+  grid.assertLoaded()
   const { hidden, widths, fixedCols } = grid.getColumnState()
   const all = grid.getColumns()
   const width = new Map(widths)

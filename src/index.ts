@@ -1,5 +1,6 @@
 export { Grid } from './grid'
 export { parseTsv, toDelimited } from './clipboard'
+export { readNdjson } from './stream'
 export { flattenTree } from './tree'
 export { formulaFunctions } from './formula'
 export type { Labels } from './labels'

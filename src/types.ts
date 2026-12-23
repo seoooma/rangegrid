@@ -48,6 +48,8 @@ export interface Column {
   group?: string | string[]
   /** 最下行に出す集計。絞り込み中は、表示している行だけを数える */
   summary?: 'sum' | 'avg' | 'min' | 'max' | 'count' | ((values: unknown[]) => string | number)
+  /** groupBy でまとめるときの見出し。同じ文字の行が 1 つにまとまる。例: 日付を月ごとにまとめる */
+  groupText?: (value: unknown) => string
   /** 最初から隠しておく。画面のメニューで表示できる */
   hidden?: boolean
   /** false かメッセージを返すと、そのセルをエラー表示にする */
@@ -221,8 +223,9 @@ export interface GridState {
   hiddenRows?: number[]
   checkedRows?: number[]
   rowHeights?: [number, number][]
-  /** 閉じている行の id */
+  /** 閉じている行の id。groupBy の見出しでは、上の段からの見出しをつないだ文字 */
   collapsedRows?: unknown[]
+  groupBy?: Key[]
   page?: number
 }
 
@@ -243,6 +246,84 @@ export interface TreeOptions {
   column?: Key
   /** 最初から閉じておく */
   collapsed?: boolean
+}
+
+/** groupBy でできた見出しの行 */
+export interface GroupInfo {
+  key: Key
+  /** 上の段からの見出し。最後がこの行の見出し */
+  path: string[]
+  level: number
+  open: boolean
+  /** 含まれる行（元データの行番号） */
+  sourceRows: number[]
+}
+
+/** ステータスバーの項目 */
+export type StatusItem = 'rows' | 'checked' | 'count' | 'sum' | 'avg' | 'min' | 'max'
+
+/** 選択範囲の集計。グループの見出しと小計の行は数えない */
+export interface SelectionStats {
+  cells: number
+  /** 空でないセル */
+  count: number
+  /** 数値のセル */
+  numbers: number
+  sum: number
+  avg: number | null
+  min: number | null
+  max: number | null
+}
+
+export interface RowsRequest {
+  /** start 以上 end 未満の行が必要 */
+  start: number
+  end: number
+  sort: Sort[]
+  filters: [Key, Filter][]
+  /** もう要らなくなったときに中断される。fetch にそのまま渡せる */
+  signal: AbortSignal
+}
+
+export interface RowsResult {
+  rows: Row[]
+  /** 条件に合う全体の行数。わからなければ省略する（続きがある限り、下へ伸びていく） */
+  total?: number
+  /** 最下行に出す集計。全体の値はグリッドではわからないので、サーバーで求める */
+  summary?: Record<Key, unknown>
+}
+
+/** スクロールに合わせて、必要な行だけをサーバーから取ってくる */
+export interface DataSource {
+  getRows: (request: RowsRequest) => Promise<RowsResult>
+  /** 1 回に取る行数。既定は 100 */
+  blockSize?: number
+  /** 覚えておく回数分。超えると、離れた所から手放す。編集した行は手放さない。既定は 100 */
+  maxBlocks?: number
+}
+
+export interface RowsSync {
+  /** 同じ rowId の行があれば渡した項目だけを書き換え、なければ末尾に足す */
+  upsert?: Row[]
+  /** 消す行の rowId */
+  remove?: unknown[]
+}
+
+export interface DetailContext {
+  sourceRow: number
+  rowData: Row
+  /** 明細を閉じる */
+  close: () => void
+}
+
+/** 行を開いて、すぐ下に出す明細 */
+export interface DetailOptions {
+  /** host に中身を置く。返した関数は、閉じるときに呼ばれる */
+  render: (host: HTMLElement, ctx: DetailContext) => (() => void) | void
+  /** 既定は 200 */
+  height?: number | ((rowData: Row) => number)
+  /** false を返した行には、開く印を出さない */
+  canOpen?: (rowData: Row) => boolean
 }
 
 export interface PageState {
@@ -314,6 +395,12 @@ export interface GridEvents {
   visibleRowsChange: [rows: VisibleRows]
   /** 親子の行を開け閉めした。閉じている行の id をすべて渡す */
   collapse: [ids: unknown[]]
+  /** dataSource の読み込みに失敗した。少し待って 3 回までやり直す */
+  loadError: [error: unknown, range: { start: number; end: number }]
+  /** まとめる列が変わった */
+  group: [keys: Key[]]
+  /** 明細を開け閉めした。開いている行（元データの行番号）をすべて渡す */
+  detail: [sourceRows: number[]]
   /** ページか、1 ページの行数が変わった */
   page: [state: PageState]
   focus: []
@@ -402,6 +489,31 @@ export interface GridOptions extends EventOptions {
   emptyText?: string | false
   /** 行を親子で並べて、開け閉めできるようにする。結合と行の移動は使えなくなる */
   tree?: TreeOptions
+  /** この列の値が同じ行をまとめ、見出しの行に件数と小計（summary のある列）を出す。並べるほど段が深くなる */
+  groupBy?: Key[]
+  /** 小計を、各グループの末尾に行を足して出す */
+  groupFooter?: boolean
+  /** 最初からグループを閉じておく */
+  groupCollapsed?: boolean
+  /**
+   * スクロールに合わせて、行をサーバーから取ってくる。data の代わりに渡す。並べ替えと絞り込みもサーバーに任せる。
+   * 行の追加と削除、結合、グループ化、親子の行、ページ分け、数式は使えない
+   */
+  dataSource?: DataSource
+  /** 行を見分ける項目。syncRows で使う */
+  rowId?: Key
+  /** syncRows で値が変わったセルを、少しの間だけ光らせる */
+  flashChanges?: boolean
+  /** 列見出しのメニューとサイドパネルによる、グループ化と集計方法の変更 */
+  allowGrouping?: boolean
+  /** 行を開くと、すぐ下に明細を出す。開いている間は結合が外れて見える。tree とは一緒に使えない */
+  detail?: DetailOptions
+  /** 右端に、列の表示と並び、グループ化、絞り込みを操作する欄を付ける。名前を渡すと、最初から開いておく */
+  sidePanel?: boolean | 'columns' | 'filters'
+  /** 下端に、行数と、選択範囲の合計や平均を出す。配列で項目と順番を選べる */
+  statusBar?: boolean | StatusItem[]
+  /** 表の名前。スクリーンリーダーが読み上げる */
+  ariaLabel?: string
   /** 見出しのグループをたためるようにする。たたむと、先頭の列だけが残る */
   foldGroups?: boolean
   /** = で始まる文字を数式として計算する。A1 形式で書き、行は元データの行番号、列は左からの順 */
