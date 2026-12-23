@@ -160,7 +160,7 @@ await test('並べ替え・絞り込み中の編集が正しい元データに�
   assert.equal(row.note, '最高値')
   await page.locator('.msm-colname', { hasText: '状態' }).hover()
   await page.locator('.msm-colname', { hasText: '状態' }).locator('.msm-menu').click()
-  await page.fill('.msm-search', '取消'); await page.screenshot({ path: 'test/shots/filter.png' })
+  await page.fill('.msm-search[type=search]', '取消'); await page.screenshot({ path: 'test/shots/filter.png' })
   await press('Enter')
   assert.equal(await page.locator('.msm-editing').count(), 0)
   const n = await page.evaluate(() => grid.rowCount)
@@ -401,7 +401,7 @@ const mount = async (fn) => {
   await page.evaluate(async (code) => {
     const { Grid } = await import('./masume.js'); grid.destroy(); window.log = []
     window.grid = new Grid(document.getElementById('grid'), (0, eval)(`(${code})`)())
-    for (const n of ['change', 'invalid', 'rowsChange', 'select', 'sort', 'filter', 'history', 'editStart', 'editEnd', 'cellClick', 'cellDoubleClick', 'headerClick', 'copy', 'paste', 'focus', 'blur']) grid.on(n, (...a) => log.push([n, ...a]))
+    for (const n of ['change', 'invalid', 'rowsChange', 'select', 'sort', 'filter', 'history', 'editStart', 'editEnd', 'cellClick', 'cellDoubleClick', 'headerClick', 'copy', 'paste', 'formatChange', 'focus', 'blur']) grid.on(n, (...a) => log.push([n, ...a]))
   }, String(fn)); await settle()
 }
 const names = () => page.evaluate(() => { const n = log.map((l) => l[0]); log.length = 0; return n.join() })
@@ -458,6 +458,63 @@ await test('API: 独自エディター、受け手の例外、関数だけの up
   await pick(0, 1); await page.keyboard.type('途中'); await run(() => grid.updateOptions({ onChange: () => {} }))
   assert.equal(await page.locator('.msm-input').inputValue(), '途中')
   await run(() => grid.undo()); await settle(); assert.deepEqual(await run(() => [grid.canRedo, grid.getValue(0, 'b') ?? null]), [true, null])
+})
+const cellAt = async (r, c) => { const [x, y] = await at(r, c); return page.evaluateHandle(([x, y]) => document.elementsFromPoint(x, y).find((e) => e.closest('.msm-cell'))?.closest('.msm-cell'), [x, y]) }
+const styleOf = async (r, c, k) => (await cellAt(r, c)).evaluate((e, k) => getComputedStyle(e)[k], k)
+await test('書式: メニューとキーで付け、並べ替えと貼り付けでも付いてくる', async () => {
+  await pick(0, 2, 1, 3); await press('Control+b'); assert.equal(await styleOf(1, 3, 'fontWeight'), '700')
+  await page.mouse.click(...await at(0, 2), { button: 'right' }); await page.getByText('背景の色').click(); await page.locator('.msm-color[aria-label="背景の色 黄"]').click(); await settle()
+  assert.equal(await styleOf(0, 2, 'backgroundColor'), 'rgb(255, 241, 168)')
+  await page.mouse.click(...await at(0, 2), { button: 'right' }); await page.getByText('罫線').click(); await page.screenshot({ path: 'test/shots/format.png' }); await page.getByText('外枠').click(); await settle()
+  assert.equal(await styleOf(0, 2, 'borderTopWidth'), '2px'); assert.notEqual(await styleOf(0, 2, 'borderBottomWidth'), '2px')
+  await press('Control+c'); await pick(4, 2); await press('Control+v'); assert.equal(await styleOf(5, 3, 'fontWeight'), '700')
+  await press('Control+z'); assert.notEqual(await styleOf(5, 3, 'fontWeight'), '700'); assert.notEqual(await val(4, 'product'), await val(0, 'product'))
+  const saved = await page.evaluate(() => JSON.stringify(grid.getFormats())); assert.equal(JSON.parse(saved).length, 4)
+  await page.evaluate(() => { grid.setSort({ key: 'id', order: 'desc' }); grid.insertRows(0); grid.setSort(null) }); assert.equal(await page.evaluate(() => JSON.stringify(grid.getFormats())), saved)
+  await pick(0, 2, 1, 3); await press('Control+b'); assert.notEqual(await styleOf(1, 3, 'fontWeight'), '700')
+  await page.evaluate(() => grid.setFormat({ readOnly: true }, { top: 0, left: 2, bottom: 0, right: 2 })); await pick(0, 2); await page.keyboard.type('q'); await press('Enter'); assert.notEqual(await val(0, 'product'), 'q')
+})
+await test('コメント: 付ける、重ねると出る、消す、元に戻す', async () => {
+  await pick(1, 2); await press('Control+Alt+m'); await page.waitForTimeout(30); await page.keyboard.type('memo 1'); await press('Control+Enter')
+  assert.equal(await page.locator('.msm-commented').count(), 1); assert.equal(await page.evaluate(() => grid.getFormat(1, 'product').comment), 'memo 1')
+  await page.mouse.move(...await at(1, 2)); await settle(); assert.equal(await page.locator('.msm-tip').textContent(), 'memo 1'); await page.screenshot({ path: 'test/shots/comment.png' })
+  await page.mouse.move(...await at(5, 2)); assert.equal(await page.locator('.msm-tip').count(), 0)
+  await page.mouse.click(...await at(1, 2), { button: 'right' }); await page.getByText('コメントを削除').click(); await settle(); assert.equal(await page.locator('.msm-commented').count(), 0)
+  await press('Control+z'); assert.equal(await page.locator('.msm-commented').count(), 1)
+})
+await test('型: 複数選択、リンク、パスワード、時刻、label つき選択肢', async () => {
+  await mount(() => ({
+    data: [{ m: ['a'], l: 'https://example.com', p: 'secret', t: '09:00', s: 1 }, { m: null, l: 'javascript:alert(1)', p: null, t: null, s: null }],
+    columns: [{ key: 'm', type: 'multiselect', options: ['a', 'b', 'c'], width: 110 }, { key: 'l', type: 'link', width: 140 }, { key: 'p', type: 'password', width: 170 }, { key: 't', type: 'time', width: 100, placeholder: '未定' }, { key: 's', type: 'select', options: [{ value: 1, label: '東京' }, { value: 2, label: '大阪' }], width: 110, required: true }],
+  }))
+  await pick(0, 0); await press('Enter'); await page.waitForTimeout(30); await page.screenshot({ path: 'test/shots/multi.png' })
+  await page.locator('.msm-checks label', { hasText: 'c' }).click(); await page.mouse.click(...await at(1, 3)); await settle(); assert.deepEqual(await val(0, 'm'), ['a', 'c'])
+  await press('Control+z'); assert.deepEqual(await val(0, 'm'), ['a'])
+  assert.equal(await page.locator('.msm-cell a').count(), 1); assert.equal(await page.locator('.msm-placeholder').textContent(), '未定')
+  await pick(0, 2, 0, 4); await press('Control+c'); assert.equal(await clip(), '\t09:00\t東京')
+  await pick(1, 3); await page.keyboard.type('99'); await press('Tab'); assert.equal(await val(1, 't'), '99'); await press('ArrowLeft'); await page.keyboard.type('9:30'); await press('Tab'); assert.equal(await val(1, 't'), '09:30')
+  assert.equal(await page.locator('.msm-invalid').count(), 2); await press('Enter'); await page.locator('.msm-options .msm-item', { hasText: '大阪' }).click(); await settle(); assert.equal(await val(1, 's'), 2)
+})
+await test('候補を非同期で読み込み、古い結果は捨てる', async () => {
+  await mount(() => ({ data: [{ a: null }], columns: [{ key: 'a', type: 'select', width: 110, options: (q) => { (window.asked ??= []).push(q); return new Promise((r) => setTimeout(() => r([q + '1', q + '2']), q === '' ? 300 : 50)) } }] }))
+  await pick(0, 0); await press('F2'); assert.equal(await page.locator('.msm-wait').count(), 1); await page.waitForTimeout(20)
+  await page.keyboard.type('xy'); await page.waitForTimeout(450)
+  assert.deepEqual(await page.locator('.msm-options .msm-item').allTextContents(), ['xy1', 'xy2']); assert.deepEqual(await run(() => asked), ['', 'xy'])
+  await press('ArrowDown', 'Enter'); assert.equal(await val(0, 'a'), 'xy2')
+})
+await test('条件での絞り込みとメニューの変更', async () => {
+  await openMenu('単価'); await page.selectOption('.msm-popup select', 'gte'); await page.locator('.msm-popup input[type=text]').first().fill('4,000'); await page.screenshot({ path: 'test/shots/condition.png' }); await press('Enter')
+  assert.ok(await run(() => grid.rowCount > 0 && grid.getColumnValues('price').every((v) => v >= 4000)))
+  assert.deepEqual(await run(() => grid.getFilters()), [['price', { conditions: [{ op: 'gte', value: '4,000' }] }]])
+  await openMenu('単価'); assert.equal(await page.locator('.msm-popup select').inputValue(), 'gte'); await page.getByText('絞り込みを解除').click(); assert.equal(await run(() => grid.rowCount), 100000)
+  await run(() => grid.updateOptions({ contextMenu: (items) => [{ label: '独自の項目', run: () => (window.hit = 1) }, null, ...items.filter((i) => i?.id === 'copy')] }))
+  await page.mouse.click(...await at(9, 2), { button: 'right' }); assert.equal(await page.locator('.msm-popup .msm-item').count(), 2); await page.getByText('独自の項目').click(); assert.equal(await run(() => hit), 1)
+})
+await test('キー: 一括入力、行と列の選択、メニュー', async () => {
+  await pick(0, 8, 2, 8); await page.keyboard.type('all'); await press('Control+Enter'); assert.deepEqual([await val(0, 'note'), await val(2, 'note')], ['all', 'all']); assert.deepEqual(await sel(), [0, 8, 2, 8])
+  await press('Shift+Space'); assert.deepEqual(await sel(), [0, 0, 2, 8]); await pick(0, 3); await press('Control+Space'); assert.deepEqual(await sel(), [0, 3, 99999, 3])
+  await pick(0, 3); await press('Shift+F10'); assert.equal(await page.locator('.msm-popup').count(), 1); await press('Escape'); await press('Alt+Shift+ArrowDown'); assert.equal(await page.locator('.msm-filter').count(), 1); await press('Escape')
+  await run(() => grid.updateOptions({ beforeKeyDown: (e) => e.key !== 'Delete' })); const v = await val(0, 'qty'); await press('Delete'); assert.equal(await val(0, 'qty'), v)
 })
 await test('選択枠がどの列のセルよりも手前に描かれる', async () => {
   const z = await page.evaluate(() => [...new Set([...document.querySelectorAll('.msm-cell')].map((e) => getComputedStyle(e).zIndex))])

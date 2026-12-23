@@ -1,4 +1,4 @@
-import type { Column, DataChanges, Key, Range, Row } from './types'
+import type { CellFormat, Column, DataChanges, Key, Range, Row } from './types'
 
 export interface RowItem {
   source: number
@@ -11,6 +11,7 @@ export type Op =
   | { type: 'set'; source: number; key: Key; from: unknown; to: unknown }
   | { type: 'insert' | 'remove'; items: RowItem[] }
   | { type: 'merge'; from: Range[]; to: Range[] }
+  | { type: 'format'; source: number; key: Key; from: CellFormat | undefined; to: CellFormat | undefined }
   | { type: 'columns'; from: Column[]; to: Column[]; fromFixed: number; toFixed: number }
   /** 全行の項目を増減する。values は元データの行順で、null なら空 */
   | { type: 'field'; action: 'insert' | 'remove'; key: Key; values: unknown[] | null }
@@ -34,6 +35,32 @@ export class RowModel {
     this.heights.clear()
     this.merges = []
     this.markSaved()
+    this.clearFormats()
+  }
+
+  /** 行そのものを鍵にするので、並べ替えや行の増減で番号が変わってもずれない */
+  private formats = new WeakMap<Row, Map<Key, CellFormat>>()
+  hasFormats = false
+
+  format(row: Row, key: Key): CellFormat | undefined {
+    return this.hasFormats ? this.formats.get(row)?.get(key) : undefined
+  }
+
+  rowFormats(row: Row): Map<Key, CellFormat> | undefined {
+    return this.formats.get(row)
+  }
+
+  setFormat(row: Row, key: Key, format: CellFormat | undefined): void {
+    let map = this.formats.get(row)
+    if (!map) this.formats.set(row, (map = new Map()))
+    if (format) map.set(key, format)
+    else map.delete(key)
+    this.hasFormats = true
+  }
+
+  clearFormats(): void {
+    this.formats = new WeakMap()
+    this.hasFormats = false
   }
 
   /** 変更前の値。行は増減や並べ替えで番号が変わるので、行そのものを鍵にする */
@@ -67,6 +94,30 @@ export class RowModel {
     let old = this.originals.get(row)
     if (!old) this.originals.set(row, (old = new Map()))
     if (!old.has(key)) old.set(key, readCell(row, key))
+  }
+
+  private formatStash = new WeakMap<unknown[], Map<Row, CellFormat>>()
+
+  /** 列の増減に合わせて、書式の列を付け替える */
+  private moveFormats(action: 'insert' | 'remove', key: Key, values: unknown[] | null): void {
+    if (!this.hasFormats) return
+    const dropped = new Map<Row, CellFormat>()
+    const kept = action === 'insert' && values ? this.formatStash.get(values) : undefined
+    for (const row of this.rows) {
+      const old = this.formats.get(row)
+      if (old) {
+        const next = new Map<Key, CellFormat>()
+        for (const [k, f] of old) {
+          if (action === 'remove' && k === key) dropped.set(row, f)
+          else if (!Array.isArray(row) || k < key) next.set(k, f)
+          else next.set(action === 'insert' ? Number(k) + 1 : Number(k) - 1, f)
+        }
+        this.formats.set(row, next)
+      }
+      const back = kept?.get(row)
+      if (back) this.setFormat(row, key, back)
+    }
+    if (action === 'remove' && values) this.formatStash.set(values, dropped)
   }
 
   private trackField(action: 'insert' | 'remove', key: Key, values: unknown[] | null): void {
@@ -112,6 +163,7 @@ export class RowModel {
       this.trackSet(this.rows[op.source], op.key)
       ;(this.rows[op.source] as Record<Key, unknown>)[op.key] = op.to
     } else if (op.type === 'merge') this.merges = op.to
+    else if (op.type === 'format') this.setFormat(this.rows[op.source], op.key, op.to)
     else if (op.type === 'field') this.applyField(op.action, op.key, op.values)
     else if (op.type === 'insert') this.insert(op.items)
     else if (op.type === 'remove') this.remove(op.items)
@@ -119,6 +171,7 @@ export class RowModel {
 
   private applyField(action: 'insert' | 'remove', key: Key, values: unknown[] | null): void {
     this.trackField(action, key, values)
+    this.moveFormats(action, key, values)
     this.rows.forEach((row, i) => {
       const value = values ? values[i] : null
       if (Array.isArray(row)) {
