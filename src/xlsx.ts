@@ -2,7 +2,7 @@ import { isEmpty, isNumbers, parseNumbers, safeUrl, toOption } from './cellTypes
 import { columnName, isFormula, rewriteRefs, shiftFormula } from './formula'
 import type { Grid } from './grid'
 import type { CellFormat, Column, FormattedCell, GridOptions, Range } from './types'
-import { barOptions, iconOptions } from './visuals'
+import { barOptions, FONT_SIZE, iconOptions } from './visuals'
 import { unzip, zip } from './zip'
 
 export interface XlsxWriteOptions {
@@ -95,7 +95,7 @@ function serial(value: string, type: Column['type']): number | null {
 }
 
 class Styles {
-  private fonts = ['<font><sz val="11"/><name val="Yu Gothic"/></font>']
+  private fonts = [`<font><sz val="${FONT_SIZE}"/><name val="Yu Gothic"/></font>`]
   private fills = ['<fill><patternFill patternType="none"/></fill>', '<fill><patternFill patternType="gray125"/></fill>']
   private borders = ['<border><left/><right/><top/><bottom/><diagonal/></border>']
   private formats: string[] = []
@@ -109,11 +109,13 @@ class Styles {
 
   /** 同じ見た目のセルは、同じ番号を使い回す */
   id(f: CellFormat, code: string, align: string | undefined, wrap: boolean): number {
-    const key = JSON.stringify([f.bold, f.italic, f.underline, f.color, f.background, f.border, f.valign, code, align, wrap])
+    // Excel が開ける大きさは 1〜409
+    const size = f.fontSize && Number.isFinite(f.fontSize) ? Math.min(409, Math.max(1, f.fontSize)) : FONT_SIZE
+    const key = JSON.stringify([f.bold, f.italic, f.underline, size, f.color, f.background, f.border, f.valign, code, align, wrap])
     let id = this.seen.get(key)
     if (id !== undefined) return id
     const color = argb(f.color)
-    const font = this.put(this.fonts, `<font>${f.bold ? '<b/>' : ''}${f.italic ? '<i/>' : ''}${f.underline ? '<u/>' : ''}<sz val="11"/>${color ? `<color rgb="${color}"/>` : ''}<name val="Yu Gothic"/></font>`)
+    const font = this.put(this.fonts, `<font>${f.bold ? '<b/>' : ''}${f.italic ? '<i/>' : ''}${f.underline ? '<u/>' : ''}<sz val="${size}"/>${color ? `<color rgb="${color}"/>` : ''}<name val="Yu Gothic"/></font>`)
     const back = argb(f.background)
     const fill = back ? this.put(this.fills, `<fill><patternFill patternType="solid"><fgColor rgb="${back}"/><bgColor indexed="64"/></patternFill></fill>`) : 0
     const side = (name: 'left' | 'right' | 'top' | 'bottom') => {
@@ -384,7 +386,14 @@ function readStyles(doc: Document | null): ReadStyle[] {
     const e = child(el, name)
     return !!e && !['0', 'false', 'none'].includes(e.getAttribute('val') ?? '')
   }
-  const fonts = children(child(root, 'fonts'), 'font').map((f): CellFormat => ({ bold: on(f, 'b'), italic: on(f, 'i'), underline: on(f, 'u'), color: color(child(f, 'color')) }))
+  const fontList = children(child(root, 'fonts'), 'font')
+  const sizeOf = (f: Element | undefined) => Number(child(f, 'sz')?.getAttribute('val')) || undefined
+  // 標準の文字サイズはファイルごとに違うので、それと同じセルには付けない
+  const normal = sizeOf(fontList[Number(child(child(root, 'cellStyleXfs'), 'xf')?.getAttribute('fontId') ?? 0)]) ?? FONT_SIZE
+  const fonts = fontList.map((f): CellFormat => {
+    const size = sizeOf(f)
+    return { bold: on(f, 'b'), italic: on(f, 'i'), underline: on(f, 'u'), fontSize: size === normal ? undefined : size, color: color(child(f, 'color')) }
+  })
   const fills = children(child(root, 'fills'), 'fill').map((f) => {
     const p = child(f, 'patternFill')
     return p?.getAttribute('patternType') === 'solid' ? color(child(p, 'fgColor')) : undefined
