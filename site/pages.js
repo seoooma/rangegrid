@@ -884,12 +884,24 @@ Open a row to show anything below it, even another grid. \`render\` receives an 
   'panels-and-menus': {
     title: ['Panels and menus', 'パネルとメニュー'],
     body: [`
+The toolbar and the formula bar are shown above the grid from the start. On narrow screens the toolbar stays in one row and scrolls sideways. Turn them off, or choose the buttons, with options.
+
+{{ex:bars}}
+
+Both are left out while the grid is lower than 240 pixels, so that the rows stay visible. The toolbar is also left out with \`readOnly\`, and buttons follow options such as \`allowFormat\` and \`allowMerge\`.
+
 \`sidePanel\` adds a panel for showing, ordering, grouping and filtering columns. \`statusBar\` shows the row count and the totals of the selection.
 
 {{ex:panels}}
 
 \`contextMenu\` and \`columnMenu\` receive the built-in items and return the ones to show, so you can add, remove or reorder them. Built-in items have an \`id\`. Set either to \`false\` to remove the menu.
 `, `
+ツールバーと数式バーは、最初から表の上に出ます。狭い画面でもツールバーは1段のままで、横に送れます。設定で消したり、ボタンを選んだりできます。
+
+{{ex:bars}}
+
+表の高さが240px未満のときは、行が隠れないよう、どちらも出ません。\`readOnly\` のときもツールバーは出ません。ボタンは \`allowFormat\` や \`allowMerge\` などの設定に従います。
+
 \`sidePanel\` は、列の表示、順番、グループ化、絞り込みを操作する欄です。\`statusBar\` は、行数と、選択範囲の集計を出します。
 
 {{ex:panels}}

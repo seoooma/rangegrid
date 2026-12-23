@@ -29,6 +29,7 @@ export const en = {
   search: 'Search values', all: 'Select all', blank: '(blank)', apply: 'Apply', clearFilter: 'Clear filter',
   more: (n: string) => `${n} more, search to show`,
   columnMenu: 'Sort and filter', invalid: 'Invalid value', cell: 'Cell',
+  toolbar: 'Toolbar', formulaBar: 'Cell content', confirm: 'Enter', cancel: 'Cancel',
 }
 export type Labels = typeof en
 

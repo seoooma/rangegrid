@@ -5,6 +5,7 @@ import { parseTsv, toDelimited } from './clipboard'
 import { compileCondition, operatorsFor } from './conditions'
 import { createFiller } from './fill'
 import { FindBar } from './findBar'
+import { FormulaBar, type BarContent } from './formulaBar'
 import { arrangeGroups, groupId, type Extra } from './grouping'
 import { columnName, FormulaEngine, fromSerial, isFormula, mapSpan, rewriteRefs, shiftFormula } from './formula'
 import { languageOf, type Labels, type Language } from './labels'
@@ -17,10 +18,11 @@ import { invert, movedTo, PENDING, readCell, writeCell, RowModel, type Op, type 
 import { SidePanel, type PanelName } from './sidePanel'
 import { StatusBar } from './statusBar'
 import { summarize } from './summary'
+import { Toolbar, TOOLBAR_ITEMS, type ToolState } from './toolbar'
 import { arrangeTree, type TreeInfo } from './tree'
 import { barOptions, barScale, drawBar, drawIcon, drawLine, FONT_SIZE, heatOptions, heatScale, iconOptions, paintHeat } from './visuals'
 import type {
-  CellContext, CellEvent, CellFormat, CellMeta, Change, ChangeSource, Column, ColumnState, CsvOptions, DataChanges, EditorContext, Filter, FormattedCell, GridEvents, GridOptions, GridState, GroupInfo, RowsSync, SelectionStats, InvalidCell, Key, MenuItem, Option, PageState, Range, Row, Sort,
+  CellContext, CellEvent, CellFormat, CellMeta, Change, ChangeSource, Column, ColumnState, CsvOptions, DataChanges, EditorContext, Filter, FormattedCell, GridEvents, GridOptions, GridState, GroupInfo, RowsSync, SelectionStats, InvalidCell, Key, MenuItem, Option, PageState, Range, Row, Sort, ToolbarItem,
 } from './types'
 
 interface Pos {
@@ -84,6 +86,8 @@ const defaults = {
   flashChanges: false,
   sidePanel: false as NonNullable<GridOptions['sidePanel']>,
   statusBar: false as NonNullable<GridOptions['statusBar']>,
+  toolbar: true as NonNullable<GridOptions['toolbar']>,
+  formulaBar: true,
   groupBy: [] as Key[],
   groupFooter: false,
   groupCollapsed: false,
@@ -114,6 +118,8 @@ const RESIZE_ZONE = 5
 const BORDER_ZONE = 3
 const EDGE_ZONE = 28
 const FIND_LIMIT = 10_000
+/** Lower grids leave out the toolbar and formula bar, which would hide the rows */
+const BARS_MIN = 240
 const isMac = typeof navigator !== 'undefined' && /Mac|iP(hone|ad)/.test(navigator.platform)
 
 const clamp = (v: number, min: number, max: number) => Math.max(min, Math.min(v, max))
@@ -290,6 +296,7 @@ export class Grid {
   }
 
   private emitHistory(): void {
+    this.schedule()
     this.emit('history', { canUndo: this.canUndo, canRedo: this.canRedo })
   }
 
@@ -659,10 +666,10 @@ export class Grid {
     this.opts = next as unknown as typeof this.opts
     if ('locale' in rest || 'labels' in rest) {
       // 作ったときの言葉で出ている部品を、作り直させる
-      for (const part of [this.pager, this.status, this.panel]) part?.el.remove()
+      for (const part of [this.pager, this.status, this.panel, this.toolbar, this.bar]) part?.el.remove()
       if (this.findBar) this.search('')
       this.findBar?.remove()
-      this.pager = this.status = this.panel = this.findBar = this.words = this.statusFor = null
+      this.pager = this.status = this.panel = this.toolbar = this.bar = this.findBar = this.words = this.statusFor = null
       this.described = ''
     }
     this.restrictRemote()
@@ -1655,6 +1662,9 @@ export class Grid {
     this.live.remove()
     this.status?.el.remove()
     this.panel?.el.remove()
+    this.toolbar?.el.remove()
+    this.bar?.el.remove()
+    this.root.style.removeProperty('--rg-top')
     for (const a of ['role', 'aria-label', 'aria-busy']) this.root.removeAttribute(a)
     this.pager?.el.remove()
     this.cover?.remove()
@@ -1890,7 +1900,7 @@ export class Grid {
     this.updateParts()
   }
 
-  // ---------------------------------------------------------------- ステータスバーとサイドパネル
+  // ---------------------------------------------------------------- 表のまわりの部品
 
   private status: StatusBar | null = null
   private statusFor: unknown = null
@@ -1910,6 +1920,7 @@ export class Grid {
       this.panel?.el.remove()
       this.panel = null
     } else this.panel ??= this.makePanel()
+    this.updateBars()
     const s = this.scroller.style
     const below = [...(pagination ? ['var(--rg-pager, 38px)'] : []), ...(statusBar ? ['var(--rg-status, 28px)'] : [])]
     const bottom = below.length ? `calc(${below.join(' + ')})` : ''
@@ -1922,6 +1933,161 @@ export class Grid {
     const total = this.dataTotal
     this.status.showRows(total, this.opts.remoteData ? total : this.model.rows.length, this.model.checked.size)
     this.updateStats()
+  }
+
+  private toolbar: Toolbar | null = null
+  private toolbarFor = ''
+  private bar: FormulaBar | null = null
+
+  /** Adds or removes the toolbar and formula bar to match the options, and moves the grid down to make room */
+  private updateBars(): void {
+    const { toolbar, formulaBar, readOnly, allowFormat, allowMerge } = this.opts
+    const tall = this.root.clientHeight >= BARS_MIN
+    const given = !tall || !toolbar || readOnly ? [] : toolbar === true ? TOOLBAR_ITEMS : toolbar
+    const items = given.filter((x) => !x || x === 'undo' || x === 'redo' || (x === 'merge' ? allowMerge : allowFormat))
+      .filter((x, i, all) => x || (i > 0 && all[i - 1] && all.slice(i).some(Boolean)))
+    const now = items.join()
+    if (!this.toolbar || this.toolbarFor !== now) {
+      this.toolbar?.el.remove()
+      this.toolbar = items.length ? new Toolbar(this.bar?.el ?? this.scroller, this.t, items, (item, b, byKeyboard) => this.useTool(item, b, byKeyboard)) : null
+      this.toolbarFor = now
+    }
+    // Keep the box while typing, even if the on-screen keyboard makes the grid lower
+    if (formulaBar && (tall || this.bar?.focused)) this.bar ??= this.makeBar()
+    else {
+      this.bar?.el.remove()
+      this.bar = null
+    }
+    const above = [...(this.toolbar ? ['var(--rg-toolbar, 36px)'] : []), ...(this.bar ? ['var(--rg-formula, 32px)'] : [])]
+    this.root.style.setProperty('--rg-top', above.length ? `calc(${above.join(' + ')})` : '0px')
+    if (this.bar) this.bar.el.style.top = this.toolbar ? 'var(--rg-toolbar, 36px)' : '0'
+    this.toolbar?.fade()
+    this.syncBars()
+  }
+
+  /** Shows the state of the selected cell in the toolbar and formula bar */
+  private syncBars(): void {
+    this.toolbar?.update((item) => this.toolState(item))
+    this.bar?.show(this.barContent())
+  }
+
+  private toolState(item: ToolbarItem): ToolState {
+    if (this.opts.loading) return { disabled: true }
+    if (item === 'undo') return { disabled: !this.canUndo }
+    if (item === 'redo') return { disabled: !this.canRedo }
+    const a = this.active
+    if (!a) return { disabled: true }
+    if (item === 'merge') {
+      const r = this.rangeOf(this.selections[this.selections.length - 1])
+      const pressed = this.merges.some((m) => sameRange(m, r))
+      return { pressed, disabled: !!this.model.view || this.selections.length > 1 || (isOneCell(r) && !pressed) }
+    }
+    const column = this.cols[a.col]
+    const f = this.model.format(this.model.row(a.row), column.key)
+    if (item === 'bold' || item === 'italic' || item === 'underline') return { pressed: !!f?.[item] }
+    if (item === 'fontSize') return { text: this.t.number(f?.fontSize ?? FONT_SIZE) }
+    if (item === 'color' || item === 'background') return { color: f?.[item] }
+    if (item === 'align') return { align: f?.align ?? column.align ?? cellTypes[column.type ?? 'text'].align }
+    return {}
+  }
+
+  private useTool(item: ToolbarItem, button: HTMLElement, byKeyboard: boolean): void {
+    this.commitEdit()
+    this.showKeyboard(false)
+    if (item === 'undo') this.undo()
+    else if (item === 'redo') this.redo()
+    else if (item === 'bold' || item === 'italic' || item === 'underline') this.toggleFormat(item)
+    else if (item === 'merge') this.toggleMerge()
+    else if (item === 'clearFormat') this.clearFormat()
+    else {
+      const popup = this.openPopup(() => {
+        // Wait until the press ends, so that the button can tell that it closed its own list
+        setTimeout(() => button.setAttribute('aria-expanded', 'false'))
+      })
+      button.setAttribute('aria-expanded', 'true')
+      fillMenu(popup, this.formatItems().find((x) => x.id === item)!.items!)
+      const box = button.getBoundingClientRect()
+      popup.show(box.left, box.bottom + 2, box.height + 4)
+      if (byKeyboard) popup.el.querySelector<HTMLElement>('.rg-item:enabled, .rg-color')?.focus()
+    }
+    // With the keyboard, stay on the toolbar to move on to other buttons
+    if (!byKeyboard) this.focus()
+  }
+
+  private makeBar(): FormulaBar {
+    const finish = () => {
+      this.showKeyboard(false)
+      this.focus()
+    }
+    const start = (bar: FormulaBar) => {
+      if (this.editing) return
+      bar.starting = true
+      this.beginEdit('edit', true)
+      bar.starting = false
+    }
+    return new FormulaBar(this.scroller, this.t, {
+      input: () => {
+        const { bar } = this
+        if (!bar) return
+        start(bar)
+        if (this.editing) this.input.value = bar.field.value
+        else bar.show(this.barContent(), true)
+      },
+      key: (e) => {
+        if (e.isComposing || e.keyCode === 229) return
+        if (this.opts.beforeKeyDown?.(e) === false) return e.preventDefault()
+        const ctrl = isMac ? e.metaKey : e.ctrlKey
+        if (e.key === 'Enter' && (e.altKey || ctrl)) start(this.bar!)
+        if (!this.editing) {
+          if (e.key !== 'Enter' && e.key !== 'Escape') return
+        } else if (!this.editKey(e, ctrl)) return
+        e.preventDefault()
+        e.stopPropagation()
+        if (this.editing) this.input.value = this.bar!.field.value
+        else finish()
+      },
+      focus: (e) => {
+        if (this.editing) {
+          // Choices and the calendar are only for typing in the cell
+          this.closeDrops()
+          this.editing.mode = 'edit'
+        }
+        this.entered(e)
+      },
+      blur: (e) => this.left(e),
+      done: (commit) => {
+        if (commit) this.commitEdit()
+        else this.cancelEdit()
+        finish()
+      },
+    }, this.abort.signal)
+  }
+
+  private barContent(): BarContent {
+    const a = this.active
+    if (!a) return { name: '', text: '', readOnly: true, editing: false }
+    const column = this.cols[a.col]
+    const extra = this.extraAt(a.row)
+    const secret = column.type === 'password'
+    const at = this.model.source(a.row) + 1
+    return {
+      name: extra ? '' : this.opts.formulas || !this.titleOf(a.col) || column.lettered ? `${columnName(a.col)}${at}` : `${this.titleOf(a.col)} ${at}`,
+      text: extra ? valueToText(this.extraValue(extra, column.key))
+        : !this.isRowLoaded(a.row) ? ''
+        : secret ? (isEmpty(this.getValue(a.row, column.key)) ? '' : '•••')
+        : this.editing ? this.input.value : this.editText(a),
+      readOnly: secret || !this.isTypable(a) || !!this.opts.loading,
+      editing: !!this.editing,
+      maxLength: column.maxLength,
+    }
+  }
+
+  /** Text to start editing with. Formulas are not calculated */
+  private editText({ row, col }: Pos): string {
+    const column = this.cols[col]
+    const raw = this.getRawValue(row, column.key)
+    const value = this.opts.formulas && isFormula(raw) && !column.compute ? raw : this.getValue(row, column.key)
+    return column.type === 'select' || column.type === 'multiselect' ? this.displayText(value, column) : this.plainText(value, column)
   }
 
   private makePanel(): SidePanel {
@@ -2860,6 +3026,7 @@ export class Grid {
     }
     this.placeInput(g)
     this.placeTouch(g)
+    this.syncBars()
     if (rows.from !== this.seenRows.first || rows.to !== this.seenRows.last) {
       this.seenRows = { first: rows.from, last: rows.to }
       this.remote?.want(rows.from, rows.to)
@@ -3706,7 +3873,7 @@ export class Grid {
   }
 
   /** mode 'type' は文字を打ち始めた編集で、矢印キーで確定して隣へ動ける */
-  private beginEdit(mode: 'type' | 'edit'): void {
+  private beginEdit(mode: 'type' | 'edit', fromBar = false): void {
     const a = this.active
     if (!a || this.editing || this.opts.loading) return
     const column = this.cols[a.col]
@@ -3718,9 +3885,7 @@ export class Grid {
     }
     this.scrollTo(a.row, a.col)
     if (custom) return this.openEditor(a, custom)
-    const raw = this.getRawValue(a.row, column.key)
-    const value = this.opts.formulas && isFormula(raw) ? raw : this.getValue(a.row, column.key)
-    const initial = column.type === 'select' ? this.displayText(value, column) : this.plainText(value, column)
+    const initial = this.editText(a)
     if (column.maxLength === undefined) this.input.removeAttribute('maxlength')
     else this.input.maxLength = column.maxLength
     this.input.classList.toggle('rg-secret', column.type === 'password')
@@ -3730,10 +3895,12 @@ export class Grid {
       this.input.value = initial
       this.input.setSelectionRange(initial.length, initial.length)
     }
-    if (mode === 'edit') this.showKeyboard(column.type !== 'date' && column.type !== 'select')
-    this.focus()
-    if (column.type === 'select') this.openPicker(column, mode === 'type')
-    if (column.type === 'date' && mode === 'edit') {
+    if (!fromBar) {
+      if (mode === 'edit') this.showKeyboard(column.type !== 'date' && column.type !== 'select')
+      this.focus()
+    }
+    if (column.type === 'select' && !fromBar) this.openPicker(column, mode === 'type')
+    if (column.type === 'date' && mode === 'edit' && !fromBar) {
       this.calendar = new Popup(this.root, () => {})
       this.calendar.el.classList.add('rg-calendar')
       this.updateCalendar()
@@ -3794,13 +3961,18 @@ export class Grid {
   private endEdit(): void {
     this.editing = null
     this.root.classList.remove('rg-editing')
+    this.closeDrops()
+    this.syncInput()
+    this.schedule()
+  }
+
+  /** Closes the choices and the calendar */
+  private closeDrops(): void {
     this.picker?.popup.close()
     if (this.picker) for (const a of ['role', 'aria-controls', 'aria-expanded', 'aria-activedescendant']) this.input.removeAttribute(a)
     this.picker = null
     this.calendar?.close()
     this.calendar = null
-    this.syncInput()
-    this.schedule()
   }
 
   private cancelEdit(): void {
@@ -4209,6 +4381,9 @@ export class Grid {
       el.addEventListener(type, fn as EventListener, { signal: this.abort.signal })
 
     on(this.scroller, 'scroll', () => this.onScroll())
+    on(this.root, 'pointerdown', (e) => {
+      this.touch = e.pointerType !== 'mouse'
+    })
     on(this.view, 'mousedown', (e) => {
       if (e.target === this.input) return
       e.preventDefault()
@@ -4216,7 +4391,6 @@ export class Grid {
       this.focus()
     })
     on(this.view, 'pointerdown', (e) => {
-      this.touch = e.pointerType !== 'mouse'
       if (e.target === this.input) return
       const grip = (e.target as HTMLElement).closest('.rg-grip')
       if (grip) return this.dragGrip(e, grip.classList.contains('rg-start'))
@@ -4256,22 +4430,32 @@ export class Grid {
       if (!this.editing) this.beginEdit('type')
       else if (this.picker) this.updatePicker(this.cols[this.editing.col], true)
       else this.updateCalendar()
+      this.schedule()
     })
     document.addEventListener('pointerdown', (e) => {
       if (this.opts.outsideClickDeselects && !this.root.contains(e.target as Node)) this.deselect()
     }, { signal: this.abort.signal })
-    on(this.input, 'focus', () => {
-      if (this.refocusing) return
-      this.root.classList.add('rg-focus')
-      if (!this.active) this.selectOne(0, 0)
-      this.emit('focus')
-    })
-    on(this.input, 'blur', () => {
-      if (this.refocusing) return
-      this.root.classList.remove('rg-focus')
-      this.commitEdit()
-      this.emit('blur')
-    })
+    on(this.input, 'focus', (e) => this.entered(e))
+    on(this.input, 'blur', (e) => this.left(e))
+  }
+
+  /** Whether the focus only moved between the cell input and the formula bar, where editing continues */
+  private between(e: FocusEvent): boolean {
+    return this.refocusing || (!!e.relatedTarget && (e.relatedTarget === this.input || e.relatedTarget === this.bar?.field))
+  }
+
+  private entered(e: FocusEvent): void {
+    if (this.between(e)) return
+    this.root.classList.add('rg-focus')
+    if (!this.active) this.selectOne(0, 0)
+    this.emit('focus')
+  }
+
+  private left(e: FocusEvent): void {
+    if (this.between(e)) return
+    this.root.classList.remove('rg-focus')
+    this.commitEdit()
+    this.emit('blur')
   }
 
   private reportClick(e: MouseEvent): void {
@@ -4299,6 +4483,7 @@ export class Grid {
     const ctrl = isMac ? e.metaKey : e.ctrlKey
     if (this.editing) {
       if (!this.editKey(e, ctrl)) return
+      this.schedule()
     } else if (!this.selectKey(e, ctrl)) return
     e.preventDefault()
     e.stopPropagation()
@@ -4329,7 +4514,8 @@ export class Grid {
           return true
         }
         if (e.altKey || ctrl) {
-          this.input.setRangeText('\n', this.input.selectionStart, this.input.selectionEnd, 'end')
+          const box = this.bar?.focused ? this.bar.field : this.input
+          box.setRangeText('\n', box.selectionStart, box.selectionEnd, 'end')
           return true
         }
         this.commitEdit(p?.items[p.index])
