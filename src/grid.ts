@@ -18,7 +18,7 @@ import { SidePanel, type PanelName } from './sidePanel'
 import { StatusBar } from './statusBar'
 import { summarize } from './summary'
 import { arrangeTree, type TreeInfo } from './tree'
-import { barOptions, barScale, drawBar, drawIcon, drawLine, heatOptions, heatScale, iconOptions, paintHeat } from './visuals'
+import { barOptions, barScale, drawBar, drawIcon, drawLine, FONT_SIZE, heatOptions, heatScale, iconOptions, paintHeat } from './visuals'
 import type {
   CellContext, CellEvent, CellFormat, CellMeta, Change, ChangeSource, Column, ColumnState, CsvOptions, DataChanges, EditorContext, Filter, FormattedCell, GridEvents, GridOptions, GridState, GroupInfo, RowsSync, SelectionStats, InvalidCell, Key, MenuItem, Option, PageState, Range, Row, Sort,
 } from './types'
@@ -107,6 +107,8 @@ const MAX_SCROLL = 15_000_000
 const ORIGIN_STEP = 100_000
 /** アイコンの分だけ文字をずらす幅。style.css の rg-marked と合わせる */
 const MARK = 20
+/** メニューに並べる文字サイズ */
+const FONT_SIZES = [8, 10, 11, 12, 14, 18, 24, 36]
 const HISTORY_LIMIT = 200
 const RESIZE_ZONE = 5
 const BORDER_ZONE = 3
@@ -1427,7 +1429,7 @@ export class Grid {
 
   /** Applies rows changed elsewhere. Needs rowId. Calls close together are drawn once. Selection, scrolling and unsaved edits stay, and it is not part of undo or the difference */
   syncRows({ upsert = [], remove = [] }: RowsSync): void {
-    if (this.opts.rowId === undefined) throw new Error('syncRows には rowId の設定が必要です')
+    if (this.opts.rowId === undefined) throw new Error('syncRows needs the rowId option')
     if (remove.length && this.queue.upsert.length) this.flushSync()
     for (const r of upsert) this.queue.upsert.push(r)
     for (const r of remove) this.queue.remove.push(r)
@@ -2529,7 +2531,7 @@ export class Grid {
       if (widths !== this.wrapWidths) this.model.autoHeights = new WeakMap()
       this.wrapWidths = widths
     }
-    const out = this.model.visualHeights(this.opts.autoRowHeight)
+    const out = this.model.visualHeights(this.opts.autoRowHeight, this.model.hasSizes ? this.sizedHeights() : undefined)
     if (this.details.size) {
       this.model.view?.forEach((s, v) => {
         const x = s < 0 && this.model.extras[-1 - s]
@@ -2537,6 +2539,36 @@ export class Grid {
       })
     }
     return out
+  }
+
+  /** ふつうの文字の scale 倍の文字が、1 行で収まる高さ */
+  private lineHeights(): (scale: number) => number {
+    const font = getComputedStyle(this.view)
+    const line = parseFloat(font.lineHeight) || parseFloat(font.fontSize) * 1.4
+    return (scale) => Math.ceil(line * scale + 4)
+  }
+
+  /** 既定の高さに入らない文字サイズのセルがある行の高さを返す関数。縦に結合したセルは、Excel と同じく数えない */
+  private sizedHeights(): (row: Row, source: number) => number | undefined {
+    const shown = new Map(this.cols.flatMap((c, i) => (this.hidden.has(c.key) || this.foldedKeys.has(c.key) ? [] : [[c.key, i] as const])))
+    const tall = this.merges.filter((m) => m.top !== m.bottom)
+    const heightOf = this.lineHeights()
+    return (row, source) => {
+      let max = 0
+      for (const [key, { fontSize = 0 }] of this.model.rowFormats(row) ?? []) {
+        const col = shown.get(key)
+        if (fontSize > max && col !== undefined && !tall.some((m) => covers(m, source, col))) max = fontSize
+      }
+      const height = heightOf(max / FONT_SIZE)
+      return height > this.opts.rowHeight ? height : undefined
+    }
+  }
+
+  /** そのセルの文字が、表のふつうの文字の何倍か */
+  private fontScale(row: number, col: number): number {
+    if (this.model.source(row) < 0 || this.model.row(row) === PENDING) return 1
+    const own = this.model.format(this.model.row(row), this.cols[col].key)?.fontSize
+    return (own || this.opts.cells?.(this.context(row, col))?.format?.fontSize || FONT_SIZE) / FONT_SIZE
   }
 
   private pen: CanvasRenderingContext2D | null = null
@@ -2552,29 +2584,33 @@ export class Grid {
 
   /** まだ測っていない行の高さを、中身から決める。どこかの高さが変わったら true */
   private measureRows(spans: Span[]): boolean {
-    const jobs: { row: number; els: HTMLElement[] }[] = []
+    const jobs: { row: number; els: HTMLElement[]; line: number }[] = []
+    const heightOf = this.lineHeights()
     for (const { from, to } of spans) {
       for (let row = from; row <= to; row++) {
         const data = this.model.row(row)
         if (!this.rowAxis.size(row) || this.model.source(row) < 0 || this.model.heights.has(this.model.source(row)) || this.model.autoHeights.has(data)) continue
         const els: HTMLElement[] = []
+        let large = 1
         this.cols.forEach((c, col) => {
           const width = this.colAxis.size(col)
           if (!width || c.renderer || c.type === 'checkbox' || c.type === 'password' || c.type === 'sparkline' || (this.merges.length && !isOneCell(this.areaOf({ row, col })))) return
           const text = this.displayText(this.read(data, c.key), c)
-          if (!text.includes('\n') && (!c.wrap || this.textWidth(text) < width - 20)) return
+          const scale = this.fontScale(row, col)
+          large = Math.max(large, scale)
+          if (!text.includes('\n') && (!c.wrap || this.textWidth(text) * scale < width - 20)) return
           const el = document.createElement('div')
           el.className = `rg-cell${c.wrap ? ' rg-wrap' : ''}`
-          el.style.cssText = `width:${width}px;visibility:hidden`
+          el.style.cssText = `width:${width}px;visibility:hidden;font-size:${scale}em`
           el.textContent = text
           els.push(el)
         })
-        jobs.push({ row, els })
+        jobs.push({ row, els, line: large > 1 ? heightOf(large) : 0 })
       }
     }
     if (!jobs.length) return false
     this.view.append(...jobs.flatMap((j) => j.els))
-    const sizes = jobs.map((j) => Math.max(this.opts.rowHeight, ...j.els.map((el) => el.offsetHeight + 8)))
+    const sizes = jobs.map((j) => Math.max(this.opts.rowHeight, j.line, ...j.els.map((el) => el.offsetHeight + 8)))
     const changed = new Map<number, number>()
     jobs.forEach((j, i) => {
       for (const el of j.els) el.remove()
@@ -3416,6 +3452,7 @@ export class Grid {
       sets = []
     }
     let structural = false
+    let resized = false
     let stale = false
     const formatted: FormattedCell[] = []
     for (const op of ops) {
@@ -3433,6 +3470,7 @@ export class Grid {
       this.model.apply(op)
       if (op.type === 'format') {
         formatted.push({ sourceRow: op.source, key: op.key, format: op.to ?? {} })
+        if (op.from?.fontSize !== op.to?.fontSize) resized = true
         continue
       }
       if (op.type === 'merge') {
@@ -3468,7 +3506,7 @@ export class Grid {
     // ページの行数がずれないように切り直す。並べ替えや絞り込みの間は、足した行がすぐ別のページへ移らないよう、次に開くまで待つ
     if ((this.nested || this.details.size) && ops.some((op) => op.type === 'insert' || op.type === 'remove' || op.type === 'move')) stale = true
     if (stale || (structural && this.opts.pagination && !this.opts.remoteData && !this.sorts.length && !this.filters.size)) this.refreshView()
-    else if (structural) this.layout()
+    else if (structural || resized) this.layout()
     else this.schedule(true)
     if (this.status && !structural && !stale) this.updateStats()
     this.syncInput()
@@ -3490,7 +3528,7 @@ export class Grid {
   }
 
   private travel(from: Command[], to: Command[], source: 'undo' | 'redo'): void {
-    if (this.group) throw new Error('batch の中では undo / redo を使えません')
+    if (this.group) throw new Error('undo and redo cannot be used inside batch')
     const cmd = from.pop()
     if (!cmd) return
     const back = invert(cmd.ops)
@@ -3659,7 +3697,7 @@ export class Grid {
       ? `min-width:${w + 1}px;max-width:${maxW}px;min-height:${h + 1}px;max-height:${maxH}px`
       : `width:${w}px;height:${h}px`
     // 固定領域の下に潜り込むよう、重なり順を場所で変える
-    s.cssText = `left:${x - 1}px;top:${y - 1}px;${box};z-index:${[2, 4, 5][pins]}`
+    s.cssText = `left:${x - 1}px;top:${y - 1}px;${box};z-index:${[2, 4, 5][pins]};font-size:${this.fontScale(area.top, area.left)}em`
     const drop = this.picker?.popup ?? this.calendar
     if (drop && this.editing) {
       const v = this.view.getBoundingClientRect()
@@ -4923,7 +4961,8 @@ export class Grid {
       const area = this.areaOf({ row: r, col })
       if (area.left !== area.right) continue
       const text = this.displayText(this.getValue(r, column.key), column)
-      for (const line of text.split('\n')) w = Math.max(w, this.textWidth(line) + (column.type === 'select' ? 34 : 18) + (column.type === 'numeric' && column.icons ? MARK : 0))
+      const scale = this.fontScale(r, col)
+      for (const line of text.split('\n')) w = Math.max(w, this.textWidth(line) * scale + (column.type === 'select' ? 34 : 18) + (column.type === 'numeric' && column.icons ? MARK : 0))
     }
     return Math.ceil(clamp(w, column.minWidth ?? 40, 600))
   }
@@ -5034,6 +5073,7 @@ export class Grid {
     const key = isMac ? '⌘' : 'Ctrl+'
     const now = this.active ? this.getFormat(this.active.row, this.cols[this.active.col].key) : {}
     const set = (f: CellFormat) => () => this.setFormat(f, undefined, 'edit')
+    const size = now.fontSize ?? FONT_SIZE
     const c = t.colors
     const none = { value: undefined, label: t.none }
     const palette = (all: [string, string][]) => [none, ...all.map(([value, label]) => ({ value, label }))]
@@ -5046,6 +5086,10 @@ export class Grid {
           { id: 'readOnly', label: t.lockCells, checked: now.readOnly, run: () => this.toggleFormat('readOnly') },
           { id: 'clearFormat', label: t.clearFormat, run: () => this.clearFormat() },
         ],
+      },
+      {
+        id: 'fontSize', label: t.fontSize, items: [...new Set([...FONT_SIZES, size])].sort((a, b) => a - b)
+          .map((v) => ({ id: `fontSize${v}`, label: String(v), checked: v === size, run: set({ fontSize: v === FONT_SIZE ? undefined : v }) })),
       },
       {
         id: 'align', label: t.align, items: [
@@ -5157,6 +5201,7 @@ function applyFormat(el: HTMLElement, f: CellFormat): void {
   if (f.bold) s.fontWeight = '700'
   if (f.italic) s.fontStyle = 'italic'
   if (f.underline) s.textDecoration = 'underline'
+  if (f.fontSize) s.fontSize = `${f.fontSize / FONT_SIZE}em`
   if (f.background) {
     s.background = f.background
     // 背景は明るい色が前提なので、暗いテーマでも文字を読めるようにする

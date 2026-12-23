@@ -727,7 +727,13 @@ const saved = JSON.stringify(grid.getFormats())
 new Grid(element, { data, columns, formats: JSON.parse(saved) })
 \`\`\`
 
-A format can set \`bold\`, \`italic\`, \`underline\`, \`color\`, \`background\`, \`align\`, \`valign\`, \`border\`, \`comment\`, \`readOnly\` and \`className\`. Use \`allowFormat: false\` and \`allowComment: false\` to remove these from the menu.
+A format can set \`bold\`, \`italic\`, \`underline\`, \`fontSize\`, \`color\`, \`background\`, \`align\`, \`valign\`, \`border\`, \`comment\`, \`readOnly\` and \`className\`. Use \`allowFormat: false\` and \`allowComment: false\` to remove these from the menu.
+
+\`fontSize\` is in points, as in Excel. 11 is the normal size of the table, so 22 is twice as large. Rows grow to fit larger text, unless their height was set by hand. For sizes from \`cells\`, turn on \`autoRowHeight\`.
+
+\`\`\`ts
+grid.setFormat({ fontSize: 16, bold: true })
+\`\`\`
 `, `
 書式の付け方は2つあります。利用者や \`setFormat\` が付けた書式はセルに残り、保存できます。\`cells\` はいまの値から見た目を決めるので、条件付き書式に向いています。
 
@@ -738,7 +744,13 @@ const saved = JSON.stringify(grid.getFormats())
 new Grid(element, { data, columns, formats: JSON.parse(saved) })
 \`\`\`
 
-書式に指定できるのは \`bold\`、\`italic\`、\`underline\`、\`color\`、\`background\`、\`align\`、\`valign\`、\`border\`、\`comment\`、\`readOnly\`、\`className\` です。メニューから外すには、\`allowFormat: false\` と \`allowComment: false\` を指定します。
+書式に指定できるのは \`bold\`、\`italic\`、\`underline\`、\`fontSize\`、\`color\`、\`background\`、\`align\`、\`valign\`、\`border\`、\`comment\`、\`readOnly\`、\`className\` です。メニューから外すには、\`allowFormat: false\` と \`allowComment: false\` を指定します。
+
+\`fontSize\` の単位は、Excel と同じポイントです。11 が表のふつうの大きさなので、22 なら 2 倍になります。大きい文字に合わせて行の高さも広がりますが、手で変えた高さはそのままです。\`cells\` で文字サイズを変えるときは、\`autoRowHeight\` を有効にしてください。
+
+\`\`\`ts
+grid.setFormat({ fontSize: 16, bold: true })
+\`\`\`
 `],
   },
   formulas: {

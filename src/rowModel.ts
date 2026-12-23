@@ -138,6 +138,8 @@ export class RowModel {
   /** 行そのものを鍵にするので、並べ替えや行の増減で番号が変わってもずれない */
   private formats = new WeakMap<Row, Map<Key, CellFormat>>()
   hasFormats = false
+  /** 文字サイズを付けたセルがあるか。なければ、行の高さを決めるときに書式を見なくて済む */
+  hasSizes = false
 
   format(row: Row, key: Key): CellFormat | undefined {
     return this.hasFormats ? this.formats.get(row)?.get(key) : undefined
@@ -153,11 +155,13 @@ export class RowModel {
     if (format) map.set(key, format)
     else map.delete(key)
     this.hasFormats = true
+    if (format?.fontSize) this.hasSizes = true
   }
 
   clearFormats(): void {
     this.formats = new WeakMap()
     this.hasFormats = false
+    this.hasSizes = false
   }
 
   /** 変更前の値。行は増減や並べ替えで番号が変わるので、行そのものを鍵にする */
@@ -257,13 +261,14 @@ export class RowModel {
     return this.extras.length ? this.extraAt.get(row) : undefined
   }
 
-  visualHeights(auto: boolean): Map<number, number> {
-    if (!this.view && !this.hidden.size && !auto) return new Map(this.heights)
+  /** fit は、手で変えても測ってもいない行の高さを返す。既定の高さでよければ undefined */
+  visualHeights(auto: boolean, fit?: (row: Row, source: number) => number | undefined): Map<number, number> {
+    if (!this.view && !this.hidden.size && !auto && !fit) return new Map(this.heights)
     const out = new Map<number, number>()
-    if (!this.heights.size && !this.hidden.size && !auto) return out
+    if (!this.heights.size && !this.hidden.size && !auto && !fit) return out
     for (let v = 0; v < this.length; v++) {
       const s = this.source(v)
-      const h = s < 0 ? undefined : this.hidden.has(this.rows[s]) ? 0 : (this.heights.get(s) ?? (auto ? this.autoHeights.get(this.rows[s]) : undefined))
+      const h = s < 0 ? undefined : this.hidden.has(this.rows[s]) ? 0 : (this.heights.get(s) ?? (auto ? this.autoHeights.get(this.rows[s]) : undefined) ?? fit?.(this.rows[s], s))
       if (h !== undefined) out.set(v, h)
     }
     return out
@@ -276,7 +281,10 @@ export class RowModel {
       writeCell(this.rows[op.source], op.key, op.to)
     } else if (op.type === 'merge') this.merges = op.to
     else if (op.type === 'move') this.move(op.from, op.count, op.to)
-    else if (op.type === 'format') this.setFormat(this.rows[op.source], op.key, op.to)
+    else if (op.type === 'format') {
+      if (op.from?.fontSize !== op.to?.fontSize) this.autoHeights.delete(this.rows[op.source])
+      this.setFormat(this.rows[op.source], op.key, op.to)
+    }
     else if (op.type === 'field') this.applyField(op.action, op.key, op.values)
     else if (op.type === 'insert') this.insert(op.items)
     else if (op.type === 'remove') this.remove(op.items)

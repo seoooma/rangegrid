@@ -191,3 +191,6 @@ export function drawLine(values: (number | null)[], o: SparklineOptions = {}): E
   if (o.color) path.style.stroke = o.color
   return el
 }
+
+/** 表のふつうの文字の大きさ（ポイント）。Excel の標準と同じ */
+export const FONT_SIZE = 11

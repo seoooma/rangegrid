@@ -49,6 +49,7 @@
   "SparklineOptions.min": "下端の値。省略時はセルごとの最小なので、行どうしを比べるときは指定する",
   "SparklineOptions.max": "上端の値。省略時はセルごとの最大",
   "CellFormat": "セルごとの書式とコメント。行に付いているので、並べ替えや行の移動でも一緒に動く",
+  "CellFormat.fontSize": "文字の大きさ。単位は Excel と同じポイント。11 が表のふつうの大きさで、22 なら 2 倍になる",
   "CellFormat.border": "各辺の CSS。例 '2px solid #333'",
   "MenuItem": "右クリックメニューと列メニューの項目。null は区切り線",
   "MenuItem.id": "標準の項目を見分ける名前",

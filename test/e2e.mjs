@@ -475,6 +475,32 @@ await test('書式: メニューとキーで付け、並べ替えと貼り付け
   await pick(0, 2, 1, 3); await press('Control+b'); assert.notEqual(await styleOf(1, 3, 'fontWeight'), '700')
   await page.evaluate(() => grid.setFormat({ readOnly: true }, { top: 0, left: 2, bottom: 0, right: 2 })); await pick(0, 2); await page.keyboard.type('q'); await press('Enter'); assert.notEqual(await val(0, 'product'), 'q')
 })
+await test('文字サイズ: メニューと setFormat で変え、行の高さと編集欄が合い、元に戻る', async () => {
+  const size = () => styleOf(0, 2, 'fontSize'); const height = async (r) => (await cellAt(r, 2)).evaluate((e) => e.offsetHeight)
+  await pick(0, 2); await page.mouse.click(...await at(0, 2), { button: 'right' }); await page.locator('.rg-popup .rg-item', { hasText: '文字サイズ' }).click()
+  assert.equal(await page.locator('.rg-popup .rg-sub:visible .rg-checked').textContent(), '11'); await page.screenshot({ path: 'test/shots/font-size-menu.png' })
+  await page.locator('.rg-popup .rg-sub:visible .rg-item', { hasText: '24' }).click(); await settle()
+  assert.deepEqual(await run(() => grid.getFormat(0, 'product')), { fontSize: 24 }); assert.ok(Math.abs(parseFloat(await size()) - 13 * 24 / 11) < 0.1); const tall = await height(0); assert.ok(tall > 40 && tall < 50, String(tall))
+  await press('F2'); assert.equal(await page.locator('.rg-input').evaluate((e) => getComputedStyle(e).fontSize), await size()); await page.screenshot({ path: 'test/shots/font-size.png' }); await press('Escape')
+  await press('Control+z'); assert.deepEqual([await size(), await height(0)], ['13px', 28]); await press('Control+y'); assert.equal(await height(0), tall)
+  await run(() => grid.setRowHeight(0, 30)); await settle(); assert.equal(await height(0), 30); await run(() => grid.setRowHeight(0, null)); await settle(); assert.equal(await height(0), tall)
+  // 縦に結合したセルでは広げない。小さい文字でも既定の高さより低くしない
+  await run(() => { grid.setFormat({ fontSize: undefined }, { top: 0, left: 2, bottom: 0, right: 2 }); grid.merge({ top: 0, left: 2, bottom: 2, right: 2 }); grid.setFormat({ fontSize: 24 }, { top: 0, left: 2, bottom: 0, right: 2 }); grid.setFormat({ fontSize: 8 }, { top: 4, left: 2, bottom: 4, right: 2 }) }); await settle()
+  assert.deepEqual([await height(0), await height(4)], [84, 28])
+  await run(() => { grid.updateOptions({ allowFormat: false }) }); await page.mouse.click(...await at(4, 2), { button: 'right' }); assert.equal(await page.locator('.rg-popup .rg-item', { hasText: '文字サイズ' }).count(), 0)
+})
+await test('文字サイズ: 隠した列と並べ替え、列幅の自動調整、autoRowHeight での cells の指定', async () => {
+  const rows = () => run(() => [0, 1].map((r) => grid.getCellRect(r, 'a').height))
+  await mount(() => ({ data: [{ a: 'wide text', b: 1 }, { a: 'x', b: 2 }], columns: [{ key: 'a', width: 110 }, { key: 'b', type: 'numeric' }], formats: [{ sourceRow: 0, key: 'b', format: { fontSize: 22 } }] }))
+  const [tall, low] = await rows(); assert.ok(tall > 38, String(tall)); assert.equal(low, 28)
+  await run(() => grid.setSort({ key: 'b', order: 'desc' })); await settle(); assert.deepEqual(await rows(), [28, tall]); await run(() => grid.setSort(null))
+  await run(() => grid.hideColumns(['b'])); await settle(); assert.deepEqual(await rows(), [28, 28])
+  const fit = () => run(() => { grid.fitColumns(['a']); return grid.getCellRect(0, 'a').width }); const before = await fit()
+  await run(() => grid.setFormat({ fontSize: 33 }, { top: 0, left: 0, bottom: 0, right: 0 })); assert.ok(await fit() > before * 1.5)
+  await mount(() => ({ autoRowHeight: true, data: [{ a: 'x' }, { a: 'x' }, { a: 'word '.repeat(6) }], columns: [{ key: 'a', width: 110, wrap: true }], cells: ({ row }) => (row === 0 ? { format: { fontSize: 22 } } : undefined) }))
+  assert.deepEqual(await rows(), [tall, 28]); const wrapped = () => run(() => grid.getCellRect(2, 'a').height); const small = await wrapped()
+  await run(() => grid.setFormat({ fontSize: 22 }, { top: 2, left: 0, bottom: 2, right: 0 })); await settle(); assert.ok(await wrapped() > small * 1.8); await run(() => grid.undo()); await settle(); assert.equal(await wrapped(), small)
+})
 await test('コメント: 付ける、重ねると出る、消す、元に戻す', async () => {
   await pick(1, 2); await press('Control+Alt+m'); await page.waitForTimeout(30); await page.keyboard.type('memo 1'); await press('Control+Enter')
   assert.equal(await page.locator('.rg-commented').count(), 1); assert.equal(await page.evaluate(() => grid.getFormat(1, 'product').comment), 'memo 1')
@@ -606,6 +632,18 @@ await test('Excel: 書き出した .xlsx を読み直すと、値、型、書式
   assert.deepEqual(r.o.columns.map((c) => c.type ?? 'text'), ['text', 'numeric', 'date', 'text', 'datetime', 'checkbox', 'text', 'text']); assert.deepEqual(r.o.columns.map((c) => [c.group, c.title].flat().filter(Boolean).join('/')).slice(0, 3), ['基本/名前', '基本/金額', '日'])
   await assert.rejects(run(() => x.readXlsx(new Blob(['nope']))), /Excel/)
   const [d] = await Promise.all([page.waitForEvent('download'), run(() => x.download('a,b', 't.csv'))]); assert.equal(d.suggestedFilename(), 't.csv')
+})
+await test('Excel: 文字サイズを書き出して読み直す。ファイルの標準と同じ大きさは付けない', async () => {
+  await mount(() => ({ data: [['a', 'b', 'c', 'd']], colHeaders: false, formats: [18, 10.5, 9999].map((fontSize, key) => ({ sourceRow: 0, key, format: { fontSize } })) }))
+  const [sizes, other] = await run(async () => {
+    const x = await import('./xlsx.js'); const read = async (b) => { const [s] = await x.readXlsx(b); return x.sheetToOptions(s).formats.map((f) => [f.key, f.format.fontSize]) }
+    const blob = await x.writeXlsx(grid, { headers: false })
+    const mine = await read(blob)
+    // 標準が 10 のファイルのつもりで読ませる
+    const parse = DOMParser.prototype.parseFromString; DOMParser.prototype.parseFromString = function (t, m) { return parse.call(this, t.replace('<sz val="11"/>', '<sz val="10"/>').replace('<sz val="18"/>', '<sz val="11"/>'), m) }
+    try { return [mine, await read(blob)] } finally { DOMParser.prototype.parseFromString = parse }
+  })
+  assert.deepEqual(sizes, [[0, 18], [1, 10.5], [2, 409]]); assert.deepEqual(other, [[0, 11], [1, 10.5], [2, 409]])
 })
 await test('アイコン、棒、折れ線: 設定だけで描き、編集に付いてくる', async () => {
   await mount(() => ({
