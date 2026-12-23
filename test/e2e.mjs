@@ -648,6 +648,46 @@ await test('Excel: アイコン、棒、折れ線を Excel の機能として書
   assert.match(xml, /manualMax="10".*?<xm:f>'rangegrid lines'!A1:C1<\/xm:f><xm:sqref>E2<\/xm:sqref>.*?!A2:C2<\/xm:f><xm:sqref>E3</); assert.match(read('xl/worksheets/sheet2.xml'), /!A3:C3<\/xm:f><xm:sqref>E1</)
   assert.match(read('xl/workbook.xml'), /name="rangegrid lines" sheetId="3" state="hidden"/); assert.match(read('xl/worksheets/sheet3.xml'), /<row r="2"><c r="A2"><v>4<\/v><\/c><c r="C2"><v>6</)
 })
+await test('ヒートマップ: 設定だけで背景に色を付け、編集とテーマに付いてくる', async () => {
+  await mount(() => ({
+    data: [{ a: 10, b: -4, c: 1, d: 5 }, { a: 20, b: 0, c: 2, d: 5 }, { a: 30, b: 8, c: 3, d: 5 }, { a: null, b: 'x', c: 9, d: 5 }],
+    columns: [
+      { key: 'a', title: 'a', type: 'numeric', readOnly: true, heatmap: { colors: ['white', 'hsl(0 100% 50%)'] } },
+      { key: 'b', type: 'numeric', heatmap: { mid: 0, colors: ['#ff0000', '#ffffff', '#000080'] } },
+      { key: 'c', type: 'numeric', heatmap: true, bar: true, validator: (v) => v !== 9 },
+      { key: 'd', type: 'numeric', heatmap: true, renderer: () => 'R' },
+    ],
+    cells: ({ row, col }) => (row === 0 && col === 0 ? { format: { background: '#00ff00' } } : row === 1 && col === 0 ? { format: { color: '#0000ff' } } : undefined),
+  }))
+  const look = (r, c) => page.locator('.rg-pane-main .rg-cell').nth(r * 4 + c).evaluate((e) => { const s = getComputedStyle(e); return [s.backgroundColor, s.color] })
+  const ink = 'rgb(27, 30, 36)'
+  assert.deepEqual([await look(0, 0), await look(1, 0), await look(2, 0)], [['rgb(255, 255, 255)', ink], ['rgb(255, 128, 128)', 'rgb(0, 0, 255)'], ['rgb(255, 0, 0)', ink]])
+  assert.deepEqual([await look(0, 1), await look(1, 1), await look(2, 1)], [['rgb(255, 0, 0)', ink], ['rgb(255, 255, 255)', ink], ['rgb(0, 0, 128)', 'rgb(255, 255, 255)']])
+  // 空、数でない値、エラー、renderer のセルには付けない
+  const heated = (r, c) => page.locator('.rg-pane-main .rg-cell').nth(r * 4 + c).evaluate((e) => e.classList.contains('rg-heat'))
+  assert.deepEqual([await heated(3, 0), await heated(3, 1), await heated(3, 2), await heated(0, 3), await heated(0, 2)], [false, false, false, false, true])
+  // 1 つ変えると、ほかの行の色も新しい範囲になる
+  await run(() => grid.setValue(2, 'a', 210)); await settle(); assert.equal((await look(1, 0))[0], 'rgb(255, 242, 242)')
+  await run(() => grid.updateOptions({ theme: 'dark' })); await settle(); assert.equal((await look(0, 0))[0], 'rgb(255, 255, 255)')
+  await page.screenshot({ path: 'test/shots/heatmap.png' })
+})
+await test('Excel: ヒートマップをカラースケールとして書き出す', async () => {
+  await mount(() => ({
+    data: [{ a: 1, b: -5, c: 3, d: 7, e: 1 }, { a: 9, b: 5, c: 4, d: 8, e: 2 }],
+    columns: [{ key: 'a', type: 'numeric', heatmap: true }, { key: 'b', type: 'numeric', bar: true, heatmap: { mid: 0, colors: ['red', '#ffffff'] } }, { key: 'c', type: 'numeric', heatmap: { colors: ['#63be7b', '#ffeb84', '#f8696b'] } }, { key: 'd', type: 'numeric', heatmap: { min: 0, colors: ['#63be7b', '#ffeb84', '#f8696b'] } }, { key: 'e', type: 'numeric', heatmap: true, renderer: () => 'R' }],
+  }))
+  const b64 = await run(async () => { const x = await import('./xlsx.js'); return btoa(String.fromCharCode(...new Uint8Array(await (await x.writeXlsx(grid)).arrayBuffer()))) })
+  await writeFile('test/shots/heatmap.xlsx', Buffer.from(b64, 'base64'))
+  const xml = execFileSync('unzip', ['-p', 'test/shots/heatmap.xlsx', 'xl/worksheets/sheet1.xml']).toString()
+  const scales = Object.fromEntries([...xml.matchAll(/sqref="(\w+):\w+"><cfRule type="colorScale" priority="\d+"><colorScale>(.*?)<\/colorScale>/g)].map((m) => [m[1], m[2]]))
+  const colors = (...all) => all.map((c) => `<color rgb="FF${c}"/>`).join('')
+  assert.deepEqual(scales, {
+    A2: `<cfvo type="min"/><cfvo type="max"/>${colors('FFFFFF', 'F8696B')}`,
+    B2: `<cfvo type="min"/><cfvo type="num" val="0"/><cfvo type="max"/>${colors('FF0000', 'FF8080', 'FFFFFF')}`,
+    C2: `<cfvo type="min"/><cfvo type="percent" val="50"/><cfvo type="max"/>${colors('63BE7B', 'FFEB84', 'F8696B')}`,
+    D2: `<cfvo type="num" val="0"/><cfvo type="formula" val="(0+MAX($D$2:$D$3))/2"/><cfvo type="max"/>${colors('63BE7B', 'FFEB84', 'F8696B')}`,
+  })
+})
 await test('ページ分け: 送る、行数を変える、並べ替え、集計と CSV は全ページ分', async () => {
   await mount(() => ({ data: Array.from({ length: 95 }, (_, i) => ({ a: i, b: 95 - i })), columns: [{ key: 'a', type: 'numeric', summary: 'sum' }, { key: 'b', type: 'numeric' }], pagination: { pageSize: 20, pageSizes: [20, 50] } }))
   await run(() => { window.pages = []; grid.on('page', (p) => pages.push(p.page)) })

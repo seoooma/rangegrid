@@ -1,4 +1,4 @@
-import type { BarOptions, IconOptions, IconSet, SparklineOptions } from './types'
+import type { BarOptions, HeatmapOptions, IconOptions, IconSet, SparklineOptions } from './types'
 
 type Level = 0 | 1 | 2
 
@@ -32,6 +32,47 @@ export function barSpan(value: number, [min, max]: [number, number]): { from: nu
   const zero = at(0)
   const end = at(value)
   return { from: Math.min(zero, end), size: Math.abs(end - zero), zero }
+}
+
+export const heatOptions = (heatmap: boolean | HeatmapOptions | undefined): HeatmapOptions | null => (heatmap === true ? {} : heatmap || null)
+
+/** 最初、中、最後の色にする値。省かれた端は列の最小と最大から、中は両端の真ん中に決める */
+export function heatScale({ min, mid, max }: HeatmapOptions, values: () => Iterable<unknown>): [number, number, number] {
+  let low = Infinity
+  let high = -Infinity
+  if (min === undefined || max === undefined) {
+    for (const v of values()) {
+      if (typeof v !== 'number' || !Number.isFinite(v)) continue
+      if (v < low) low = v
+      if (v > high) high = v
+    }
+  }
+  low = min ?? low
+  high = max ?? high
+  return [low, mid ?? (low + high) / 2, high]
+}
+
+/** 色の並びの中での位置（0〜1）。中の値がちょうど 0.5 になる */
+export function heatRate(value: number, [low, mid, high]: [number, number, number]): number {
+  if (value > mid) return high > mid ? 0.5 + Math.min((value - mid) / (high - mid), 1) / 2 : 1
+  if (value < mid) return low < mid ? 0.5 - Math.min((mid - value) / (mid - low), 1) / 2 : 0
+  return 0.5
+}
+
+type Rgb = [number, number, number]
+
+const mix = (a: Rgb, b: Rgb, rate: number) => a.map((v, i) => Math.round(v + (b[i] - v) * rate)) as Rgb
+
+/** 2 色か 3 色の並びから、位置（0〜1）の色を求める */
+export function heatColor(colors: Rgb[], rate: number): Rgb {
+  if (colors.length < 3) return mix(colors[0], colors[1], rate)
+  return rate < 0.5 ? mix(colors[0], colors[1], rate * 2) : mix(colors[1], colors[2], rate * 2 - 1)
+}
+
+/** 背景の上で読みやすい方の文字色 */
+export function inkOn(back: Rgb): string {
+  const [r, g, b] = back.map((v) => (v <= 10 ? v / 3294.6 : ((v / 255 + 0.055) / 1.055) ** 2.4))
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b > 0.2 ? '#1b1e24' : '#fff'
 }
 
 /** 100 × 100 の中に描く折れ線。null の所は線を切る */
@@ -82,6 +123,36 @@ function svg(className: string, box: string, d: string): [SVGElement, SVGElement
   path.setAttribute('d', d)
   el.append(path)
   return [el, path]
+}
+
+const known = new Map<string, Rgb>()
+let canvas: CanvasRenderingContext2D | null = null
+
+/** CSS の色を、白の上に塗ったときの赤、緑、青にする。色の名前や hsl() も読めるように、ブラウザに塗らせて調べる */
+export function rgbOf(css: string): Rgb {
+  let rgb = known.get(css)
+  if (rgb) return rgb
+  if (!canvas) {
+    const el = document.createElement('canvas')
+    el.width = el.height = 1
+    canvas = el.getContext('2d', { willReadFrequently: true })!
+  }
+  for (const color of ['#fff', css]) {
+    canvas.fillStyle = color
+    canvas.fillRect(0, 0, 1, 1)
+  }
+  const [r, g, b] = canvas.getImageData(0, 0, 1, 1).data
+  known.set(css, (rgb = [r, g, b]))
+  return rgb
+}
+
+/** 背景を値に応じた色にする。色の指定がなければ、テーマに合わせて style.css が塗る */
+export function paintHeat(el: HTMLElement, value: number, { colors }: HeatmapOptions, scale: [number, number, number]): void {
+  const rate = heatRate(value, scale)
+  if (!colors) return el.style.setProperty('--rg-rate', `${(rate * 100).toFixed(1)}%`)
+  const back = heatColor(colors.map(rgbOf), rate)
+  el.style.setProperty('--rg-fill', `rgb(${back})`)
+  el.style.setProperty('--rg-fill-ink', inkOn(back))
 }
 
 export function drawIcon(value: number, o: IconOptions, alone: boolean): Element {

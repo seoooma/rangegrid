@@ -2,7 +2,7 @@ import { isEmpty, isNumbers, parseNumbers, safeUrl, toOption } from './cellTypes
 import { columnName, isFormula, rewriteRefs, shiftFormula } from './formula'
 import type { Grid } from './grid'
 import type { CellFormat, Column, FormattedCell, GridOptions, Range } from './types'
-import { barOptions, iconOptions } from './visuals'
+import { barOptions, heatColor, heatOptions, iconOptions, rgbOf } from './visuals'
 import { unzip, zip } from './zip'
 
 export interface XlsxWriteOptions {
@@ -40,6 +40,8 @@ const PKG = 'http://schemas.openxmlformats.org/package/2006'
 const two = (n: number) => String(n).padStart(2, '0')
 
 const refOf = (row: number, col: number) => `${columnName(col)}${row + 1}`
+
+const absOf = (row: number, col: number) => `$${columnName(col)}$${row + 1}`
 
 function readRef(ref: string): { row: number; col: number } {
   const m = /^\$?([A-Z]+)\$?(\d+)$/.exec(ref)
@@ -162,7 +164,7 @@ class Lines {
 
 const ICON_SETS = { arrows: '3Arrows', triangles: '3Triangles', lights: '3TrafficLights1', marks: '3Symbols2' } as const
 
-/** アイコンと棒を、Excel の条件付き書式にする。ext は Excel 2010 からの書き方で、三角のアイコンと、棒の単色や負の色に要る */
+/** アイコン、棒、ヒートマップを、Excel の条件付き書式にする。ext は Excel 2010 からの書き方で、三角のアイコンと、棒の単色や負の色に要る */
 function conditionalXml(columns: Column[], top: number, bottom: number, sheet: number): { main: string; ext: string } {
   const main: string[] = []
   const ext: string[] = []
@@ -191,6 +193,20 @@ function conditionalXml(columns: Column[], top: number, bottom: number, sheet: n
       const show = bar.showValue === false ? ' showValue="0"' : ''
       put(`<cfRule type="dataBar" priority="${priority}"><dataBar${show}>${end(min, 'min')}${end(max, 'max')}<color rgb="${argb(bar.color) ?? 'FFBACFF1'}"/></dataBar><extLst><ext xmlns:x14="${X14}" uri="{B025F937-C7B1-47D3-B67F-A62EFF666E3E}"><x14:id>${guid()}</x14:id></ext></extLst></cfRule>`)
       putExt(`<x14:cfRule type="dataBar" id="${guid()}"><x14:dataBar minLength="0" maxLength="100"${show} gradient="0">${endExt(min, 'autoMin')}${endExt(max, 'autoMax')}<x14:negativeFillColor rgb="${argb(bar.negativeColor) ?? 'FFF2C4C0'}"/><x14:axisColor rgb="FF808080"/></x14:dataBar></x14:cfRule>`)
+    }
+    const heat = heatOptions(c.heatmap)
+    if (heat) {
+      priority++
+      const { min, mid, max } = heat
+      const colors = (heat.colors ?? ['#ffffff', '#f8696b']).map(rgbOf)
+      const three = colors.length > 2 || mid !== undefined
+      const end = (v: number | undefined, auto: string) => (v === undefined ? `<cfvo type="${auto}"/>` : `<cfvo type="num" val="${v}"/>`)
+      // Excel の割合は、決めた端ではなく列の値から数えるので、端を決めたときの真ん中は式にする
+      const cells = `${absOf(top, x)}:${absOf(bottom, x)}`
+      const half = min === undefined && max === undefined ? '<cfvo type="percent" val="50"/>' : `<cfvo type="formula" val="(${min ?? `MIN(${cells})`}+${max ?? `MAX(${cells})`})/2"/>`
+      const middle = !three ? '' : mid === undefined ? half : `<cfvo type="num" val="${mid}"/>`
+      const steps = three ? [0, 0.5, 1] : [0, 1]
+      put(`<cfRule type="colorScale" priority="${priority}"><colorScale>${end(min, 'min')}${middle}${end(max, 'max')}${steps.map((rate) => `<color rgb="${argb(`rgb(${heatColor(colors, rate)})`)}"/>`).join('')}</colorScale></cfRule>`)
     }
   })
   return { main: main.join(''), ext: ext.length ? `<ext xmlns:x14="${X14}" uri="{78C0D931-6437-407d-A8EE-F0AAD7539E65}"><x14:conditionalFormattings>${ext.join('')}</x14:conditionalFormattings></ext>` : '' }

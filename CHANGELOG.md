@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Heatmaps: `heatmap` of a column colors the background by the value. `writeXlsx` keeps them as color scales of Excel
+
 ## 0.8.0
 
 - Icons (`icons`), bars (`bar`) and lines (`type: 'sparkline'`) in cells, with column settings alone. `writeXlsx` keeps them as icon sets, data bars and sparklines of Excel
