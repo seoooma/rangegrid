@@ -132,6 +132,7 @@ output:empty{display:none}
 .setting p{grid-column:1/-1;margin:0;font-size:14px;line-height:1.5;color:var(--sub)}
 .setting .note{color:var(--ink)}
 .setting select,.setting input[type=number],.setting input[type=text]{min-height:40px;width:170px;padding:0 10px;font:inherit;font-size:16px;color:inherit;background:var(--bg);border:1px solid var(--line);border-radius:4px}
+.setting>select+input[type=number]{grid-column:2}.setting>input[hidden]{display:none}
 .setting>button{min-height:40px;font-size:14px}
 .used{grid-column:1/-1;display:flex;align-items:center;gap:4px;margin-top:4px}
 .used .small{flex:none}

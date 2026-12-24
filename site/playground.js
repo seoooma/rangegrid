@@ -229,6 +229,7 @@ export function playground(kit) {
     let last = null
     const put = (value) => { const old = now(); if (old !== undefined && value === null) last = old; write(kind, item.name, value) }
     let input, sync
+    const extra = []
     if (how.kind === 'switch') {
       input = el('input', { type: 'checkbox', className: 'switch' })
       const on = () => { const v = now() ?? how.def; return v !== undefined && v !== 'false' }
@@ -256,12 +257,28 @@ export function playground(kit) {
       const name = how.choices.find(([, code]) => code === how.def)
       input.append(new Option(how.def === undefined ? t('Not set', '指定なし') : t(`Default (${name ? pick(name[0]) : how.def})`, `既定（${name ? pick(name[0]) : how.def}）`), ''))
       for (const [title, code] of how.choices) if (code !== how.def) input.append(new Option(pick(title), code))
+      // Settings such as width also take a number, typed in a box that appears next to the list
+      const amount = how.number ? el('input', { type: 'number', step: 'any', hidden: true }) : null
+      if (amount) {
+        input.append(new Option(t('Number…', '数値を入れる…'), 'number'))
+        amount.setAttribute('aria-label', t(`${item.name} as a number`, `${item.name} の数値`))
+        amount.oninput = () => { if (amount.value !== '' && amount.validity.valid) put(String(Number(amount.value))) }
+        extra.push(amount)
+      }
       const own = new Option(t('Written in the code', 'コードに書いた値'), 'own')
       const flat = (s) => s?.replace(/\s+/g, ' ')
-      input.onchange = () => { if (input.value !== 'own') put(input.value || null) }
+      input.onchange = () => {
+        if (input.value === 'number') { amount.hidden = false; amount.focus() } else if (input.value !== 'own') put(input.value || null)
+      }
       sync = () => {
         const v = now()
-        const found = v === undefined ? input.options[0] : [...input.options].find((o) => o !== own && o.value && flat(o.value) === flat(v))
+        const count = amount && v !== undefined && !Number.isNaN(Number(v))
+        if (amount) {
+          amount.hidden = !count
+          if (document.activeElement !== amount) amount.value = count ? v : ''
+          if (count) { own.remove(); input.value = 'number'; return }
+        }
+        const found = v === undefined ? input.options[0] : [...input.options].find((o) => o !== own && o.value && o.value !== 'number' && flat(o.value) === flat(v))
         if (found) own.remove()
         else input.append(own)
         input.value = found ? found.value : 'own'
@@ -281,7 +298,7 @@ export function playground(kit) {
     const remove = button(t('Remove', '外す'), () => put(null), { className: 'small' })
     remove.setAttribute('aria-label', t(`Remove ${item.name}`, `${item.name} を外す`))
     const used = el('div', { className: 'used' }, chip, remove)
-    const node = el('div', { className: 'setting' }, label, input, ...(item.en && !note ? [el('p', { textContent: t(item.en, item.ja) })] : []), ...(note ? [note] : []), ...(swatches ? [swatches] : []), used, ...(more ? [more] : []))
+    const node = el('div', { className: 'setting' }, label, input, ...extra, ...(item.en && !note ? [el('p', { textContent: t(item.en, item.ja) })] : []), ...(note ? [note] : []), ...(swatches ? [swatches] : []), used, ...(more ? [more] : []))
     node.dataset.name = item.name
     const words = `${item.name} ${item.en ?? ''} ${item.ja ?? ''} ${parts.map((p) => p.words).join(' ')}`.toLowerCase()
     return {

@@ -22,7 +22,7 @@ export const columnGroups = [
 ]
 
 /** Used while the name is not in the code, where the types give no default */
-const DEFAULTS = { strict: 'true' }
+const DEFAULTS = { strict: 'true', gridLines: 'true' }
 
 /**
  * Values to try, for settings that need more than a switch or a number: [title, code].
