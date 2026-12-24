@@ -171,7 +171,7 @@ export function control(kind, item, context) {
   if (parts.length === 2 && literals.length === 2 && literals.includes('true')) return { kind: 'switch', def }
   if (parts.length === 1 && parts[0] === 'number') return { kind: 'number', def }
   if (literals.length || tries.length) {
-    const named = (x) => (kind === 'columns' && item.name === 'type' && typeNames[x] ? typeNames[x].map((w) => `${w} (${x})`) : [x])
+    const named = (x) => (kind === 'columns' && item.name === 'type' && typeNames[x] ? typeNames[x].map((w) => `${x}: ${w}`) : [x])
     const words = { true: ['On', 'オン'], false: ['Off', 'オフ'] }
     return { kind: 'choice', def, number: parts.includes('number'), choices: [...literals.map((x) => [words[x] ?? named(x.slice(1, -1)), x]), ...tries.filter(([, code]) => !literals.includes(code))] }
   }
