@@ -804,6 +804,36 @@ await test('column widths: fill the space, fit the content, minimum', async () =
   assert.equal((await w()).reduce((a, b) => a + b, 0), g - side); await run(() => grid.updateOptions({ stretchCols: undefined })); await run(() => grid.fitColumns()); await settle(); const [b, a] = await w(); assert.equal(b, 90); assert.ok(a > 200 && a < 400)
   await run(() => grid.setColumnWidth('b', 10)); await settle(); assert.equal((await w())[0], 90)
 })
+await test('required and readOnly as functions follow the other cells of the row', async () => {
+  await mount(() => ({
+    data: [{ name: 'x', qty: null, done: false }, { name: null, qty: null, done: false }, { name: 'z', qty: 3, done: true }],
+    columns: [{ key: 'name', width: 110 }, { key: 'qty', type: 'numeric', width: 140, required: ({ rowData }) => !!rowData.name, readOnly: ({ rowData }) => rowData.done, validator: (v) => v !== 0 || 'zero' }, { key: 'done', type: 'checkbox', width: 170 }],
+  }))
+  const look = () => page.locator('.rg-pane-main .rg-cell').evaluateAll((all) => [1, 4, 7].map((i) => ['invalid', 'readonly'].filter((c) => all[i].classList.contains(`rg-${c}`)).join()))
+  assert.deepEqual(await look(), ['invalid', '', 'readonly']); assert.deepEqual(await run(() => grid.validate().map((e) => [e.row, e.key, e.message])), [[0, 'qty', '入力してください']])
+  // Typing a name marks the empty quantity at once, and undo takes the mark away
+  await pick(1, 0); await page.keyboard.type('y'); await press('Enter'); assert.deepEqual(await look(), ['invalid', 'invalid', 'readonly'])
+  await press('Control+z'); assert.deepEqual(await look(), ['invalid', '', 'readonly'])
+  await pick(0, 0); await press('Delete'); assert.deepEqual(await look(), ['', '', 'readonly'])
+  // The lock stops typing, clearing and pasting, and opens with the checkbox
+  await pick(2, 1); await page.keyboard.type('9'); await press('Enter'); await pick(2, 1); await press('Delete'); await setClip('8'); await press('Control+v'); assert.equal(await val(2, 'qty'), 3)
+  await pick(2, 2); await press('Space'); assert.deepEqual(await look(), ['', '', '']); await pick(2, 1); await page.keyboard.type('0'); await press('Enter'); assert.equal(await run(() => grid.getError(2, 'qty')), 'zero')
+  // Only a column that is never locked can be renamed
+  await openMenu('name'); assert.equal(await page.getByText('列名を変更').count(), 1); await press('Escape'); await openMenu('qty'); assert.equal(await page.getByText('列名を変更').count(), 0); await press('Escape')
+  // Nor can users change its type. setColumnType can, and keeps the rules
+  const canType = async (col) => { await pick(0, col); return await page.locator('.rg-toolbar [data-item=columnType]').getAttribute('aria-disabled') !== 'true' }
+  await run(() => grid.updateOptions({ toolbar: true })); await settle(); assert.deepEqual([await canType(0), await canType(1)], [true, false])
+  await run(() => { grid.setValues([{ row: 0, key: 'name', value: 'x' }, { row: 0, key: 'done', value: true }]); grid.setColumnType('qty', 'text') }); await settle()
+  assert.equal(await run(() => grid.getError(0, 'qty')), '入力してください'); await pick(0, 1); await page.keyboard.type('5'); await press('Enter'); assert.equal(await val(0, 'qty'), null)
+  await run(() => grid.updateOptions({ groupBy: ['done'] })); assert.deepEqual(await run(() => [grid.getError(0, 'qty'), grid.getError(-1, 'qty')]), ['', ''])
+})
+await test('allowInvalid: false checks each row as it will be after the change', async () => {
+  await mount(() => ({ allowInvalid: false, data: [{ name: 'x', qty: 1 }, { name: null, qty: null }], columns: [{ key: 'name', width: 110 }, { key: 'qty', type: 'numeric', width: 140, required: ({ rowData }) => !!rowData.name }] }))
+  await pick(0, 1); await press('Delete'); assert.equal(await val(0, 'qty'), 1)
+  await pick(0, 0, 0, 1); await press('Delete'); assert.deepEqual(await run(() => grid.getRow(0)), { name: null, qty: null })
+  await press('Control+z'); assert.deepEqual(await run(() => grid.getRow(0)), { name: 'x', qty: 1 })
+  await setClip('y\tabc'); await pick(1, 0); await press('Control+v'); assert.deepEqual(await run(() => grid.getRow(1)), { name: 'y', qty: null })
+})
 await test('API: load more, errors, positions, CSV, custom labels, cancel sorting', async () => {
   await mount(() => ({ data: [{ a: '=1+1', b: -2 }], columns: [{ key: 'a', required: true, width: 110 }, { key: 'b', type: 'numeric', width: 140 }], labels: { copy: '写す' }, beforeSort: () => false }))
   await run(() => grid.appendData([{ a: null, b: 3 }])); assert.deepEqual(await run(() => [grid.rowCount, grid.isDirty, grid.canUndo, grid.getError(1, 'a'), grid.getError(0, 'a')]), [2, false, false, '入力してください', ''])

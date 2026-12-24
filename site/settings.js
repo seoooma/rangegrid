@@ -24,6 +24,13 @@ export const columnGroups = [
 /** Used while the name is not in the code, where the types give no default */
 const DEFAULTS = { type: `'text'`, strict: 'true', gridLines: 'true' }
 
+/** Code that reads another column of a row, such as .name. The first one is often a number that is always there, so the second is used. undefined if there is none */
+const other = ({ keys, column }) => {
+  const others = keys.filter((k) => k.replace(/^'|'$/g, '') !== String(column) && !k.includes('.'))
+  const key = others[1] ?? others[0]
+  return key && (/^'[A-Za-z_$][\w$]*'$/.test(key) ? `.${key.slice(1, -1)}` : `[${key}]`)
+}
+
 /**
  * Values to try, for settings that need more than a switch or a number: [title, code].
  * The code can be a function of { t, keys, column, type }: keys has the keys of all columns as code, column is the chosen column, and type is the type of the setting.
@@ -62,6 +69,8 @@ const examples = {
     dataSource: [[['1,000 rows in blocks', '1,000行を分けて読む'], ({ keys }) => `{\n  getRows: async ({ start, end }) => {\n    const rows = Array.from({ length: Math.min(end, 1000) - start }, (_, i) => ({ ${keys[0]}: start + i + 1 }))\n    return { rows, total: 1000 }\n  },\n}`]],
   },
   columns: {
+    required: [[['When another cell has a value', 'ほかのセルに値があるとき'], (context) => other(context) && `({ rowData }) => !!rowData${other(context)}`]],
+    readOnly: [[['While another cell is empty', 'ほかのセルが空のあいだ'], (context) => other(context) && `({ rowData }) => !rowData${other(context)}`]],
     validator: [
       [['1 or more', '1以上'], ({ t }) => `(v) => v === null || v > 0 || '${t('Enter 1 or more', '1以上にしてください')}'`],
       [['0 to 100', '0から100'], ({ t }) => `(v) => v === null || (v >= 0 && v <= 100) || '${t('Enter 0 to 100', '0から100で入力してください')}'`],

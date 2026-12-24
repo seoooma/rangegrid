@@ -27,8 +27,8 @@ export interface Column {
   minWidth?: number
   /** Largest width, for 'auto' and dragging. 'auto' stops at 400 by default, or 300 with wrap */
   maxWidth?: number
-  /** Blocks editing by the user */
-  readOnly?: boolean
+  /** Blocks editing by the user. A function decides for each row */
+  readOnly?: boolean | ((ctx: CellContext) => boolean)
   /** Horizontal alignment. Numbers are right-aligned by default */
   align?: 'left' | 'center' | 'right'
   /** How numbers and dates are shown. Either a format as in Excel, such as '#,##0.00', '0%', '"$"#,##0' or 'yyyy/m/d', or the options of Intl.NumberFormat (for type 'numeric') or Intl.DateTimeFormat (for type 'date', 'time' and 'datetime'), such as { style: 'currency', currency: 'USD' } or { dateStyle: 'medium' }. The stored value does not change */
@@ -53,8 +53,8 @@ export interface Column {
   placeholder?: string
   /** Longest text a user can type */
   maxLength?: number
-  /** Treats an empty cell as an error */
-  required?: boolean
+  /** Treats an empty cell as an error. A function decides for each row, for example from another cell */
+  required?: boolean | ((ctx: CellContext) => boolean)
   /** Wraps long text */
   wrap?: boolean
   /** For 'select': false also accepts values that are not in the options */

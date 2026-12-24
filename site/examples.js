@@ -195,6 +195,22 @@ export const examples = {
       } },
     ],
   },
+  rowRules: {
+    options: (t) => ({
+      data: [
+        { item: t('Paper', '用紙'), qty: 10, shipped: true },
+        { item: t('Ink', 'インク'), qty: null, shipped: false },
+        { item: null, qty: null, shipped: false },
+      ],
+      columns: [
+        { key: 'item', title: t('Item', '品名'), width: 140 },
+        { key: 'qty', title: t('Qty', '数量'), type: 'numeric', width: 100,
+          required: ({ rowData }) => !!rowData.item, // Only when the row has an item
+          readOnly: ({ rowData }) => rowData.shipped }, // No changes after shipping
+        { key: 'shipped', title: t('Shipped', '出荷済み'), type: 'checkbox', width: 100 },
+      ],
+    }),
+  },
   custom: {
     options: (t) => ({
       data: [
