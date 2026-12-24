@@ -8,7 +8,8 @@ import { reference } from './reference.js'
 import { control, events, grouped, hooks, partsOf, settingAt, suggest, typeNotes, unknownNames } from './settings.js'
 
 let current = samples[0]
-let tab = 'code'
+/** What the right side shows: options and columns are the two lists of settings, code is the text that they write */
+let tab = 'options'
 let codeShown = true
 /** Code changed on this visit, by sample and language */
 const kept = new Map()
@@ -64,7 +65,7 @@ export function playground(kit) {
   function showCode(on) {
     codeShown = on
     main.classList.toggle('no-code', !on)
-    codeSwitch.textContent = on ? t('Hide code', 'コードを隠す') : t('Show code', 'コードを表示')
+    codeSwitch.textContent = on ? t('Hide panel', '編集欄を隠す') : t('Show panel', '編集欄を表示')
     codeSwitch.setAttribute('aria-expanded', String(on))
     sayWidth()
   }
@@ -72,7 +73,7 @@ export function playground(kit) {
   splitter.setAttribute('role', 'separator')
   splitter.setAttribute('aria-orientation', 'vertical')
   splitter.setAttribute('aria-controls', panel.id)
-  splitter.setAttribute('aria-label', t('Width of the code', 'コード欄の幅'))
+  splitter.setAttribute('aria-label', t('Width of the settings and code', '設定とコードの欄の幅'))
   /** The style sheet keeps the width within the window. null goes back to the first width */
   function setWidth(px, save = true) {
     if (px === null) main.style.removeProperty('--side')
@@ -102,8 +103,8 @@ export function playground(kit) {
   if (Number(kit.store.get('code-width'))) setWidth(Number(kit.store.get('code-width')), false)
   const problem = el('p', { className: 'problem', hidden: true })
   problem.setAttribute('role', 'alert')
-  const views = { code: el('div', { className: 'view' }), data: el('div', { className: 'view' }), options: el('div', { className: 'view' }), columns: el('div', { className: 'view' }) }
-  const TITLES = { code: t('Code', 'コード'), data: t('Data', 'データ'), options: t('Grid', '表の設定'), columns: t('Columns', '列の設定') }
+  const views = { options: el('div', { className: 'view' }), columns: el('div', { className: 'view' }), code: el('div', { className: 'view' }) }
+  const TITLES = { options: t('Grid', '表'), columns: t('Columns', '列'), code: t('Code', 'コード'), data: t('Data', 'データ') }
   /** Below the grid: the selected column, or the log. The height stays the same, so that the grid does not jump */
   const foot = el('div', { className: 'foot-view' }, inspector, out)
   const footHeads = el('div', { className: 'foot-heads' })
@@ -121,23 +122,34 @@ export function playground(kit) {
   function countLog(n) { logged = n; count.textContent = n ? ` ${n > 99 ? '99+' : n}` : '' }
   function openFoot(node) { for (const [x, b] of footTabs) { x.hidden = x !== node; b.setAttribute('aria-selected', String(x === node)) } }
   openFoot(inspector)
-  const heads = el('div', { className: 'heads' })
-  heads.setAttribute('role', 'tablist')
-  for (const [id, text] of Object.entries(TITLES)) {
-    const b = button(text, () => open(id), { id: `tab-${id}` })
-    b.setAttribute('role', 'tab')
-    b.setAttribute('aria-controls', `view-${id}`)
-    heads.append(b)
-    views[id].id = `view-${id}`
-    views[id].setAttribute('role', 'tabpanel')
-    views[id].setAttribute('aria-labelledby', `tab-${id}`)
+  /** Tabs that open one of ids each. The arrow keys move between them */
+  function tabList(className, label, list) {
+    const box = el('div', { className })
+    box.setAttribute('role', 'tablist')
+    box.setAttribute('aria-label', label)
+    for (const [name, text, run, panel] of list) {
+      const b = button(text, run, { id: `tab-${name}` })
+      b.setAttribute('role', 'tab')
+      b.setAttribute('aria-controls', panel.id = `view-${name}`)
+      panel.setAttribute('role', 'tabpanel')
+      panel.setAttribute('aria-labelledby', b.id)
+      box.append(b)
+    }
+    box.onkeydown = (e) => {
+      const step = { ArrowRight: 1, ArrowLeft: -1 }[e.key], all = [...box.children]
+      if (!step) return
+      const next = all[(all.indexOf(document.activeElement) + step + all.length) % all.length]
+      next.click()
+      next.focus()
+    }
+    return box
   }
-  heads.onkeydown = (e) => {
-    const all = Object.keys(TITLES), step = { ArrowRight: 1, ArrowLeft: -1 }[e.key]
-    if (!step) return
-    open(all[(all.indexOf(tab) + step + all.length) % all.length])
-    heads.querySelector('[aria-selected=true]').focus()
-  }
+  const mark = (box, id) => { for (const b of box.children) { b.setAttribute('aria-selected', String(b.id === `tab-${id}`)); b.tabIndex = b.id === `tab-${id}` ? 0 : -1 } }
+  // The code holds the settings of the grid, of its columns and the data. So the lists are one tab, and all of the code is the other
+  let kind = 'options'
+  const kinds = tabList('kinds', t('Settings', '設定'), ['options', 'columns'].map((id) => [id, TITLES[id], () => open(id), views[id]]))
+  const settings = el('div', { className: 'settings' }, kinds, views.options, views.columns)
+  const heads = tabList('heads', t('Settings and code', '設定とコード'), [['settings', t('Settings', '設定'), () => open(kind), settings], ['code', TITLES.code, () => open('code'), views.code]])
 
   // ---------------------------------------------------------------- State
 
@@ -170,6 +182,7 @@ export function playground(kit) {
     const at = error instanceof SyntaxError ? lib.findSyntaxError(text) : -1
     const line = at < 0 ? 0 : text.slice(0, at).split('\n').length
     editor.mark(at < 0 ? [] : [{ from: at, to: at + 1, severity: 'error', message: error.message }])
+    if (id === 'data') dataBox.open = true
     problem.hidden = false
     problem.replaceChildren(`${TITLES[id]}${line ? t(`, line ${line}`, ` ${line}行目`) : ''}: ${error.message}. `, t('The grid shows the last version that worked.', '表は、最後に動いた内容のままです。'))
   }
@@ -232,6 +245,7 @@ export function playground(kit) {
     ran = { code, data }
     problem.hidden = true
     warn()
+    sayData()
     if (selection && !fresh && (same || names)) grid.select(selection)
     else if (!grid.getSelection().length) grid.select((innerWidth > 700 && current.select) || { top: 0, left: 0 })
     inspect()
@@ -253,6 +267,7 @@ export function playground(kit) {
     clearTimeout(runTimer)
     if (now) run()
     else runTimer = setTimeout(run, 450)
+    sayData()
     for (const row of rowsOfSettings) row.sync()
   }
   function readCode() {
@@ -543,19 +558,19 @@ export function playground(kit) {
   const reveal = (id, name) => { showCode(true); open(id, name) }
   function open(id, name) {
     tab = id
-    for (const [key, view] of Object.entries(views)) {
-      view.hidden = key !== id
-      const head = heads.querySelector(`#tab-${key}`)
-      head.setAttribute('aria-selected', String(key === id))
-      head.tabIndex = key === id ? 0 : -1
-    }
+    if (id !== 'code') kind = id
+    for (const [key, view] of Object.entries(views)) view.hidden = key !== id
+    settings.hidden = id === 'code'
+    mark(heads, id === 'code' ? 'code' : 'settings')
+    mark(kinds, kind)
     if (!codeEditor) return
-    if (id === 'options' || id === 'columns') {
+    if (id !== 'code') {
       if (name) filters[id] = { words: '', only: false }
       drawSettings(id)
     } else {
       rowsOfSettings = []
-      ;(id === 'code' ? codeEditor : dataEditor).refresh()
+      codeEditor.refresh()
+      dataEditor.refresh()
     }
     const node = name && views[id].querySelector(`[data-name="${CSS.escape(name)}"]`)
     if (!node) return
@@ -564,7 +579,7 @@ export function playground(kit) {
     // Beside the grid the list scrolls by itself. Below it, on narrow screens, the page does
     const view = views[id]
     if (view.scrollHeight > view.clientHeight + 1) view.scrollTop += node.getBoundingClientRect().top - view.getBoundingClientRect().top - 60
-    else scrollBy(0, node.getBoundingClientRect().top - heads.offsetHeight - (stage.getBoundingClientRect().height + 24))
+    else scrollBy(0, node.getBoundingClientRect().top - heads.offsetHeight - kinds.offsetHeight - (stage.getBoundingClientRect().height + 24))
     node.classList.add('flash')
     setTimeout(() => node.classList.remove('flash'), 1600)
   }
@@ -672,7 +687,7 @@ export function playground(kit) {
 
   // ---------------------------------------------------------------- Buttons
 
-  const reset = button(t('Reset', '元に戻す'), () => { codeEditor.replace(base.code); dataEditor.replace(base.data); changed(true); if (tab === 'options' || tab === 'columns') drawSettings(tab) }, { disabled: true })
+  const reset = button(t('Reset', '元に戻す'), () => { codeEditor.replace(base.code); dataEditor.replace(base.data); changed(true); if (tab !== 'code') drawSettings(tab) }, { disabled: true })
   function wholeCode() {
     const locales = /\blocale:/.test(codeEditor.text) || lang !== 'en'
     return `import { Grid${locales ? ', registerLocales' : ''} } from 'rangegrid'\n${locales ? `import { locales } from 'rangegrid/locales'\n` : ''}import 'rangegrid/style.css'\n\n${locales ? 'registerLocales(locales)\n' : ''}const element = document.getElementById('grid') // ${t('Give it a height', '高さを決めておく')}\n\n${dataEditor.text.trim()}\n\n${codeEditor.text.trim()}\n`.replace(/\n{3,}/g, '\n\n')
@@ -767,6 +782,8 @@ export function playground(kit) {
     codeEditor?.destroy()
     dataEditor?.destroy()
     codeEditor = dataEditor = null
+    rows = []
+    dataBox.open = now.data.trim().split('\n').length <= 12
     codeEditor = lib.createEditor({ parent: codeHost, doc: now.code, label: TITLES.code, onChange: () => changed(), suggest: (at) => suggest(at, t), describe: (path) => { const x = settingAt(path); return x?.en && t(x.en, x.ja) } })
     dataEditor = lib.createEditor({ parent: dataHost, doc: now.data, label: TITLES.data, onChange: () => changed() })
     changed(true)
@@ -784,8 +801,18 @@ export function playground(kit) {
   }
   const codeHost = el('div', { className: 'editor' }), dataHost = el('div', { className: 'editor' })
   codeTools.append(kit.copy(() => wholeCode()), reset)
-  views.code.append(codeHost)
-  views.data.append(el('div', { className: 'bar' }, button(t('Write the current rows as code', '表の今の行をコードにする'), writeRows)), el('p', { className: 'hint', textContent: t('Brings cells, merges and formats edited in the grid into the code, up to 200 rows.', '表で直した値、結合、書式をコードに取り込みます。200行までです。') }), dataHost)
+  // The data can be long, so it folds into one line above the settings that use it
+  const dataLine = el('code'), dataCount = el('span')
+  const dataBox = el('details', { className: 'data-box' }, el('summary', {}, el('b', { textContent: TITLES.data }), dataLine, dataCount),
+    el('div', { className: 'bar' }, button(t('Write the current rows as code', '表の今の行をコードにする'), writeRows, { className: 'small' }), el('span', { className: 'hint', textContent: t('Brings cells, merges and formats edited in the grid into the code, up to 200 rows.', '表で直した値、結合、書式をコードに取り込みます。200行までです。') })), dataHost)
+  dataBox.ontoggle = () => { if (dataBox.open) dataEditor?.refresh() }
+  /** The folded line still says where the rows come from, and how many there are */
+  function sayData() {
+    const text = dataEditor.text
+    dataLine.textContent = short(/^const data\b.*/m.exec(text)?.[0] ?? text.trim().split('\n')[0])
+    dataCount.textContent = rows.length ? t(`${rows.length.toLocaleString('en')} rows`, `${rows.length.toLocaleString('en')} 行`) : ''
+  }
+  views.code.append(dataBox, codeHost)
   open(tab)
   drawTabs()
 
@@ -798,7 +825,7 @@ export function playground(kit) {
   tools.append(opener)
   main.append(picker,
     el('section', { className: 'show' }, el('div', { className: 'row' }, title, tools), stage, footHeads, foot), panel)
-  panel.append(splitter, el('div', { className: 'row' }, heads), problem, ...Object.values(views))
+  panel.append(splitter, el('div', { className: 'row' }, heads), problem, settings, views.code)
   showCode(codeShown)
   requestAnimationFrame(sayWidth)
   unfold()

@@ -99,7 +99,7 @@ await writeFile('API.md', `<!-- scripts/site.mjs -->\n${out.join('\n\n')}\n`)
 
 await rm('site-dist', { recursive: true, force: true })
 await mkdir('site-dist/lib', { recursive: true })
-for (const f of ['index.html', 'site.css', 'site.js', 'pages.js', 'examples.js', 'samples.js', 'settings.js', 'playground.js', 'reference.js']) await cp(`site/${f}`, `site-dist/${f}`)
+for (const f of ['index.html', 'icon.svg', 'icon.png', 'apple-touch-icon.png', 'site.css', 'site.js', 'pages.js', 'examples.js', 'samples.js', 'settings.js', 'playground.js', 'reference.js']) await cp(`site/${f}`, `site-dist/${f}`)
 for (const f of ['index.js', 'grid.js', 'labels.js', 'visuals.js', 'locales.js', 'xlsx.js', 'style.css']) await cp(`dist/${f}`, `site-dist/lib/${f}`)
 // The code editor of the demo page. Only the site uses these packages, not the library
 const license = await readFile('node_modules/@codemirror/view/LICENSE', 'utf8')

@@ -7,7 +7,7 @@ import { chromium } from 'playwright'
 import { examples } from '../site/examples.js'
 import { groups, pages } from '../site/pages.js'
 
-const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css' }
+const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png' }
 const server = createServer(async (q, s) => {
   const path = q.url === '/' ? '/index.html' : q.url
   const body = await readFile(join('site-dist', path)).catch(() => null)
@@ -18,7 +18,17 @@ const server = createServer(async (q, s) => {
 async function tryPlayground(page, at) {
   const problem = page.locator('.problem')
   const wait = () => page.waitForTimeout(60)
-  const tab = async (name) => { await page.locator(`#tab-${name}`).click(); await wait() }
+  // The lists of settings share a tab, and so do the settings and the data in the code
+  const tab = async (name) => {
+    if (name === 'data') {
+      await tab('code')
+      if (await page.locator('.data-box').getAttribute('open') === null) await page.locator('.data-box summary').click()
+    } else {
+      if (name !== 'code') await page.locator('#tab-settings').click()
+      await page.locator(`#tab-${name}`).click()
+    }
+    await wait()
+  }
   const set = (name) => page.locator(`#set-${name}`)
   // On narrow screens the list of samples is folded into one line, and closes after a choice
   const sample = async (i) => {
@@ -29,9 +39,9 @@ async function tryPlayground(page, at) {
   }
   const has = (selector) => page.locator(`#demo-grid ${selector}`).count()
   // The editor only draws the lines in view, so the text comes from the Copy button
-  const code = async () => { const now = await page.locator('.heads [aria-selected=true]').getAttribute('id'); await tab('code'); await page.locator('.code-tools button').first().click(); await wait(); await page.locator(`#${now}`).click(); return page.evaluate(() => window.copied) }
+  const code = async () => { const now = await page.locator('.settings').isVisible(); await tab('code'); await page.locator('.code-tools button').first().click(); await wait(); if (now) await page.locator('#tab-settings').click(); return page.evaluate(() => window.copied) }
   await page.evaluate(() => { navigator.clipboard.writeText = async (text) => { window.copied = text } })
-  const type = async (view, text) => { await tab(view); await page.locator(`#view-${view} .cm-content`).click(); await page.keyboard.press('Control+a'); await page.evaluate((text) => { const data = new DataTransfer(); data.setData('text/plain', text); document.activeElement.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true })) }, text); await page.waitForTimeout(550) }
+  const type = async (view, text) => { await tab(view); await page.locator(view === 'data' ? '.data-box .cm-content' : '#view-code > .editor .cm-content').click(); await page.keyboard.press('Control+a'); await page.evaluate((text) => { const data = new DataTransfer(); data.setData('text/plain', text); document.activeElement.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true })) }, text); await page.waitForTimeout(550) }
 
   for (let i = 0; i < await page.locator('.tabs button').count(); i++) {
     await sample(i)
@@ -87,6 +97,17 @@ async function tryPlayground(page, at) {
     await splitter.dblclick()
     assert.equal((await size())[0], w, at)
   }
+
+  // Two tabs: the lists of settings, and all of the code. Long data folds into a line that still tells what it is
+  assert.equal(await page.locator('.heads button').count(), 2, at)
+  await sample(0)
+  await tab('code')
+  assert.ok(await page.locator('.settings').isHidden() && await page.locator('.data-box .cm-editor').isHidden(), at)
+  assert.match(await page.locator('.data-box summary').textContent(), /const data = orders\(100000\).*100,000/, at)
+  await tab('options')
+  assert.ok(await page.locator('#view-options').isVisible() && await page.locator('#view-code').isHidden(), at)
+  await page.locator('#tab-options').press('ArrowRight')
+  assert.ok(await page.locator('#view-columns').isVisible(), at)
 
   // Settings of the grid: switching one off and on again brings the code back
   await sample(0)
@@ -180,7 +201,7 @@ async function tryPlayground(page, at) {
 
   // Edits in the grid go back into the code
   await tab('data')
-  await page.locator('#view-data .bar button').click()
+  await page.locator('.data-box .bar button').click()
   assert.match(await code(), /const data = \[\n  \{ a: 'typed by hand', b: 2 \},\n\]/, at)
   await tab('code')
   await page.locator('.code-tools button').nth(1).click()
@@ -201,11 +222,13 @@ await Promise.all([['en', 1280], ['ja', 1280], ['en', 360], ['ja', 390]].map(asy
   await page.addInitScript(() => addEventListener('error', (e) => { if (/ResizeObserver/.test(e.message)) reportLoop(e.message) }))
   // The site starts in English, whatever the language of the browser
   await page.goto(`http://localhost:${server.address().port}/`)
+  const icons = await page.evaluate(() => Promise.all([...document.querySelectorAll('link[rel$=icon]')].map(async ({ href }) => { const image = new Image(); image.src = href; await image.decode(); return image.naturalWidth })))
+  assert.equal(icons.length, 3)
   assert.equal(await page.locator('#lang').inputValue(), 'en')
   await page.locator('#lang').selectOption(lang)
   for (const id of ids) {
     await page.goto(`http://localhost:${server.address().port}/#${id}`)
-    if (id === 'demo') await page.locator('.cm-editor').first().waitFor()
+    if (id === 'demo') await page.locator('.cm-editor').first().waitFor({ state: 'attached' })
     await page.waitForTimeout(120)
     const at = `${id} ${lang} ${width}px`
     const seen = await page.evaluate(() => ({
