@@ -126,6 +126,30 @@ export const examples = {
       ],
     }),
   },
+  numbers: {
+    options: (t) => ({
+      data: [
+        { item: t('Rent', '家賃'), amount: 1200, share: 0.72, change: 0, due: '2027-01-05' },
+        { item: t('Travel', '旅費'), amount: 316.5, share: 0.19, change: -48.2, due: '2027-01-18' },
+        { item: t('Supplies', '消耗品'), amount: 150, share: 0.09, change: 12.75, due: '2027-02-01' },
+      ],
+      columns: [
+        { key: 'item', title: t('Item', '項目') },
+        { key: 'amount', title: t('Amount', '金額'), type: 'numeric', format: t('"$"#,##0.00', '"¥"#,##0') },
+        { key: 'share', title: t('Share', '割合'), type: 'numeric', format: '0%' },
+        { key: 'change', title: t('Change', '増減'), type: 'numeric', format: '+0.0;[Red]-0.0;0' },
+        { key: 'due', title: t('Due', '期日'), type: 'date', format: t('ddd, mmm d', 'm"月"d"日"(aaa)') },
+      ],
+    }),
+    actions: [
+      { label: ['Amount in euros', '金額をユーロに'], run: (grid) => {
+        grid.setColumnLook('amount', { format: '[$€]#,##0.00' })
+      } },
+      { label: ['Undo', '元に戻す'], run: (grid) => {
+        grid.undo()
+      } },
+    ],
+  },
   heatmap: {
     options: (t) => ({
       data: [
@@ -493,6 +517,36 @@ export const examples = {
       } },
       { label: ['Show CSV', 'CSV を表示'], run: (grid, { log }) => {
         log(grid.toCsv())
+      } },
+    ],
+  },
+  looks: {
+    options: (t) => ({
+      gridLines: { vertical: false, horizontal: { color: '#c9d3df' } },
+      stripes: true,
+      headerStyle: { background: '#1f3a5f', color: '#ffffff' },
+      cellPadding: { x: 14, y: 4 },
+      data: [
+        { name: t('Hex bolt M8', '六角ボルト M8'), qty: 120, price: 40 },
+        { name: t('Bearing 6204', '軸受 6204'), qty: 40, price: 680 },
+        { name: t('Aluminum plate', 'アルミ板'), qty: 8, price: 3200 },
+        { name: t('Control panel', '制御盤'), qty: 1, price: 96000 },
+      ],
+      columns: [
+        { key: 'name', title: t('Item', '品名') },
+        { key: 'qty', title: t('Qty', '数量'), type: 'numeric' },
+        { key: 'price', title: t('Price', '単価'), type: 'numeric', format: '#,##0' },
+      ],
+    }),
+    actions: [
+      { label: ['Dotted lines', '点線'], run: (grid) => {
+        grid.updateOptions({ gridLines: { style: 'dotted', color: '#8a97a8' } })
+      } },
+      { label: ['No lines', '線なし'], run: (grid) => {
+        grid.updateOptions({ gridLines: false })
+      } },
+      { label: ['Stripes off', 'しま模様なし'], run: (grid) => {
+        grid.updateOptions({ stripes: false })
       } },
     ],
   },

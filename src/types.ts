@@ -21,18 +21,22 @@ export interface Column {
   title?: string
   /** How the value is edited, checked and shown. time holds HH:MM, datetime holds YYYY-MM-DD HH:MM, multiselect holds an array, and sparkline holds an array of numbers */
   type?: 'text' | 'numeric' | 'checkbox' | 'select' | 'multiselect' | 'date' | 'time' | 'datetime' | 'password' | 'link' | 'sparkline'
-  /** Width in pixels */
-  width?: number
-  /** Smallest width a user can drag to. Also the lower limit when stretchCols is on */
+  /** Width in pixels, or 'auto' to fit the content. Defaults to colWidth of the grid */
+  width?: number | 'auto'
+  /** Smallest width, for 'auto', dragging and stretchCols */
   minWidth?: number
+  /** Largest width, for 'auto' and dragging. 'auto' stops at 400 by default, or 300 with wrap */
+  maxWidth?: number
   /** Blocks editing by the user */
   readOnly?: boolean
   /** Horizontal alignment. Numbers are right-aligned by default */
   align?: 'left' | 'center' | 'right'
-  /** Number format for type 'numeric', for example { style: 'currency', currency: 'USD' } */
-  format?: Intl.NumberFormatOptions
+  /** How numbers and dates are shown. Either a format as in Excel, such as '#,##0.00', '0%', '"$"#,##0' or 'yyyy/m/d', or the options of Intl.NumberFormat (for type 'numeric') or Intl.DateTimeFormat (for type 'date', 'time' and 'datetime'), such as { style: 'currency', currency: 'USD' } or { dateStyle: 'medium' }. The stored value does not change */
+  format?: string | Intl.NumberFormatOptions | Intl.DateTimeFormatOptions
+  /** Look of the header of this column. Takes priority over headerStyle of the grid */
+  headerStyle?: HeaderStyle
   /** Icon chosen by the value, for type 'numeric'. A name alone splits at 0: above, exactly 0, and below */
-  icons?: IconSet | IconOptions
+  icons?: IconSet | IconOptions | false
   /** Bar behind the value, for type 'numeric'. true fits the ends to 0 and the values of the column */
   bar?: boolean | BarOptions
   /** Background color that follows the value, for type 'numeric'. true fits the colors to the smallest and largest value of the column */
@@ -84,8 +88,8 @@ export type IconSet = 'arrows' | 'triangles' | 'lights' | 'marks'
 
 export interface IconOptions {
   set: IconSet
-  /** Smallest values for the middle icon and the high icon, for example [0.5, 0.8] */
-  limits?: [number, number]
+  /** Smallest values for the middle icon and the high icon, for example [0.5, 0.8]. 'auto' splits the range from the smallest to the largest value of the column into three equal parts */
+  limits?: [number, number] | 'auto'
   /** Swaps the high and low icons, for values where less is better */
   reverse?: boolean
   /** false shows only the icon */
@@ -130,6 +134,38 @@ export interface Option {
   label: string
 }
 
+/** A line between cells */
+export interface LineStyle {
+  /** Defaults to 'solid' */
+  style?: 'solid' | 'dashed' | 'dotted' | 'double'
+  /** Thickness in pixels. Defaults to 1, or 3 for 'double' */
+  width?: number
+  /** Any CSS color. Defaults to --rg-line */
+  color?: string
+}
+
+/** Lines between all cells. The settings apply to both directions, and horizontal and vertical change or hide only one */
+export interface GridLines extends LineStyle {
+  /** Lines between rows */
+  horizontal?: boolean | LineStyle
+  /** Lines between columns */
+  vertical?: boolean | LineStyle
+}
+
+/** Look of column headers */
+export interface HeaderStyle {
+  /** Any CSS color */
+  background?: string
+  /** Any CSS color */
+  color?: string
+  /** Headers are bold by default */
+  bold?: boolean
+  italic?: boolean
+  align?: 'left' | 'center' | 'right'
+  /** Text size in points, as in Excel. 11 is the normal size of the table */
+  fontSize?: number
+}
+
 /** Format and comment of one cell. It belongs to the row, so it follows sorting and moving */
 export interface CellFormat {
   align?: 'left' | 'center' | 'right'
@@ -143,6 +179,8 @@ export interface CellFormat {
   background?: string
   /** CSS for each side, for example '2px solid #333' */
   border?: { top?: string; right?: string; bottom?: string; left?: string }
+  /** How a number or date is shown, written as in Excel, such as '#,##0.00', '0%' or 'yyyy/m/d'. Takes priority over format and formatter of the column. 'General' shows the value as it is */
+  numberFormat?: string
   comment?: string
   readOnly?: boolean
   className?: string
@@ -244,12 +282,25 @@ export interface Filter {
   match?: 'all' | 'any'
 }
 
+/** Settings of a column that users can change from the toolbar. null returns to what the columns option says */
+export interface ColumnLook {
+  /** Number or date format as in Excel */
+  format?: string | null
+  heatmap?: boolean | HeatmapOptions | null
+  bar?: boolean | BarOptions | null
+  /** false removes the icons */
+  icons?: IconSet | IconOptions | false | null
+}
+
 /** Column layout changed by the user. Save it as JSON and restore it with setColumnState */
 export interface ColumnState {
   order: Key[]
   hidden: Key[]
+  /** Widths set by hand. Other columns follow their settings */
   widths: [Key, number][]
   fixedCols: number
+  /** What setColumnLook or the user changed in the look of columns */
+  looks?: [Key, ColumnLook][]
   /** Folded header groups, as names from the top level down */
   folded?: string[][]
 }
@@ -322,7 +373,7 @@ export interface GroupInfo {
 export type StatusItem = 'rows' | 'checked' | 'count' | 'sum' | 'avg' | 'min' | 'max'
 
 /** A button in the toolbar */
-export type ToolbarItem = 'undo' | 'redo' | 'fontSize' | 'bold' | 'italic' | 'underline' | 'color' | 'background' | 'border' | 'align' | 'merge' | 'clearFormat'
+export type ToolbarItem = 'undo' | 'redo' | 'numberFormat' | 'percent' | 'comma' | 'decimalLess' | 'decimalMore' | 'visuals' | 'fontSize' | 'bold' | 'italic' | 'underline' | 'color' | 'background' | 'border' | 'align' | 'merge' | 'clearFormat'
 
 /** Totals of the selection. Group headings and subtotals are not counted */
 export interface SelectionStats {
@@ -434,7 +485,7 @@ export interface GridEvents {
   rowResize: [sourceRow: number, height: number | null]
   /** Columns were added or removed. Use getColumns for the current ones */
   fieldsChange: [change: FieldChange]
-  /** Order, visibility, width, freezing or title of columns changed */
+  /** Order, visibility, width, freezing, look or title of columns changed */
   columnsChange: [state: ColumnState]
   /** Merged cells changed. Receives all of them */
   mergesChange: [merges: Range[], source: ChangeSource]
@@ -495,14 +546,24 @@ export interface GridOptions extends EventOptions {
   rowHeaderWidth?: number
   /** Checkboxes for choosing rows, next to the row numbers */
   rowCheck?: boolean
-  /** Grows rows to fit wrapped text and line breaks. Heights set by hand take priority */
+  /** Grows rows to fit wrapped text and line breaks. On by default. Heights set by hand take priority */
   autoRowHeight?: boolean
-  /** Row height in pixels */
+  /** Row height in pixels. With autoRowHeight, the smallest height. Defaults to 28 */
   rowHeight?: number
-  /** Width of columns without their own */
-  colWidth?: number
-  /** Height of one header line */
+  /** Width of columns without their own. 'auto', the default, fits each column to its header and values */
+  colWidth?: number | 'auto'
+  /** Height of one header line. Defaults to 30, or more if headerStyle has larger text */
   headerHeight?: number
+  /** Lines between cells. false hides them, and 'horizontal' or 'vertical' keeps only one direction */
+  gridLines?: boolean | 'horizontal' | 'vertical' | GridLines
+  /** Background color for every other row. true uses --rg-stripe */
+  stripes?: boolean | string
+  /** Look of the column headers */
+  headerStyle?: HeaderStyle
+  /** Space in pixels between the text and the edges of cells. A number sets the left and right. y adds to the height of rows */
+  cellPadding?: number | { x?: number; y?: number }
+  /** Currency offered first in the toolbar, such as 'EUR'. Defaults to the one that fits the language */
+  currency?: string
   /** Fills spare width with the last column or with all columns */
   stretchCols?: 'last' | 'all'
   /** Number of rows frozen at the top */

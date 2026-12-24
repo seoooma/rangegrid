@@ -20,7 +20,7 @@ export const en = {
   comment: 'Add comment', editComment: 'Edit comment', removeComment: 'Remove comment', save: 'Save', loading: 'Loading…',
   format: 'Format', bold: 'Bold', italic: 'Italic', underline: 'Underline', fontSize: 'Font size', align: 'Alignment', left: 'Left', center: 'Center', right: 'Right',
   top: 'Top', middle: 'Middle', bottom: 'Bottom', color: 'Text color', background: 'Fill color', none: 'None',
-  border: 'Borders', borderOuter: 'Outline', borderAll: 'All borders', borderBottom: 'Bottom only', clearFormat: 'Clear format',
+  border: 'Borders', borderOuter: 'Outline', borderAll: 'All borders', borderBottom: 'Bottom', clearFormat: 'Clear format',
   lockCells: 'Read-only', required: 'Required', condition: 'Condition',
   colors: { red: 'Red', orange: 'Orange', yellow: 'Yellow', green: 'Green', blue: 'Blue', purple: 'Purple', gray: 'Gray' },
   ops: { empty: 'Is empty', notEmpty: 'Is not empty', eq: 'Equals', neq: 'Does not equal', contains: 'Contains', notContains: 'Does not contain', startsWith: 'Starts with', endsWith: 'Ends with', gt: 'Greater than', gte: 'At least', lt: 'Less than', lte: 'At most', between: 'Between' },
@@ -29,6 +29,10 @@ export const en = {
   search: 'Search values', all: 'Select all', blank: '(blank)', apply: 'Apply', clearFilter: 'Clear filter',
   more: (n: string) => `${n} more, search to show`,
   columnMenu: 'Sort and filter', invalid: 'Invalid value', cell: 'Cell',
+  numberFormat: 'Number format', automatic: 'Automatic', numeric: 'Number', currency: 'Currency', percent: 'Percent', date: 'Date', time: 'Time', dateTime: 'Date and time', comma: 'Thousands separator', decimalLess: 'Fewer decimals', decimalMore: 'More decimals',
+  borderTop: 'Top', borderLeft: 'Left', borderRight: 'Right', borderInside: 'Inside', lineStyle: 'Line style', lineColor: 'Line color', lines: { thin: 'Thin', medium: 'Medium', thick: 'Thick', dashed: 'Dashed', dotted: 'Dotted', double: 'Double' },
+  fitColumn: 'Fit column to content', fitRow: 'Fit row to content',
+  visuals: 'Conditional formatting', heatmap: 'Heatmap', bar: 'Data bars', icons: 'Icons', iconSets: { arrows: 'Arrows', triangles: 'Triangles', lights: 'Traffic lights', marks: 'Symbols' }, reverse: 'Reverse order',
   toolbar: 'Toolbar', formulaBar: 'Cell content', confirm: 'Enter', cancel: 'Cancel',
 }
 export type Labels = typeof en

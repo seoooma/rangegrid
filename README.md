@@ -81,14 +81,14 @@ Import `rangegrid/style.css` once in your app. In React and Vue, keep `data` and
 |---|---|
 | [Editing](API.md#selection-and-clipboard) | Ranges, copy and paste, autofill, moving cells, undo and redo, also by touch |
 | [Cells](API.md#cell-types) | Text, number, date, time, choices, checkbox and link types, [validation](API.md#validation), [icons, bars and sparklines](API.md#icons-bars-and-sparklines), [heatmaps](API.md#heatmap), [your own renderers and editors](API.md#custom-cells) |
-| [Merge and format](API.md#merge-cells) | Merged cells, font sizes, colors, borders, [comments](API.md#formatting-and-comments) |
+| [Merge and format](API.md#merge-cells) | Merged cells, [number and date formats](API.md#number-and-date-formats), font sizes, colors, borders, [comments](API.md#formatting-and-comments) |
 | [Formulas](API.md#formulas) | Over 110 functions, with references that follow moved rows and columns |
 | [Rows and columns](API.md#rows-and-columns) | Insert, remove, move, hide, freeze and resize |
 | [Sort and filter](API.md#sort-and-filter) | Several columns, conditions, search, totals |
 | [Structure](API.md#grouping-and-subtotals) | Groups with subtotals, [trees](API.md#tree-rows), [row detail](API.md#row-detail), [pages](API.md#pagination) |
 | [Large data](API.md#load-from-a-server) | 1,000,000 rows by virtual scrolling, loading while scrolling, [live updates](API.md#live-updates) |
 | [Files](API.md#excel-and-csv) | Read and write `.xlsx`, write CSV |
-| [Look](API.md#theme) | Light and dark themes, CSS variables, [toolbar, formula bar, side panel, status bar](API.md#panels-and-menus) |
+| [Look](API.md#theme) | Light and dark themes, CSS variables, [lines, stripes and spacing](API.md#lines-headers-and-spacing), [toolbar, formula bar, side panel, status bar](API.md#panels-and-menus) |
 
 Pivot tables, full charts and right-to-left layout are not available.
 

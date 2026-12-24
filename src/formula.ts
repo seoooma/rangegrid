@@ -1,4 +1,5 @@
 import { formatIsoDate, isIsoDate, parseNumber } from './cellTypes'
+import { formatCode, toSerial } from './numberFormat'
 
 /** A failed calculation such as '#DIV/0!'. It passes through formulas like a value */
 export class FormulaError {
@@ -250,12 +251,6 @@ type TimeText = string & { readonly kind?: 'time' }
 const isDateLike = (v: unknown): v is DateText => typeof v === 'string' && isIsoDate(v.slice(0, 10)) && (v.length === 10 || /^ \d\d:\d\d(:\d\d)?$/.test(v.slice(10)))
 const isTimeLike = (v: unknown): v is TimeText => typeof v === 'string' && /^\d\d:\d\d(:\d\d)?$/.test(v)
 
-export function toSerial(v: string): number {
-  const [h = 0, m = 0, s = 0] = (isTimeLike(v) ? v : v.slice(11)).split(':').map(Number)
-  const time = (h * 3600 + m * 60 + s) / 86400
-  return isTimeLike(v) ? time : (Date.parse(v.slice(0, 10)) - EPOCH) / DAY + time
-}
-
 const two = (n: number) => String(n).padStart(2, '0')
 
 /** Turns a number of days into date or time text */
@@ -336,34 +331,10 @@ function criteria(c: unknown): (v: unknown) => boolean {
   }
 }
 
-/** Formats of the TEXT function. Only the common symbols for numbers and dates */
-function formatText(v: unknown, f: string): string {
-  if (/[ymdhs]|a{3,4}/i.test(f.replace(/"[^"]*"/g, ''))) {
-    const n = num(v)
-    const d = new Date(EPOCH + Math.round(n * 86400) * 1000)
-    const [mo, h] = [d.getUTCMonth() + 1, d.getUTCHours()]
-    return f.replace(/"([^"]*)"|yyyy|yy|aaaa|aaa|dddd|ddd|dd|d|hh|h|ss|s|mm|m/gi, (m, lit, at: number) => {
-      if (lit !== undefined) return lit
-      const pad = (x: number) => (m.length === 2 ? two(x) : String(x))
-      switch (m[0].toLowerCase()) {
-        case 'y': return m.length === 4 ? String(d.getUTCFullYear()) : String(d.getUTCFullYear()).slice(2)
-        case 'a': return `${'日月火水木金土'[d.getUTCDay()]}${m.length === 4 ? '曜日' : ''}`
-        case 'd': return m.length > 2 ? new Intl.DateTimeFormat('en', { weekday: m.length === 4 ? 'long' : 'short', timeZone: 'UTC' }).format(d) : pad(d.getUTCDate())
-        case 'h': return pad(h)
-        case 's': return pad(d.getUTCSeconds())
-        // m after hours or before seconds means minutes, not months
-        default: return pad(/h[^a-z]*$/i.test(f.slice(0, at)) || /^m+[^a-z]*s/i.test(f.slice(at)) ? d.getUTCMinutes() : mo)
-      }
-    })
-  }
-  const m = /([#0,]+)(?:\.([0#]+))?(%?)/.exec(f)
-  if (!m) return str(v)
-  const digits = m[2] ?? ''
-  const body = new Intl.NumberFormat('en', {
-    useGrouping: m[1].includes(','), minimumIntegerDigits: Math.max(1, (m[1].match(/0/g) ?? []).length),
-    minimumFractionDigits: (digits.match(/0/g) ?? []).length, maximumFractionDigits: digits.length,
-  }).format(num(v) * (m[3] ? 100 : 1))
-  return (f.slice(0, m.index) + body + m[3] + f.slice(m.index + m[0].length)).replace(/"/g, '')
+/** The TEXT function */
+function formatText(v: unknown, code: string): string {
+  if (typeof v === 'string' && !isDateLike(v) && !isTimeLike(v) && typeof parseNumber(v) === 'string') return formatCode(v, code)!.text
+  return formatCode(num(v), code)?.text ?? str(v)
 }
 
 // ---------------------------------------------------------------- Calculation

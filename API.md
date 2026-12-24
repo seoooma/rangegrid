@@ -4,11 +4,11 @@
 [README](README.md) / [Changelog](CHANGELOG.md)
 
 - Getting started: [Quick start](#quick-start), [React](#react), [Vue](#vue), [Angular](#angular)
-- Data and columns: [Data](#data), [Columns](#columns), [Cell types](#cell-types), [Icons, bars and sparklines](#icons-bars-and-sparklines), [Heatmap](#heatmap), [Validation](#validation), [Custom cells](#custom-cells), [Events](#events)
+- Data and columns: [Data](#data), [Columns](#columns), [Cell types](#cell-types), [Number and date formats](#number-and-date-formats), [Icons, bars and sparklines](#icons-bars-and-sparklines), [Heatmap](#heatmap), [Validation](#validation), [Custom cells](#custom-cells), [Events](#events)
 - Editing: [Selection and clipboard](#selection-and-clipboard), [Merge cells](#merge-cells), [Formatting and comments](#formatting-and-comments), [Formulas](#formulas), [Rows and columns](#rows-and-columns)
 - Viewing: [Sort and filter](#sort-and-filter), [Grouping and subtotals](#grouping-and-subtotals), [Tree rows](#tree-rows), [Row detail](#row-detail), [Panels and menus](#panels-and-menus), [Pagination](#pagination)
 - Large data and files: [Load from a server](#load-from-a-server), [Live updates](#live-updates), [Excel and CSV](#excel-and-csv)
-- Look and language: [Theme](#theme), [Language](#language), [Keyboard and accessibility](#keyboard-and-accessibility), [Browsers and limits](#browsers-and-limits)
+- Look and language: [Theme](#theme), [Lines, headers and spacing](#lines-headers-and-spacing), [Language](#language), [Keyboard and accessibility](#keyboard-and-accessibility), [Browsers and limits](#browsers-and-limits)
 - API reference: [Options](#options), [Column options](#column-options), [Methods](#methods), [Event list](#event-list), [Types](#types)
 
 ## Quick start
@@ -234,9 +234,20 @@ grid.showColumns()
 
 Users can drag headers to move columns, drag borders to resize them, and hide or freeze them from the header menu. Set `allowColumnLayout: false` to stop that.
 
+### Widths
+
+Columns fit their header and values, up to `maxWidth`, and widen when a longer value is entered. Large grids measure a sample of the rows, so that they open fast. Set `width` to a number for a fixed width, or `colWidth` to give all columns the same.
+
+```ts
+{ key: 'note', title: 'Note', width: 200 } // fixed
+{ key: 'name', title: 'Name', minWidth: 80, maxWidth: 240 } // automatic within limits
+```
+
+A width dragged by the user stays until they double-click the border, or choose the automatic width from the header menu.
+
 ### Remember the layout
 
-`getState()` returns the sorting, filters, column order and widths. Save it and pass it back as `initialState`.
+`getState()` returns the sorting, filters, column order, widths set by hand, and the formats and colors users chose for columns. Save it and pass it back as `initialState`.
 
 ```ts
 const saved = localStorage.getItem('orders-view')
@@ -277,17 +288,78 @@ const grid = new Grid(element, {
 | Type | Stored value | Notes |
 |---|---|---|
 | `text` | string | Default |
-| `numeric` | number | `format` takes the options of `Intl.NumberFormat` |
+| `numeric` | number | Shown with [`format`](#number-and-date-formats) |
 | `checkbox` | true / false | Change the stored values with `checkedValue` and `uncheckedValue` |
 | `select` | string or number | `strict: false` also accepts free text. `options` can be a function that searches a server |
 | `multiselect` | array | |
 | `sparkline` | array of numbers | Drawn as a line. See [Icons, bars and sparklines](#icons-bars-and-sparklines) |
-| `date` | `'2027-01-05'` | Accepts `2027/1/5` and `1/5` (month/day). Opens a calendar |
+| `date` | `'2027-01-05'` | Accepts `2027/1/5` and `1/5` (month/day). Opens a calendar. Also takes `format` |
 | `time` / `datetime` | `'09:30'` / `'2027-01-05 09:30'` | Accepts `9:30 PM` and similar |
 | `link` | string | Only http, https, mailto and tel become links |
 | `password` | string | Shown as dots and never copied |
 
 Text that cannot be read as the type is kept and marked as an error, so users can see and fix it. Set `allowInvalid: false` to reject it instead.
+
+## Number and date formats
+
+`format` of a column decides how numbers and dates are shown. The stored value does not change, and Excel files keep the format.
+
+```ts
+const grid = new Grid(element, {
+  data: [
+    { item: 'Rent', amount: 1200, share: 0.72, change: 0, due: '2027-01-05' },
+    { item: 'Travel', amount: 316.5, share: 0.19, change: -48.2, due: '2027-01-18' },
+    { item: 'Supplies', amount: 150, share: 0.09, change: 12.75, due: '2027-02-01' },
+  ],
+  columns: [
+    { key: 'item', title: 'Item' },
+    { key: 'amount', title: 'Amount', type: 'numeric', format: '"$"#,##0.00' },
+    { key: 'share', title: 'Share', type: 'numeric', format: '0%' },
+    { key: 'change', title: 'Change', type: 'numeric', format: '+0.0;[Red]-0.0;0' },
+    { key: 'due', title: 'Due', type: 'date', format: 'ddd, mmm d' },
+  ],
+})
+
+// Amount in euros
+grid.setColumnLook('amount', { format: '[$€]#,##0.00' })
+
+// Undo
+grid.undo()
+```
+
+Write a format as in Excel, or pass the options of `Intl.NumberFormat` or `Intl.DateTimeFormat`, which follow the language of the grid.
+
+| Format | Shown as |
+|---|---|
+| `'#,##0'` | 1,235 |
+| `'0.00'` | 1234.50 |
+| `'"$"#,##0.00'` | $1,234.50 |
+| `'0.0%'` | 12.5% for 0.125 |
+| `'#,##0;[Red]-#,##0'` | Negative numbers in red |
+| `'yyyy/m/d'` | 2027/1/5 |
+| `'d mmm yyyy'` | 5 Jan 2027 |
+| `'h:mm AM/PM'` | 9:30 AM |
+| `{ style: 'currency', currency: 'EUR' }` | €1,234.50, or 1.234,50 € in German |
+| `{ dateStyle: 'medium' }` | Jan 5, 2027 |
+
+Names of months and weekdays follow the language of the grid. A mark as in Excel fixes the language, such as `[$-409]` for English.
+
+### From the toolbar
+
+Users pick a format from the list, and change percent, thousands separators and decimals with buttons. With whole columns selected, the column gets the format, and otherwise only the selected cells. `currency` sets the currency that is offered first.
+
+### With methods
+
+```ts
+grid.setColumnLook('price', { format: '"$"#,##0.00' }) // the whole column. null returns to the settings
+grid.setFormat({ numberFormat: '0.0%' }) // only the selected cells
+```
+
+[Remember the layout](#columns) covers formats of columns, and `getFormats()` those of cells.
+
+### Percentages
+
+A percentage is stored as a fraction, as in Excel. In a cell with a percent format, typing `7` stores 0.07 and shows 7%.
 
 ## Icons, bars and sparklines
 
@@ -383,6 +455,14 @@ Pass two or three colors, from low to high. The text turns dark or light so that
 ```
 
 `mid` is the value of the middle color. Without `colors`, the color is the CSS variable `--rg-heat`, which also has a value for the dark theme.
+
+### From the toolbar
+
+Users add, change and remove heatmaps, bars and icons with one toolbar button. The choice applies to the whole column and can be undone. `setColumnLook` does the same, and `getState()` includes the choices so that you can save them.
+
+```ts
+grid.setColumnLook('profit', { heatmap: true, bar: false }) // null returns to the settings of the column
+```
 
 ### Compare columns
 
@@ -575,9 +655,9 @@ const saved = JSON.stringify(grid.getFormats())
 new Grid(element, { data, columns, formats: JSON.parse(saved) })
 ```
 
-A format can set `bold`, `italic`, `underline`, `fontSize`, `color`, `background`, `align`, `valign`, `border`, `comment`, `readOnly` and `className`. Use `allowFormat: false` and `allowComment: false` to remove these from the toolbar and the menu.
+A format can set `bold`, `italic`, `underline`, `fontSize`, `color`, `background`, `align`, `valign`, `border`, [`numberFormat`](#number-and-date-formats), `comment`, `readOnly` and `className`. Use `allowFormat: false` and `allowComment: false` to remove these from the toolbar and the menu.
 
-`fontSize` is in points, as in Excel. 11 is the normal size of the table, so 22 is twice as large. Rows grow to fit larger text, unless their height was set by hand. For sizes from `cells`, turn on `autoRowHeight`.
+`fontSize` is in points, as in Excel. 11 is the normal size of the table, so 22 is twice as large. Rows grow to fit larger text, unless their height was set by hand or `autoRowHeight` is off.
 
 ```ts
 grid.setFormat({ fontSize: 16, bold: true })
@@ -641,6 +721,8 @@ grid.undo()
 | `hideRows` / `showRows` | `hideColumns` / `showColumns` |
 | `freezeRows` | `freezeColumns` |
 | `setRowHeight` | `setColumnWidth` / `fitColumns` |
+
+Rows grow to fit wrapped text, line breaks and larger text. Double-click the border of a row header to return a height set by hand to automatic. `autoRowHeight: false` gives all rows the height of `rowHeight`.
 
 New rows get the `defaultValue` of each column. Use `minSpareRows` to keep empty rows at the end, and `allowInsertRow`, `allowRemoveRow` and similar options to take actions away from users.
 
@@ -929,7 +1011,7 @@ download(await writeXlsx(grid, { sheetName: 'Orders' }), 'orders.xlsx')
 console.log(grid.toCsv())
 ```
 
-Values, types, formats, merged cells, widths, frozen panes, formulas, [icons, bars and sparklines](#icons-bars-and-sparklines), and [heatmaps](#heatmap) are written. Pass an array of `{ grid, options }` to make several sheets.
+Values, types, [number and date formats](#number-and-date-formats), formats, [lines, stripes and headers](#lines-headers-and-spacing), merged cells, widths, frozen panes, formulas, [icons, bars and sparklines](#icons-bars-and-sparklines), and [heatmaps](#heatmap) are written. Pass an array of `{ grid, options }` to make several sheets.
 
 ### Open a file
 
@@ -989,8 +1071,64 @@ Colors and the font are CSS variables. Set them on the container or any element 
 | `--rg-good` / `--rg-fair` / `--rg-poor` | High, middle and low icons |
 | `--rg-bar` / `--rg-bar-negative` | Bars |
 | `--rg-heat` | Heatmap color of the largest value |
+| `--rg-stripe` | Every other row with `stripes: true` |
 
-Row height and header height are the options `rowHeight` and `headerHeight`.
+[Lines, headers and spacing](#lines-headers-and-spacing) are options.
+
+## Lines, headers and spacing
+
+Change the look of the whole grid with options. All of them can be changed later with `updateOptions`.
+
+```ts
+const grid = new Grid(element, {
+  gridLines: { vertical: false, horizontal: { color: '#c9d3df' } },
+  stripes: true,
+  headerStyle: { background: '#1f3a5f', color: '#ffffff' },
+  cellPadding: { x: 14, y: 4 },
+  data: [
+    { name: 'Hex bolt M8', qty: 120, price: 40 },
+    { name: 'Bearing 6204', qty: 40, price: 680 },
+    { name: 'Aluminum plate', qty: 8, price: 3200 },
+    { name: 'Control panel', qty: 1, price: 96000 },
+  ],
+  columns: [
+    { key: 'name', title: 'Item' },
+    { key: 'qty', title: 'Qty', type: 'numeric' },
+    { key: 'price', title: 'Price', type: 'numeric', format: '#,##0' },
+  ],
+})
+
+// Dotted lines
+grid.updateOptions({ gridLines: { style: 'dotted', color: '#8a97a8' } })
+
+// No lines
+grid.updateOptions({ gridLines: false })
+
+// Stripes off
+grid.updateOptions({ stripes: false })
+```
+
+| Option | Examples |
+|---|---|
+| `gridLines` | `false`, `'horizontal'`, `{ style: 'dotted', color: '#bbb' }`, `{ vertical: false, horizontal: { width: 2 } }` |
+| `stripes` | `true`, `'#f4f8ff'` |
+| `headerStyle` | `{ background: '#1f3a5f', color: '#fff', bold: false, align: 'center' }` |
+| `cellPadding` | `12`, `{ x: 12, y: 6 }` |
+
+`headerStyle` of a column takes priority over that of the grid. The variable `--rg-stripe` sets the color of `stripes: true`, also for the dark theme.
+
+### Borders of cells
+
+Users draw borders from the toolbar: all sides, the outside, the inside or one side, with a line style and a color. `setBorder` does the same.
+
+```ts
+grid.setBorder('outer', '2px solid #333')
+grid.setBorder('inside', '1px dashed #999', { top: 0, left: 0, bottom: 4, right: 2 })
+```
+
+### In Excel files
+
+`writeXlsx` keeps lines, stripes, headers and borders. Excel has only a few thicknesses, so widths become the closest one. It has no setting for the space inside cells, so `cellPadding` is not kept.
 
 ## Language
 
@@ -1113,10 +1251,15 @@ Pass these to `new Grid(element, options)` or as props. Change them later with `
 | `rowHeaders` | `boolean \| ((row: { row: number; sourceRow: number; rowData: any }) => string)` | Row numbers. A function can return other text (default: `true`) |
 | `rowHeaderWidth` | `number` | Width of the row numbers |
 | `rowCheck` | `boolean` | Checkboxes for choosing rows, next to the row numbers (default: `false`) |
-| `autoRowHeight` | `boolean` | Grows rows to fit wrapped text and line breaks. Heights set by hand take priority (default: `false`) |
-| `rowHeight` | `number` | Row height in pixels (default: `28`) |
-| `colWidth` | `number` | Width of columns without their own (default: `110`) |
-| `headerHeight` | `number` | Height of one header line (default: `30`) |
+| `autoRowHeight` | `boolean` | Grows rows to fit wrapped text and line breaks. On by default. Heights set by hand take priority (default: `true`) |
+| `rowHeight` | `number` | Row height in pixels. With autoRowHeight, the smallest height. Defaults to 28 (default: `28`) |
+| `colWidth` | `number \| 'auto'` | Width of columns without their own. 'auto', the default, fits each column to its header and values (default: `'auto'`) |
+| `headerHeight` | `number` | Height of one header line. Defaults to 30, or more if headerStyle has larger text (default: `30`) |
+| `gridLines` | `boolean \| 'horizontal' \| 'vertical' \| GridLines` | Lines between cells. false hides them, and 'horizontal' or 'vertical' keeps only one direction |
+| `stripes` | `boolean \| string` | Background color for every other row. true uses --rg-stripe (default: `false`) |
+| `headerStyle` | `HeaderStyle` | Look of the column headers |
+| `cellPadding` | `number \| { x?: number; y?: number }` | Space in pixels between the text and the edges of cells. A number sets the left and right. y adds to the height of rows |
+| `currency` | `string` | Currency offered first in the toolbar, such as 'EUR'. Defaults to the one that fits the language |
 | `stretchCols` | `'last' \| 'all'` | Fills spare width with the last column or with all columns |
 | `fixedRows` | `number` | Number of rows frozen at the top (default: `0`) |
 | `fixedCols` | `number` | Number of columns frozen at the left (default: `0`) |
@@ -1187,12 +1330,14 @@ Settings for each item of `columns`.
 | `key` | `Key` | Property name in a row object, or the index in a row array. 'address.city' reads a nested value. Defaults to the column number |
 | `title` | `string` | Header text. Defaults to A, B, C… |
 | `type` | `'text' \| 'numeric' \| 'checkbox' \| 'select' \| 'multiselect' \| 'date' \| 'time' \| 'datetime' \| 'password' \| 'link' \| 'sparkline'` | How the value is edited, checked and shown. time holds HH:MM, datetime holds YYYY-MM-DD HH:MM, multiselect holds an array, and sparkline holds an array of numbers |
-| `width` | `number` | Width in pixels |
-| `minWidth` | `number` | Smallest width a user can drag to. Also the lower limit when stretchCols is on |
+| `width` | `number \| 'auto'` | Width in pixels, or 'auto' to fit the content. Defaults to colWidth of the grid |
+| `minWidth` | `number` | Smallest width, for 'auto', dragging and stretchCols |
+| `maxWidth` | `number` | Largest width, for 'auto' and dragging. 'auto' stops at 400 by default, or 300 with wrap |
 | `readOnly` | `boolean` | Blocks editing by the user |
 | `align` | `'left' \| 'center' \| 'right'` | Horizontal alignment. Numbers are right-aligned by default |
-| `format` | `Intl.NumberFormatOptions` | Number format for type 'numeric', for example { style: 'currency', currency: 'USD' } |
-| `icons` | `IconSet \| IconOptions` | Icon chosen by the value, for type 'numeric'. A name alone splits at 0: above, exactly 0, and below |
+| `format` | `string \| Intl.NumberFormatOptions \| Intl.DateTimeFormatOptions` | How numbers and dates are shown. Either a format as in Excel, such as '#,##0.00', '0%', '"$"#,##0' or 'yyyy/m/d', or the options of Intl.NumberFormat (for type 'numeric') or Intl.DateTimeFormat (for type 'date', 'time' and 'datetime'), such as { style: 'currency', currency: 'USD' } or { dateStyle: 'medium' }. The stored value does not change |
+| `headerStyle` | `HeaderStyle` | Look of the header of this column. Takes priority over headerStyle of the grid |
+| `icons` | `IconSet \| IconOptions \| false` | Icon chosen by the value, for type 'numeric'. A name alone splits at 0: above, exactly 0, and below |
 | `bar` | `boolean \| BarOptions` | Bar behind the value, for type 'numeric'. true fits the ends to 0 and the values of the column |
 | `heatmap` | `boolean \| HeatmapOptions` | Background color that follows the value, for type 'numeric'. true fits the colors to the smallest and largest value of the column |
 | `sparkline` | `SparklineOptions` | Color and range of the line, for type 'sparkline' |
@@ -1252,7 +1397,7 @@ Methods and properties of `Grid`. `row` is the row number on screen, starting at
 | `getFormats()` | `(): FormattedCell[]` | Every cell with a format or comment. Can be passed to the formats option |
 | `setFormat()` | `(format: CellFormat, ranges?: Range \| Range[], source?: ChangeSource): void` | Changes the format of ranges, or of the selection. Only the given properties change, and undefined removes one |
 | `clearFormat()` | `(ranges?: Range \| Range[]): void` | Removes formats but keeps comments |
-| `setBorder()` | `(kind: 'outer' \| 'all' \| 'bottom' \| 'none', css?: string, ranges?: Range \| Range[]): void` | Draws borders on ranges. 'none' removes them |
+| `setBorder()` | `(kind: 'outer' \| 'all' \| 'inside' \| 'top' \| 'bottom' \| 'left' \| 'right' \| 'none', css?: string, ranges?: Range \| Range[]): void` | Draws borders on ranges. css is a CSS border, such as '1px dashed #d32f2f'. 'inside' draws only between the cells of a range, and 'none' removes all borders |
 | `openComment()` |  | Opens the comment box for the active cell |
 | `startEdit()` | `(row?: number, key?: Key): boolean` | Starts editing a cell, or the selected one. Returns false if it cannot be edited |
 | `stopEdit()` | `(commit?: boolean): void` | Ends editing. false cancels it |
@@ -1271,6 +1416,7 @@ Methods and properties of `Grid`. `row` is the row number on screen, starting at
 | `freezeColumns()` | `(count: number): void` | Freezes columns at the left |
 | `getColumnState()` | `(): ColumnState` | Order, visibility, widths and freezing of columns |
 | `setColumnState()` | `(state: Partial<ColumnState>): void` | Restores the result of getColumnState. New columns go to the end, and missing ones are ignored |
+| `setColumnLook()` | `(key: Key, look: ColumnLook): void` | Changes the number format, heatmap, bars or icons of a column. Only the given ones change, and null returns to the settings of the column. A format also replaces those set on single cells of the column. Can be undone, and is part of getColumnState |
 | `search()` | `(query: string): void` | Finds text in the grid and marks the cells. An empty string clears it |
 | `findNext()` | `(dir?: 1 \| -1): boolean` | Goes to the next match, or the previous one with -1 |
 | `openSearch()` |  | Opens the search box |
@@ -1286,8 +1432,9 @@ Methods and properties of `Grid`. `row` is the row number on screen, starting at
 | `getHiddenRows()` | `(): number[]` | Source row numbers of hidden rows |
 | `fixedRows` | `number` | Number of rows frozen at the top |
 | `freezeRows()` | `(count: number): void` | Freezes rows at the top |
-| `setRowHeight()` | `(row: number, height: number \| null): void` | Sets a row height. null returns to the default |
-| `setColumnWidth()` | `(key: Key, width: number): void` | Sets a column width |
+| `setRowHeight()` | `(row: number, height: number \| null): void` | Sets a row height. null returns to the automatic or default height |
+| `setColumnWidth()` | `(key: Key, width: number \| null): void` | Sets a column width. null returns to the width in the settings, measuring the content again if it is automatic |
+| `getColumnWidth()` | `(key: Key): number` | Width of a column in pixels, without what stretchCols adds. Hidden columns also have one |
 | `getCheckedRows()` | `(): { sourceRow: number; data: Row; }[]` | Checked rows (rowCheck), including those hidden by a filter |
 | `setCheckedRows()` | `(sourceRows: number[]): void` | Sets the checked rows |
 | `moveCells()` | `(from: Range, row: number, col: number, copy?: boolean): boolean` | Moves values, formats and merges of a range to (row, col). copy keeps the original. Returns false if it does not fit, or touches read-only or partly merged cells |
@@ -1308,7 +1455,7 @@ Methods and properties of `Grid`. `row` is the row number on screen, starting at
 | `scrollTo()` | `(row: number, col: number): void` | Scrolls just enough to show a cell |
 | `getError()` | `(row: number, key: Key): string` | Error message of a cell, or an empty string |
 | `getCellRect()` | `(row: number, key: Key): { x: number; y: number; width: number; height: number; } \| null` | Position and size of a cell from the top left of the window, for placing your own popups |
-| `fitColumns()` | `(keys?: Key[]): void` | Fits column widths to the visible rows. Defaults to all columns |
+| `fitColumns()` | `(keys?: Key[]): void` | Sets column widths to fit the visible rows, as if set by hand. Defaults to all columns |
 | `appendData()` | `(rows: Row[]): void` | Appends rows while scrolling. Not part of undo or the difference |
 | `reloadRows()` |  | Loads all dataSource rows again. Unsaved edits are lost |
 | `isRowLoaded()` | `(row: number): boolean` | Whether a row has arrived. Always true without dataSource |
@@ -1337,6 +1484,7 @@ Methods and properties of `Grid`. `row` is the row number on screen, starting at
 | `setSummary()` | `(key: Key, summary: Column['summary'] \| null): void` | Changes how a column is totalled. null removes it |
 | `toggleDetail()` | `(row: number, open?: boolean): void` | Opens or closes the detail of a row. Leave out open to switch |
 | `setLoading()` | `(loading: boolean \| string): void` | Shows or hides the loading message |
+| `getLook()` | `(): { rowLine: LineStyle \| null; colLine: LineStyle \| null; stripes: boolean \| string; headerStyle: HeaderStyle; locale: string; decimal: string; }` | Settings that writeXlsx needs to keep the look. Lines are null where they are the default |
 | `toggleGroup()` | `(path: string[], fold?: boolean): void` | Folds or unfolds a header group (foldGroups). path lists the names from the top level. Leave out fold to switch |
 | `getVisibleRows()` | `(): { first: number; last: number; }` | Rows visible on screen, without frozen rows |
 | `pasteText()` | `(text: string, html?: string): void` | Pastes tab-separated text at the top left of the selection. A table in html also restores merged cells |
@@ -1355,7 +1503,7 @@ Use `grid.on('change', …)` or the option `onChange`. Nothing fires while the g
 | `checkedRowsChange` | `sourceRows: number[]` | Checked rows changed. Receives all of them as source row numbers |
 | `rowResize` | `sourceRow: number, height: number \| null` | A row height changed. null means back to the default |
 | `fieldsChange` | `change: FieldChange` | Columns were added or removed. Use getColumns for the current ones |
-| `columnsChange` | `state: ColumnState` | Order, visibility, width, freezing or title of columns changed |
+| `columnsChange` | `state: ColumnState` | Order, visibility, width, freezing, look or title of columns changed |
 | `mergesChange` | `merges: Range[], source: ChangeSource` | Merged cells changed. Receives all of them |
 | `formatChange` | `cells: FormattedCell[], source: ChangeSource` | Formats or comments changed |
 | `select` | `ranges: Range[]` | The selection changed |
@@ -1440,7 +1588,7 @@ type IconSet = 'arrows' | 'triangles' | 'lights' | 'marks'
 | Name | Type | Description |
 |---|---|---|
 | `set` | `IconSet` |  |
-| `limits` | `[number, number]` | Smallest values for the middle icon and the high icon, for example [0.5, 0.8] |
+| `limits` | `[number, number] \| 'auto'` | Smallest values for the middle icon and the high icon, for example [0.5, 0.8]. 'auto' splits the range from the smallest to the largest value of the column into three equal parts |
 | `reverse` | `boolean` | Swaps the high and low icons, for values where less is better |
 | `showValue` | `boolean` | false shows only the icon |
 
@@ -1478,6 +1626,38 @@ type IconSet = 'arrows' | 'triangles' | 'lights' | 'marks'
 | `value` | `string \| number` |  |
 | `label` | `string` |  |
 
+### LineStyle
+
+A line between cells
+
+| Name | Type | Description |
+|---|---|---|
+| `style` | `'solid' \| 'dashed' \| 'dotted' \| 'double'` | Defaults to 'solid' |
+| `width` | `number` | Thickness in pixels. Defaults to 1, or 3 for 'double' |
+| `color` | `string` | Any CSS color. Defaults to --rg-line |
+
+### GridLines
+
+Lines between all cells. The settings apply to both directions, and horizontal and vertical change or hide only one
+
+| Name | Type | Description |
+|---|---|---|
+| `horizontal` | `boolean \| LineStyle` | Lines between rows |
+| `vertical` | `boolean \| LineStyle` | Lines between columns |
+
+### HeaderStyle
+
+Look of column headers
+
+| Name | Type | Description |
+|---|---|---|
+| `background` | `string` | Any CSS color |
+| `color` | `string` | Any CSS color |
+| `bold` | `boolean` | Headers are bold by default |
+| `italic` | `boolean` |  |
+| `align` | `'left' \| 'center' \| 'right'` |  |
+| `fontSize` | `number` | Text size in points, as in Excel. 11 is the normal size of the table |
+
 ### CellFormat
 
 Format and comment of one cell. It belongs to the row, so it follows sorting and moving
@@ -1493,6 +1673,7 @@ Format and comment of one cell. It belongs to the row, so it follows sorting and
 | `color` | `string` |  |
 | `background` | `string` |  |
 | `border` | `{ top?: string; right?: string; bottom?: string; left?: string }` | CSS for each side, for example '2px solid #333' |
+| `numberFormat` | `string` | How a number or date is shown, written as in Excel, such as '#,##0.00', '0%' or 'yyyy/m/d'. Takes priority over format and formatter of the column. 'General' shows the value as it is |
 | `comment` | `string` |  |
 | `readOnly` | `boolean` |  |
 | `className` | `string` |  |
@@ -1604,6 +1785,17 @@ An item in the context menu or column menu. null is a divider
 | `conditions` | `Condition[]` | Keeps rows that meet every condition, or any of them with match: 'any' |
 | `match` | `'all' \| 'any'` |  |
 
+### ColumnLook
+
+Settings of a column that users can change from the toolbar. null returns to what the columns option says
+
+| Name | Type | Description |
+|---|---|---|
+| `format` | `string \| null` | Number or date format as in Excel |
+| `heatmap` | `boolean \| HeatmapOptions \| null` |  |
+| `bar` | `boolean \| BarOptions \| null` |  |
+| `icons` | `IconSet \| IconOptions \| false \| null` | false removes the icons |
+
 ### ColumnState
 
 Column layout changed by the user. Save it as JSON and restore it with setColumnState
@@ -1612,8 +1804,9 @@ Column layout changed by the user. Save it as JSON and restore it with setColumn
 |---|---|---|
 | `order` | `Key[]` |  |
 | `hidden` | `Key[]` |  |
-| `widths` | `[Key, number][]` |  |
+| `widths` | `[Key, number][]` | Widths set by hand. Other columns follow their settings |
 | `fixedCols` | `number` |  |
+| `looks` | `[Key, ColumnLook][]` | What setColumnLook or the user changed in the look of columns |
 | `folded` | `string[][]` | Folded header groups, as names from the top level down |
 
 ### InvalidCell
@@ -1700,7 +1893,7 @@ type StatusItem = 'rows' | 'checked' | 'count' | 'sum' | 'avg' | 'min' | 'max'
 A button in the toolbar
 
 ```ts
-type ToolbarItem = 'undo' | 'redo' | 'fontSize' | 'bold' | 'italic' | 'underline' | 'color' | 'background' | 'border' | 'align' | 'merge' | 'clearFormat'
+type ToolbarItem = 'undo' | 'redo' | 'numberFormat' | 'percent' | 'comma' | 'decimalLess' | 'decimalMore' | 'visuals' | 'fontSize' | 'bold' | 'italic' | 'underline' | 'color' | 'background' | 'border' | 'align' | 'merge' | 'clearFormat'
 ```
 
 ### SelectionStats
