@@ -768,7 +768,7 @@ Which setting to use:
 
 - Errors are checked in the order \`required\`, \`type\`, \`validator\`, and the first one is shown.
 - A cell is read-only if any setting says so: \`readOnly\` of the grid, the column, \`cells\` or the format. Returning \`false\` in one does not unlock the others.
-- Users cannot remove or rename a column that has a \`readOnly\` function, as with \`readOnly: true\`.
+- Users cannot remove, rename or change the type of a column that has a \`readOnly\` function, as with \`readOnly: true\`.
 - Filling in an item can make an empty quantity in the same row an error. The \`invalid\` event does not report it, because the quantity was not edited, but \`grid.validate()\` does.
 `, `
 \`validator\` から \`false\` か文を返すと、セルに印が付きます。文は、セルにポインターを合わせると出て、スクリーンリーダーでも読まれます。\`required\` は空のセルに印を付けます。
@@ -794,7 +794,7 @@ Which setting to use:
 
 - エラーは \`required\`、\`type\`、\`validator\` の順に確かめ、最初に見つかったものを出します。
 - 表、列、\`cells\`、書式の \`readOnly\` のうち、どれか1つでも当てはまれば編集できません。1つが \`false\` を返しても、ほかの設定は解除されません。
-- \`readOnly\` が関数の列は、\`readOnly: true\` と同じく、利用者には削除も名前の変更もできません。
+- \`readOnly\` が関数の列は、\`readOnly: true\` と同じく、利用者には削除も、名前や型の変更もできません。
 - 品名を入れると、同じ行の空の数量がエラーになることがあります。数量は編集していないので \`invalid\` イベントには出ませんが、\`grid.validate()\` では見つかります。
 `],
   },

@@ -820,6 +820,11 @@ await test('required and readOnly as functions follow the other cells of the row
   await pick(2, 2); await press('Space'); assert.deepEqual(await look(), ['', '', '']); await pick(2, 1); await page.keyboard.type('0'); await press('Enter'); assert.equal(await run(() => grid.getError(2, 'qty')), 'zero')
   // Only a column that is never locked can be renamed
   await openMenu('name'); assert.equal(await page.getByText('列名を変更').count(), 1); await press('Escape'); await openMenu('qty'); assert.equal(await page.getByText('列名を変更').count(), 0); await press('Escape')
+  // Nor can users change its type. setColumnType can, and keeps the rules
+  const canType = async (col) => { await pick(0, col); return await page.locator('.rg-toolbar [data-item=columnType]').getAttribute('aria-disabled') !== 'true' }
+  await run(() => grid.updateOptions({ toolbar: true })); await settle(); assert.deepEqual([await canType(0), await canType(1)], [true, false])
+  await run(() => { grid.setValues([{ row: 0, key: 'name', value: 'x' }, { row: 0, key: 'done', value: true }]); grid.setColumnType('qty', 'text') }); await settle()
+  assert.equal(await run(() => grid.getError(0, 'qty')), '入力してください'); await pick(0, 1); await page.keyboard.type('5'); await press('Enter'); assert.equal(await val(0, 'qty'), null)
   await run(() => grid.updateOptions({ groupBy: ['done'] })); assert.deepEqual(await run(() => [grid.getError(0, 'qty'), grid.getError(-1, 'qty')]), ['', ''])
 })
 await test('allowInvalid: false checks each row as it will be after the change', async () => {

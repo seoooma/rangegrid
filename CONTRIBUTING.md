@@ -24,7 +24,7 @@ A setting takes a function in place of a value only when the answer can differ f
 
 - The function receives `CellContext`, as `cells` does. Do not invent other arguments.
 - It must be fast and have no side effects. It runs every time a cell is drawn, so the result follows other cells without any list of dependencies.
-- Code that needs the answer for a cell goes through `errorOf` or `isReadOnly` in `src/grid.ts`, and never reads the setting itself. Code about a whole column, such as removing it, treats a function as `true`, which is the safe side.
+- Code that needs the answer for a cell goes through `errorOf` or `isReadOnly` in `src/grid.ts`, and never reads the setting itself. Code about a whole column, such as removing it or changing its type, treats a function as `true`, which is the safe side.
 
 ### Which setting wins
 

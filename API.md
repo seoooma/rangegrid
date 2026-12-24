@@ -560,7 +560,7 @@ Which setting to use:
 
 - Errors are checked in the order `required`, `type`, `validator`, and the first one is shown.
 - A cell is read-only if any setting says so: `readOnly` of the grid, the column, `cells` or the format. Returning `false` in one does not unlock the others.
-- Users cannot remove or rename a column that has a `readOnly` function, as with `readOnly: true`.
+- Users cannot remove, rename or change the type of a column that has a `readOnly` function, as with `readOnly: true`.
 - Filling in an item can make an empty quantity in the same row an error. The `invalid` event does not report it, because the quantity was not edited, but `grid.validate()` does.
 
 ## Custom cells
