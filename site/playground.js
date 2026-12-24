@@ -746,7 +746,7 @@ export function playground(kit) {
 
   // ---------------------------------------------------------------- Samples
 
-  const ordersText = (count) => `// ${t(`${count.toLocaleString('en')} made-up orders. Change the number, or write your own rows:`, `架空の受注 ${count.toLocaleString('en')} 件。件数を変えたり、自分の行に書き換えたりできます:`)}\n// const data = [{ id: 'A1', customer: '${t('Aoba Stores', '青葉商店')}', qty: 3 }]\nconst data = orders(${count})\n\n${kit.source(orders, true).replace('(count, t)', '(count)')}`
+  const ordersText = (count) => `// ${t(`${count.toLocaleString('en')} made-up orders. Change the number, or write your own rows:`, `架空の受注 ${count.toLocaleString('en')} 件。件数を変えたり、自分の行に書き換えたりできます:`)}\n// const data = [{ id: 'A1', customer: 'Maple Stores', qty: 3 }]\nconst data = orders(${count})\n\n${kit.source(orders, true)}`
   const textOf = (part) => (typeof part === 'function' ? kit.source(part) : part)
   /** The code of a sample as it was written, before any change */
   function baseOf(s) {

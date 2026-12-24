@@ -1,11 +1,11 @@
 // Examples shown in the docs. The code on the page is the body of these functions, so the text and the behavior stay the same.
 // t('English', 'Japanese') is replaced with the text of the current language.
 /** Made-up order data for the docs */
-export function orders(count, t) {
-  const customers = [t('Aoba Stores', '青葉商店'), t('Konan Works', '港南製作所'), t('Green Industry', 'みどり工業'), t('North Star Electric', '北斗電機'), t('Sakura Foods', 'さくら食品'), t('Birch Lumber', '白樺木材')]
-  const products = [[t('Hex bolt M8', '六角ボルト M8'), t(0.4, 40)], [t('Steel plate 2 mm', 'ステンレス板 2mm'), t(32.5, 3250)], [t('Plastic case S', '樹脂ケース 小'), t(4.2, 420)], [t('Cable duct', '配線ダクト'), t(9.8, 980)], [t('Bearing 6204', '軸受 6204'), t(6.8, 680)], [t('Packing set', '梱包材セット'), t(1.5, 150)]]
-  const states = [t('Quoted', '見積'), t('Ordered', '受注'), t('Shipped', '出荷済'), t('Billed', '請求済')]
-  const areas = [t('East', '東日本'), t('West', '西日本'), t('Overseas', '海外')]
+export function orders(count) {
+  const customers = ['Maple Stores', 'Harbor Works', 'Green Industry', 'North Star Electric', 'Cedar Foods', 'Birch Lumber']
+  const products = [['Hex bolt M8', 0.4], ['Steel plate 2 mm', 32.5], ['Plastic case S', 4.2], ['Cable duct', 9.8], ['Bearing 6204', 6.8], ['Packing set', 1.5]]
+  const states = ['Quoted', 'Ordered', 'Shipped', 'Billed']
+  const areas = ['East', 'West', 'Overseas']
   return Array.from({ length: count }, (_, i) => {
     const r = (k) => (((((i + 1) * 2654435761) % 4294967296) / 65536) | 0) * k % 9973
     const [product, price] = products[r(7) % 6]

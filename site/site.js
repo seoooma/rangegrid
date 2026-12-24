@@ -150,7 +150,7 @@ function example(name) {
   const box = el('div', { className: 'example', id: `example-${name}` }, host)
   // Create it after the size of its container is known
   queueMicrotask(() => {
-    const grid = mount(host, ex.options(t, { ...tools, rows: ex.rows && orders(ex.rows, t) }))
+    const grid = mount(host, ex.options(t, { ...tools, rows: ex.rows && orders(ex.rows) }))
     ex.after?.(grid)
     if (ex.languages) {
       const select = languageSelect('de', (tag) => grid.updateOptions({ locale: tag }))
@@ -289,7 +289,7 @@ function home() {
     // Runs the code of the first demo with fewer rows
     let grid
     const Home = function (host, { theme, ...options }) { return (grid = mount(host, options)) }
-    samples[0].code({ Grid: Home, element: stage, data: orders(1000, t), t })
+    samples[0].code({ Grid: Home, element: stage, data: orders(1000), t })
     grid.select(innerWidth > 700 ? { top: 2, left: 2, bottom: 6, right: 4 } : { top: 1, left: 0, bottom: 4, right: 1 })
   })
   return [

@@ -14,9 +14,9 @@ export const samples = [
     tries: [
       {
         label: ['Find unpaid bills', '未入金の請求だけを出す'],
-        done: ['Only billed orders without a payment are left. The bottom row adds up what is still owed.', '請求済みで未入金の注文だけになりました。いちばん下の行に、未回収の合計が出ています。'],
-        run: (grid, { t }) => {
-          grid.setFilter('status', { values: [t('Billed', '請求済')] })
+        done: ['Only billed orders without a payment are left. The bottom row adds up what is still owed.', '請求済み（Billed）で未入金の注文だけになりました。いちばん下の行に、未回収の合計が出ています。'],
+        run: (grid) => {
+          grid.setFilter('status', { values: ['Billed'] })
           grid.setFilter('paid', { conditions: [{ op: 'eq', value: false }] })
           grid.select({ top: 0, left: 5 })
         },
@@ -37,10 +37,10 @@ export const samples = [
         fixedCols: 1, // t('The first column stays while scrolling', '最初の列は、横に動かしても残る')
         statusBar: true,
         // t('Marks billed orders that are not paid yet', '請求したのに未入金の注文に、色を付ける')
-        cells: ({ rowData, column }) => (['amount', 'paid'].includes(column.key) && rowData.status === t('Billed', '請求済') && !rowData.paid ? { format: { background: '#e5484d55' } } : undefined),
+        cells: ({ rowData, column }) => (['amount', 'paid'].includes(column.key) && rowData.status === 'Billed' && !rowData.paid ? { format: { background: '#e5484d55' } } : undefined),
         columns: [
           { key: 'id', title: t('No.', '受注番号'), width: 96, readOnly: true },
-          { key: 'customer', title: t('Customer', '得意先'), group: t('Order', '注文'), width: 100 },
+          { key: 'customer', title: t('Customer', '得意先'), group: t('Order', '注文'), width: 130 },
           { key: 'product', title: t('Item', '品名'), group: t('Order', '注文'), width: 134 },
           {
             key: 'qty',
@@ -56,7 +56,7 @@ export const samples = [
             title: t('Price', '単価'),
             group: t('Order', '注文'),
             type: 'numeric',
-            format: { style: 'currency', currency: t('USD', 'JPY') }, // t('Shown as money, stored as a number', '通貨で表示する。データは数値のまま')
+            format: { style: 'currency', currency: 'USD' }, // t('Shown as money, stored as a number', '通貨で表示する。データは数値のまま')
             width: 78,
           },
           {
@@ -65,9 +65,9 @@ export const samples = [
             group: t('Order', '注文'),
             type: 'numeric',
             compute: (row) => row.qty * row.price,
-            format: { style: 'currency', currency: t('USD', 'JPY'), maximumFractionDigits: 0 },
+            format: { style: 'currency', currency: 'USD', maximumFractionDigits: 0 },
             summary: 'sum', // t('Adds up the rows left by the filter', '絞り込みで残った行だけを合計する')
-            width: 138,
+            width: 108,
           },
           { key: 'due', title: t('Due', '納期'), group: t('Progress', '進行'), type: 'date', width: 112 },
           {
@@ -75,7 +75,7 @@ export const samples = [
             title: t('Status', '状態'),
             group: t('Progress', '進行'),
             type: 'select', // t('Only the choices below are valid', '下の選択肢だけを受け付ける')
-            options: [t('Quoted', '見積'), t('Ordered', '受注'), t('Shipped', '出荷済'), t('Billed', '請求済')],
+            options: ['Quoted', 'Ordered', 'Shipped', 'Billed'],
             width: 96,
           },
           {
@@ -96,15 +96,15 @@ export const samples = [
     tries: [
       {
         label: ['Paste 6 rows from Excel', 'Excelの6行を貼り付ける'],
-        done: ['Six rows were added, and two cells are red: a price that is not a number, and a category that is not in the list.', '6行が増え、2つのセルが赤くなりました。数値でない価格と、選択肢にない分類です。自分のExcelからもCtrl+Vで貼れます。'],
-        run: (grid, { t }) => {
+        done: ['Six rows were added, and two cells are red: a price that is not a number, and a category that is not in the list.', '6行が増え、2つのセルが赤くなりました。数値でない価格（ask）と、選択肢にない分類（Hardware）です。自分のExcelからもCtrl+Vで貼れます。'],
+        run: (grid) => {
           const copied = [
-            ['T-101', t('Linen apron', 'リネンのエプロン'), t('Clothes', '衣類'), t('48', '4,800'), '12', '2027-02-01'],
-            ['T-102', t('Oak tray', 'オークのトレー'), t('Kitchen', 'キッチン'), t('32', '3,200'), '20', '2027-02-01'],
-            ['T-103', t('Glass carafe', 'ガラスの水差し'), t('Kitchen', 'キッチン'), t('ask', '未定'), '8', '2027-02-08'],
-            ['T-104', t('Wool blanket', 'ウールのひざ掛け'), t('Living', 'リビング'), t('75', '7,500'), '15', '2027-02-08'],
-            ['T-105', t('Brass hook', '真ちゅうのフック'), t('Hardware', '金物'), t('9', '900'), '60', '2027-02-15'],
-            ['T-106', t('Soy candle', 'ソイキャンドル'), t('Living', 'リビング'), t('18', '1,800'), '40', '2027-02-15'],
+            ['T-101', 'Linen apron', 'Clothes', '48', '12', '2027-02-01'],
+            ['T-102', 'Oak tray', 'Kitchen', '32', '20', '2027-02-01'],
+            ['T-103', 'Glass carafe', 'Kitchen', 'ask', '8', '2027-02-08'],
+            ['T-104', 'Wool blanket', 'Living', '75', '15', '2027-02-08'],
+            ['T-105', 'Brass hook', 'Hardware', '9', '60', '2027-02-15'],
+            ['T-106', 'Soy candle', 'Living', '18', '40', '2027-02-15'],
           ]
           grid.select({ top: 3, left: 0 })
           grid.pasteText(copied.map((row) => row.join('\t')).join('\n'))
@@ -128,11 +128,11 @@ export const samples = [
         },
       },
     ],
-    data: (t) => {
+    data: () => {
       const data = [
-        { code: 'T-098', name: t('Cotton towel', '綿のタオル'), category: t('Living', 'リビング'), price: t(14, 1400), stock: 85, from: '2026-11-02' },
-        { code: 'T-099', name: t('Enamel mug', 'ほうろうのマグ'), category: t('Kitchen', 'キッチン'), price: t(16, 1600), stock: 42, from: '2026-11-16' },
-        { code: 'T-100', name: t('Canvas bag', '帆布のバッグ'), category: t('Clothes', '衣類'), price: t(39, 3900), stock: 18, from: '2026-12-01' },
+        { code: 'T-098', name: 'Cotton towel', category: 'Living', price: 14, stock: 85, from: '2026-11-02' },
+        { code: 'T-099', name: 'Enamel mug', category: 'Kitchen', price: 16, stock: 42, from: '2026-11-16' },
+        { code: 'T-100', name: 'Canvas bag', category: 'Clothes', price: 39, stock: 18, from: '2026-12-01' },
       ]
     },
     code: ({ Grid, element, data, t }) => {
@@ -154,14 +154,14 @@ export const samples = [
             key: 'category',
             title: t('Category', '分類'),
             type: 'select',
-            options: [t('Kitchen', 'キッチン'), t('Living', 'リビング'), t('Clothes', '衣類')],
+            options: ['Kitchen', 'Living', 'Clothes'],
             width: 110,
           },
           {
             key: 'price',
             title: t('Price', '価格'),
             type: 'numeric',
-            format: { style: 'currency', currency: t('USD', 'JPY') },
+            format: { style: 'currency', currency: 'USD' },
             validator: (v) => v === null || v > 0 || t('Enter 1 or more', '1以上にしてください'),
             width: 86,
           },
@@ -185,29 +185,29 @@ export const samples = [
         },
       },
       {
-        label: ['Give Mia Friday off', '高橋さんの金曜を休みにする'],
+        label: ['Give Mia Friday off', 'Miaの金曜を休みにする'],
         done: ['Friday now shows -1: one more person is needed.', '金曜の人数が「あと1」に変わりました。'],
-        run: (grid, { t }) => {
-          grid.setValue(2, 'd22', t('Off', '休'))
+        run: (grid) => {
+          grid.setValue(2, 'd22', 'Off')
           grid.select({ top: 2, left: 7 })
         },
       },
     ],
-    data: (t) => {
-      const E = t('AM', '早'), L = t('PM', '遅'), O = t('Off', '休')
+    data: () => {
+      const E = 'AM', L = 'PM', O = 'Off'
       const data = [
-        { team: t('Floor', 'ホール'), name: t('Aoi', '佐藤'), d18: E, d19: E, d20: O, d21: E, d22: E, d23: L, d24: O },
-        { team: t('Floor', 'ホール'), name: t('Ben', '鈴木'), d18: L, d19: O, d20: L, d21: L, d22: O, d23: E, d24: L },
-        { team: t('Floor', 'ホール'), name: t('Mia', '高橋'), d18: E, d19: L, d20: E, d21: O, d22: L, d23: O, d24: E },
-        { team: t('Floor', 'ホール'), name: t('Dan', '田中'), d18: O, d19: L, d20: L, d21: L, d22: O, d23: L, d24: L },
-        { team: t('Kitchen', '調理'), name: t('Eve', '伊藤'), d18: E, d19: E, d20: O, d21: E, d22: E, d23: E, d24: O },
-        { team: t('Kitchen', '調理'), name: t('Finn', '渡辺'), d18: L, d19: O, d20: L, d21: O, d22: L, d23: L, d24: L },
-        { team: t('Kitchen', '調理'), name: t('Gus', '山本'), d18: O, d19: L, d20: E, d21: L, d22: L, d23: O, d24: E },
+        { team: 'Floor', name: 'Amy', d18: E, d19: E, d20: O, d21: E, d22: E, d23: L, d24: O },
+        { team: 'Floor', name: 'Ben', d18: L, d19: O, d20: L, d21: L, d22: O, d23: E, d24: L },
+        { team: 'Floor', name: 'Mia', d18: E, d19: L, d20: E, d21: O, d22: L, d23: O, d24: E },
+        { team: 'Floor', name: 'Dan', d18: O, d19: L, d20: L, d21: L, d22: O, d23: L, d24: L },
+        { team: 'Kitchen', name: 'Eve', d18: E, d19: E, d20: O, d21: E, d22: E, d23: E, d24: O },
+        { team: 'Kitchen', name: 'Finn', d18: L, d19: O, d20: L, d21: O, d22: L, d23: L, d24: L },
+        { team: 'Kitchen', name: 'Gus', d18: O, d19: L, d20: E, d21: L, d22: L, d23: O, d24: E },
       ]
     },
     code: ({ Grid, element, data, t }) => {
       const NEEDED = 5 // t('People needed each day', '1日に必要な人数')
-      const shifts = [t('AM', '早'), t('PM', '遅'), t('Off', '休')]
+      const shifts = ['AM', 'PM', 'Off']
       const colors = ['#ffe3a3', '#bcd3ff', '#e3e5e9']
       const works = (v) => v === shifts[0] || v === shifts[1]
 
@@ -249,11 +249,11 @@ export const samples = [
   },
   {
     id: 'estimate', kind: 'edit', title: ['Write an estimate', '見積書を作る'], uses: ['Formulas, added rows', '数式、行の追加'], file: true,
-    about: ['An estimate for a customer. Amounts, tax and total are formulas, and the last line says whether a manager has to approve it.', 'お客さんに出す見積書です。金額、消費税、合計は数式で計算し、金額が大きいと「要承認」と出ます。'],
+    about: ['An estimate for a customer. Amounts, tax and total are formulas, and the last line says whether a manager has to approve it.', 'お客さんに出す見積書です。金額、消費税、合計は数式で計算し、金額が大きいと「Needs approval」（要承認）と出ます。'],
     tries: [
       {
-        label: ['Raise the panels to 3', '制御盤を3台に増やす'],
-        done: ['The total went up, and it now needs approval. Select an amount to see its formula above the grid.', '合計が増えて「要承認」に変わりました。金額のセルを選ぶと、表の上に数式が出ます。'],
+        label: ['Raise the panels to 3', '制御盤（Control panel）を3台に増やす'],
+        done: ['The total went up, and it now needs approval. Select an amount to see its formula above the grid.', '合計が増えて「Needs approval」（要承認）に変わりました。金額のセルを選ぶと、表の上に数式が出ます。'],
         run: (grid) => {
           grid.setValue(1, 'qty', 3)
           grid.select({ top: 1, left: 1 })
@@ -262,21 +262,21 @@ export const samples = [
       {
         label: ['Add a discount line', '値引きの行を足す'],
         done: ['The formulas moved down with their rows, and the subtotal includes the new line.', '下の行の数式は自動でずれ、小計には足した行も入っています。'],
-        run: (grid, { t }) => {
-          grid.insertRows(3, [{ name: t('Discount', '値引き'), qty: 1, unit: t(-500, -50000), sum: '=B4*C4' }])
+        run: (grid) => {
+          grid.insertRows(3, [{ name: 'Discount', qty: 1, unit: -500, sum: '=B4*C4' }])
           grid.select({ top: 3, left: 3 })
         },
       },
     ],
-    data: (t) => {
+    data: () => {
       const data = [
-        { name: t('Design', '設計費'), qty: 1, unit: t(1800, 180000), sum: '=B1*C1' },
-        { name: t('Control panel\n(parts included)', '制御盤の製作\n（部材費を含む）'), qty: 2, unit: t(2450, 245000), sum: '=B2*C2' },
-        { name: t('Installation', '現地での据え付け'), qty: 3, unit: t(380, 38000), sum: '=B3*C3', note: t('3 days', '3日間') },
-        { name: t('Delivery', '運搬'), qty: 1, unit: t(260, 26000), sum: '=B4*C4' },
-        { name: t('Subtotal', '小計'), sum: '=SUM(D1:D4)' },
-        { name: t('Tax', '消費税'), qty: 0.1, sum: '=ROUNDDOWN(D5*B6,0)' },
-        { name: t('Total', '合計'), sum: '=D5+D6', note: t('=IF(D7>=10000,"Needs approval","No approval needed")', '=IF(D7>=1000000,"100万円以上のため要承認","承認不要")') },
+        { name: 'Design', qty: 1, unit: 1800, sum: '=B1*C1' },
+        { name: 'Control panel\n(parts included)', qty: 2, unit: 2450, sum: '=B2*C2' },
+        { name: 'Installation', qty: 3, unit: 380, sum: '=B3*C3', note: '3 days' },
+        { name: 'Delivery', qty: 1, unit: 260, sum: '=B4*C4' },
+        { name: 'Subtotal', sum: '=SUM(D1:D4)' },
+        { name: 'Tax', qty: 0.1, sum: '=ROUNDDOWN(D5*B6,0)' },
+        { name: 'Total', sum: '=D5+D6', note: '=IF(D7>=10000,"Needs approval","No approval needed")' },
       ]
     },
     code: ({ Grid, element, data, t }) => {
@@ -296,14 +296,14 @@ export const samples = [
             key: 'unit',
             title: t('Price', '単価'),
             type: 'numeric',
-            format: { style: 'currency', currency: t('USD', 'JPY') },
+            format: { style: 'currency', currency: 'USD' },
             width: 105,
           },
           {
             key: 'sum',
             title: t('Amount', '金額'),
             type: 'numeric',
-            format: { style: 'currency', currency: t('USD', 'JPY') },
+            format: { style: 'currency', currency: 'USD' },
             width: 115,
           },
           { key: 'note', title: t('Notes', '摘要'), width: 180 },
@@ -320,7 +320,7 @@ export const samples = [
     about: ['Getting a shop ready to open on March 19. The end date comes from the start and the number of days, and a task that would end too late turns red.', '3月19日の開店に向けた工程表です。終了日は開始日と日数から計算し、開店に間に合わない作業は日数が赤くなります。'],
     tries: [
       {
-        label: ['Delay the building work by 2 weeks', '内装工事を2週間延ばす'],
+        label: ['Delay the building work by 2 weeks', '内装工事（Building work）を2週間延ばす'],
         done: ['The end date moved past the opening, so the number of days turned red. Point at it to see why.', '終了日が開店日を過ぎたので、日数が赤くなりました。重ねると理由が出ます。'],
         run: (grid) => {
           grid.setValue(3, 'days', 49)
@@ -329,27 +329,27 @@ export const samples = [
       },
       {
         label: ['Close the finished part', '終わった作業をたたむ'],
-        done: ['The tasks below "Place" are folded into one line. The arrow opens them again.', '「物件」の下の作業が1行にまとまりました。矢印で開けます。'],
+        done: ['The tasks below "Place" are folded into one line. The arrow opens them again.', '「Place」の下の作業が1行にまとまりました。矢印で開けます。'],
         run: (grid) => {
           grid.toggleRow(0, false)
           grid.select({ top: 0, left: 0 })
         },
       },
     ],
-    data: (t) => {
+    data: () => {
       const data = [
-        { id: '1', parent: null, name: t('Place', '物件') },
-        { id: '1a', parent: '1', name: t('Sign the lease', '賃貸契約'), owner: [t('Aoi', '佐藤')], from: '2027-01-12', days: 7, done: 1 },
-        { id: '1b', parent: '1', name: t('Draw the layout', '店内の設計'), owner: [t('Aoi', '佐藤'), t('Ben', '鈴木')], from: '2027-01-19', days: 12, done: 1 },
-        { id: '1c', parent: '1', name: t('Building work', '内装工事'), owner: [t('Ben', '鈴木')], from: '2027-02-01', days: 35, done: 0.4 },
-        { id: '2', parent: null, name: t('People', '人') },
-        { id: '2a', parent: '2', name: t('Hire staff', '採用'), owner: [t('Mia', '高橋')], from: '2027-01-25', days: 28, done: 0.7 },
-        { id: '2b', parent: '2', name: t('Train staff', '研修'), owner: [t('Mia', '高橋')], from: '2027-03-01', days: 14, done: 0 },
-        { id: '3', parent: null, name: t('Goods', '商品') },
-        { id: '3a', parent: '3', name: t('Choose suppliers', '仕入先を決める'), owner: [t('Dan', '田中')], from: '2027-01-25', days: 21, done: 0.9 },
-        { id: '3b', parent: '3', name: t('First order', '最初の発注'), owner: [t('Dan', '田中')], from: '2027-02-15', days: 5, done: 0.2 },
-        { id: '3c', parent: '3', name: t('Fill the shelves', '品出し'), owner: [t('Dan', '田中'), t('Mia', '高橋')], from: '2027-03-15', days: 4, done: 0 },
-        { id: '4', parent: null, name: t('Opening day', '開店'), owner: [t('Aoi', '佐藤')], from: '2027-03-19', days: 1, done: 0 },
+        { id: '1', parent: null, name: 'Place' },
+        { id: '1a', parent: '1', name: 'Sign the lease', owner: ['Amy'], from: '2027-01-12', days: 7, done: 1 },
+        { id: '1b', parent: '1', name: 'Draw the layout', owner: ['Amy', 'Ben'], from: '2027-01-19', days: 12, done: 1 },
+        { id: '1c', parent: '1', name: 'Building work', owner: ['Ben'], from: '2027-02-01', days: 35, done: 0.4 },
+        { id: '2', parent: null, name: 'People' },
+        { id: '2a', parent: '2', name: 'Hire staff', owner: ['Mia'], from: '2027-01-25', days: 28, done: 0.7 },
+        { id: '2b', parent: '2', name: 'Train staff', owner: ['Mia'], from: '2027-03-01', days: 14, done: 0 },
+        { id: '3', parent: null, name: 'Goods' },
+        { id: '3a', parent: '3', name: 'Choose suppliers', owner: ['Dan'], from: '2027-01-25', days: 21, done: 0.9 },
+        { id: '3b', parent: '3', name: 'First order', owner: ['Dan'], from: '2027-02-15', days: 5, done: 0.2 },
+        { id: '3c', parent: '3', name: 'Fill the shelves', owner: ['Dan', 'Mia'], from: '2027-03-15', days: 4, done: 0 },
+        { id: '4', parent: null, name: 'Opening day', owner: ['Amy'], from: '2027-03-19', days: 1, done: 0 },
       ]
     },
     code: ({ Grid, element, data, t }) => {
@@ -386,7 +386,7 @@ export const samples = [
             key: 'owner',
             title: t('Owner', '担当'),
             type: 'multiselect',
-            options: [t('Aoi', '佐藤'), t('Ben', '鈴木'), t('Mia', '高橋'), t('Dan', '田中')],
+            options: ['Amy', 'Ben', 'Mia', 'Dan'],
             width: 120,
           },
         ],
@@ -415,16 +415,16 @@ export const samples = [
         },
       },
     ],
-    data: (t) => {
+    data: () => {
       const data = [
-        { shop: t('Shibuya', '渋谷'), jan: 1420, feb: 1380, mar: 1610, apr: 1740, change: 0.12, profit: 380 },
-        { shop: t('Ueno', '上野'), jan: 980, feb: 940, mar: 1020, apr: 720, change: -0.08, profit: -150 },
-        { shop: t('Umeda', '梅田'), jan: 1210, feb: 1150, mar: 1290, apr: 1340, change: 0, profit: 210 },
-        { shop: t('Namba', '難波'), jan: 560, feb: 610, mar: 740, apr: 900, change: 0.03, profit: -40 },
-        { shop: t('Sakae', '栄'), jan: 880, feb: 930, mar: 1240, apr: 1530, change: 0.21, profit: 520 },
-        { shop: t('Tenjin', '天神'), jan: 1130, feb: 1060, mar: 870, apr: 640, change: -0.15, profit: -210 },
-        { shop: t('Sapporo', '札幌'), jan: 420, feb: 380, mar: 690, apr: 940, change: 0.07, profit: 160 },
-        { shop: t('Sendai', '仙台'), jan: 650, feb: 700, mar: 670, apr: 710, change: 0, profit: 90 },
+        { shop: 'Boston', jan: 1420, feb: 1380, mar: 1610, apr: 1740, change: 0.12, profit: 380 },
+        { shop: 'Chicago', jan: 980, feb: 940, mar: 1020, apr: 720, change: -0.08, profit: -150 },
+        { shop: 'Denver', jan: 1210, feb: 1150, mar: 1290, apr: 1340, change: 0, profit: 210 },
+        { shop: 'Austin', jan: 560, feb: 610, mar: 740, apr: 900, change: 0.03, profit: -40 },
+        { shop: 'Seattle', jan: 880, feb: 930, mar: 1240, apr: 1530, change: 0.21, profit: 520 },
+        { shop: 'Miami', jan: 1130, feb: 1060, mar: 870, apr: 640, change: -0.15, profit: -210 },
+        { shop: 'Portland', jan: 420, feb: 380, mar: 690, apr: 940, change: 0.07, profit: 160 },
+        { shop: 'Atlanta', jan: 650, feb: 700, mar: 670, apr: 710, change: 0, profit: 90 },
       ]
     },
     code: ({ Grid, element, data, t }) => {
@@ -504,7 +504,7 @@ export const samples = [
             title: t('Amount', '金額'),
             type: 'numeric',
             compute: (row) => row.qty * row.price,
-            format: { style: 'currency', currency: t('USD', 'JPY'), maximumFractionDigits: 0 },
+            format: { style: 'currency', currency: 'USD', maximumFractionDigits: 0 },
             summary: 'sum',
             width: 120,
           },
@@ -541,8 +541,8 @@ export const samples = [
         },
       },
     ],
-    data: (t) => {
-      const kinds = [t('Press', 'プレス機'), t('Lathe', '旋盤'), t('Welder', '溶接機'), t('Oven', '乾燥炉')]
+    data: () => {
+      const kinds = ['Press', 'Lathe', 'Welder', 'Oven']
       const data = Array.from({ length: 40 }, (_, i) => {
         const base = 48 + ((i * 17) % 36)
         const trend = Array.from({ length: 20 }, (_, k) => base + Math.round(4 * Math.sin(i + k / 2)))
@@ -611,8 +611,8 @@ export const samples = [
       },
     ],
     code: ({ Grid, element, t }) => {
-      const products = [t('Desk lamp', 'デスクライト'), t('Office chair', 'オフィスチェア'), t('Bookshelf', '本棚'), t('Notebook', 'ノート'), t('Paper box', '紙の箱')]
-      const places = [t('Tokyo', '東京'), t('Osaka', '大阪'), t('Fukuoka', '福岡')]
+      const products = ['Desk lamp', 'Office chair', 'Bookshelf', 'Notebook', 'Paper box']
+      const places = ['Dallas', 'Newark', 'Reno']
 
       // t('Stands in for a server. In a real app, call fetch here. This one can only sort by No.', 'サーバーの代わり。実際のアプリでは、ここで fetch を呼ぶ。この見本は番号順の並べ替えだけに対応')
       async function getRows({ start, end, sort, signal }) {
@@ -664,30 +664,30 @@ export const samples = [
         label: ['Change a city and get the JSON', '都市を直してJSONで受け取る'],
         done: ['The log below the grid shows the order in the same shape as before, with the new city.', '表の下のログを見てください。元と同じ形のJSONに、直した都市が入っています。'],
         log: true,
-        run: (grid, { t, log }) => {
-          grid.setValue(0, 'customer.address.city', t('Salem', '千葉'))
+        run: (grid, { log }) => {
+          grid.setValue(0, 'customer.address.city', 'Salem')
           log(grid.getData()[0].customer)
         },
       },
     ],
-    data: (t) => {
+    data: () => {
       const data = [
         {
-          id: 'A-1001', customer: { name: t('Aoi Books', 'あおい書店'), address: { city: t('Boston', '東京'), zip: '02108' } }, paid: true, tags: ['web', 'gift'],
-          lines: [{ item: t('Notebook', 'ノート'), qty: 20, price: 3 }, { item: t('Pen', 'ペン'), qty: 50, price: 1.5 }, { item: t('Stapler', 'ホチキス'), qty: 2, price: 12 }],
+          id: 'A-1001', customer: { name: 'Ash Books', address: { city: 'Boston', zip: '02108' } }, paid: true, tags: ['web', 'gift'],
+          lines: [{ item: 'Notebook', qty: 20, price: 3 }, { item: 'Pen', qty: 50, price: 1.5 }, { item: 'Stapler', qty: 2, price: 12 }],
           payments: [{ date: '2027-01-05', amount: 100 }, { date: '2027-01-20', amount: 59 }],
         },
         {
-          id: 'A-1002', customer: { name: t('Bay Cafe', 'ベイカフェ'), address: { city: t('Oakland', '横浜'), zip: '94607' } }, paid: false, tags: ['phone'],
-          lines: [{ item: t('Paper cups', '紙コップ'), qty: 500, price: 0.1 }, { item: t('Coffee beans', 'コーヒー豆'), qty: 8, price: 18 }],
+          id: 'A-1002', customer: { name: 'Bay Cafe', address: { city: 'Oakland', zip: '94607' } }, paid: false, tags: ['phone'],
+          lines: [{ item: 'Paper cups', qty: 500, price: 0.1 }, { item: 'Coffee beans', qty: 8, price: 18 }],
           payments: [],
         },
         {
-          id: 'A-1003', customer: { name: t('Cedar School', '杉の子学園'), address: { city: t('Denver', '仙台'), zip: '80202' } }, paid: true, tags: [],
-          lines: [{ item: t('Desk', '机'), qty: 30, price: 85 }],
+          id: 'A-1003', customer: { name: 'Cedar School', address: { city: 'Denver', zip: '80202' } }, paid: true, tags: [],
+          lines: [{ item: 'Desk', qty: 30, price: 85 }],
           payments: [{ date: '2027-01-12', amount: 2550 }],
         },
-        { id: 'A-1004', customer: { name: t('Dune Hotel', '砂丘ホテル'), address: { city: t('Phoenix', '鳥取'), zip: '85004' } }, paid: false, tags: ['web'], lines: [], payments: [] },
+        { id: 'A-1004', customer: { name: 'Dune Hotel', address: { city: 'Phoenix', zip: '85004' } }, paid: false, tags: ['web'], lines: [], payments: [] },
       ]
     },
     code: ({ Grid, element, data, t }) => {
