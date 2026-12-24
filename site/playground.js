@@ -9,17 +9,18 @@ import { control, events, grouped, hooks, partsOf, settingAt, suggest, typeNotes
 
 let current = samples[0]
 let tab = 'code'
+let codeShown = true
 /** Code changed on this visit, by sample and language */
 const kept = new Map()
 /** Shows an example of the docs: { id, title, about, code, data } with the code as text */
-export const setSample = (sample) => { current = sample; tab = 'code' }
+export const setSample = (sample) => { current = sample; tab = 'code'; codeShown = true }
 
 const TIMERS = ['setInterval', 'setTimeout']
 /** Settings that only count when the grid is made */
 const NEEDS_NEW = ['data', 'dataSource', 'initialState', 'initialRows', 'minRows', 'minSpareRows']
 const BIG = 2000
 
-/** kit holds what site.js shares: t, lang, el, logger, download, theme, source, copy, cleanup */
+/** kit holds what site.js shares: t, lang, el, logger, download, theme, source, store, copy, cleanup */
 export function playground(kit) {
   const { t, lang, el, theme, cleanup } = kit
   const pick = (pair) => t(pair[0], pair[1] ?? pair[0])
@@ -41,16 +42,64 @@ export function playground(kit) {
   const wide = matchMedia('(min-width:1101px)')
   const chosen = el('b')
   const picker = el('details', { className: 'samples', open: wide.matches }, el('summary', {}, el('span', { textContent: t('Sample', '見本') }), chosen), tabs)
-  const codeTools = el('div', { className: 'tools' })
+  const codeTools = el('div', { className: 'tools code-tools' })
   const unfold = () => {
     picker.open = wide.matches
     // Next to the tabs where there is room, and otherwise above the code
     if (wide.matches) heads.after(codeTools)
     else views.code.prepend(codeTools)
+    // Always right next to what it shows and hides
+    ;(wide.matches ? tools : footHeads).append(codeSwitch)
+    sayWidth()
   }
   wide.addEventListener('change', unfold)
   cleanup(() => wide.removeEventListener('change', unfold))
   const inspector = el('div', { className: 'inspector' })
+
+  // The code can be hidden, and on wide screens the line between the grid and the code can be dragged
+  const main = el('main', { className: 'demo' })
+  const panel = el('section', { className: 'panel', id: 'demo-code' })
+  const codeSwitch = button('', () => showCode(!codeShown), { className: 'code-switch' })
+  codeSwitch.setAttribute('aria-controls', panel.id)
+  function showCode(on) {
+    codeShown = on
+    main.classList.toggle('no-code', !on)
+    codeSwitch.textContent = on ? t('Hide code', 'コードを隠す') : t('Show code', 'コードを表示')
+    codeSwitch.setAttribute('aria-expanded', String(on))
+    sayWidth()
+  }
+  const splitter = el('div', { className: 'splitter', tabIndex: 0, title: t('Drag to change the width. Double-click to reset', 'ドラッグで幅を変更。ダブルクリックで元の幅に戻る') })
+  splitter.setAttribute('role', 'separator')
+  splitter.setAttribute('aria-orientation', 'vertical')
+  splitter.setAttribute('aria-controls', panel.id)
+  splitter.setAttribute('aria-label', t('Width of the code', 'コード欄の幅'))
+  /** The style sheet keeps the width within the window. null goes back to the first width */
+  function setWidth(px, save = true) {
+    if (px === null) main.style.removeProperty('--side')
+    else main.style.setProperty('--side', `${Math.round(px)}px`)
+    if (save) kit.store.set('code-width', px === null ? '' : String(Math.round(px)))
+    sayWidth()
+  }
+  /** Tells screen readers how much of the page the code takes, in percent */
+  function sayWidth() { if (main.offsetWidth) splitter.setAttribute('aria-valuenow', String(Math.round(panel.offsetWidth / main.offsetWidth * 100))) }
+  splitter.onpointerdown = (e) => {
+    if (e.button) return
+    e.preventDefault()
+    splitter.focus({ preventScroll: true })
+    splitter.setPointerCapture(e.pointerId)
+    const from = panel.offsetWidth + e.clientX
+    splitter.onpointermove = (e) => setWidth(from - e.clientX, false)
+    splitter.onlostpointercapture = () => { splitter.onpointermove = splitter.onlostpointercapture = null; if (main.style.getPropertyValue('--side')) setWidth(panel.offsetWidth) }
+  }
+  splitter.ondblclick = () => setWidth(null)
+  splitter.onkeydown = (e) => {
+    const step = { ArrowLeft: 32, ArrowRight: -32 }[e.key]
+    if (!step) return
+    e.preventDefault()
+    setWidth(panel.offsetWidth + step)
+    setWidth(panel.offsetWidth)
+  }
+  if (Number(kit.store.get('code-width'))) setWidth(Number(kit.store.get('code-width')), false)
   const problem = el('p', { className: 'problem', hidden: true })
   problem.setAttribute('role', 'alert')
   const views = { code: el('div', { className: 'view' }), data: el('div', { className: 'view' }), options: el('div', { className: 'view' }), columns: el('div', { className: 'view' }) }
@@ -257,6 +306,7 @@ export function playground(kit) {
   function jump(kind, name) {
     const p = scopes[kind]()?.props.findLast((x) => x.name === name)
     if (!p) return
+    showCode(true)
     open('code')
     codeEditor.show(p)
     // On narrow screens the page scrolls, and the grid covers its top
@@ -474,6 +524,7 @@ export function playground(kit) {
     if (at >= 0) grid.select({ top: grid.getActiveCell()?.row ?? 0, left: at })
   }
 
+  const reveal = (id, name) => { showCode(true); open(id, name) }
   function open(id, name) {
     tab = id
     for (const [key, view] of Object.entries(views)) {
@@ -513,12 +564,12 @@ export function playground(kit) {
     const moved = key !== String(columnKey)
     columnKey = key
     const object = columnObject()
-    const chips = (object?.props ?? []).filter((p) => p.name && !['key', 'title', 'width', 'group'].includes(p.name)).map((p) => button(`${p.name}: ${short(read.text.slice(p.value.from, p.value.to))}`, () => open('columns', p.name), { className: 'chip', title: settingAt(['columns', p.name]) ? t(settingAt(['columns', p.name]).en, settingAt(['columns', p.name]).ja) : '' }))
+    const chips = (object?.props ?? []).filter((p) => p.name && !['key', 'title', 'width', 'group'].includes(p.name)).map((p) => button(`${p.name}: ${short(read.text.slice(p.value.from, p.value.to))}`, () => reveal('columns', p.name), { className: 'chip', title: settingAt(['columns', p.name]) ? t(settingAt(['columns', p.name]).en, settingAt(['columns', p.name]).ja) : '' }))
     const raw = cell.value === undefined ? 'null' : typeof cell.value === 'string' ? `'${cell.value}'` : JSON.stringify(cell.value)
     const error = grid.getError(cell.row, cell.column.key)
     inspector.replaceChildren(
       el('div', {}, el('b', { textContent: t('Column ', '列 ') }), el('code', { textContent: key }), el('span', { textContent: t('Value', 'データの値') }), el('code', { textContent: short(raw ?? 'null') }), ...(error ? [el('span', { className: 'bad', textContent: error })] : [])),
-      el('div', { className: 'chipline' }, ...(chips.length ? chips : [el('span', { textContent: t('No rules or formats. Any text can be typed.', '制限や表示形式はなく、どんな文字も入力できます。') })]), button(t('Change', '変える'), () => open('columns'), { className: 'small' })),
+      el('div', { className: 'chipline' }, ...(chips.length ? chips : [el('span', { textContent: t('No rules or formats. Any text can be typed.', '制限や表示形式はなく、どんな文字も入力できます。') })]), button(t('Change', '変える'), () => reveal('columns'), { className: 'small' })),
     )
     const drawn = object ? explain(cell.column, object) : []
     if (drawn.length) inspector.append(...drawn)
@@ -573,7 +624,7 @@ export function playground(kit) {
       return (ends = low > high ? [0, 0] : [low, high])
     }
     const line = (name, ...parts) => {
-      const row = el('div', { className: 'range' }, ...parts, button(t('Colors and range', '色と範囲を変える'), () => open('columns', name), { className: 'small' }))
+      const row = el('div', { className: 'range' }, ...parts, button(t('Colors and range', '色と範囲を変える'), () => reveal('columns', name), { className: 'small' }))
       lines.push(row)
     }
     const end = (given, auto, name) => `${number(given ?? auto)}${given === undefined ? '' : t(` (${name})`, `（${name}）`)}`
@@ -729,9 +780,11 @@ export function playground(kit) {
   }).catch((e) => { problem.hidden = false; problem.textContent = `${t('The code editor could not be loaded.', 'コード欄を読み込めませんでした。')} ${e.message ?? e}` })
 
   tools.append(opener)
+  main.append(picker,
+    el('section', { className: 'show' }, el('div', { className: 'row' }, title, tools), stage, footHeads, foot), panel)
+  panel.append(splitter, el('div', { className: 'row' }, heads), problem, ...Object.values(views))
+  showCode(codeShown)
+  requestAnimationFrame(sayWidth)
   unfold()
-  return [el('main', { className: 'demo' }, picker,
-    el('section', { className: 'show' }, el('div', { className: 'row' }, title, tools), stage, footHeads, foot),
-    el('section', { className: 'panel' }, el('div', { className: 'row' }, heads, ...(wide.matches ? [codeTools] : [])), problem, ...Object.values(views))),
-  ]
+  return [main]
 }

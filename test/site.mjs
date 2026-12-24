@@ -20,14 +20,21 @@ async function tryPlayground(page, at) {
   const wait = () => page.waitForTimeout(60)
   const tab = async (name) => { await page.locator(`#tab-${name}`).click(); await wait() }
   const set = (name) => page.locator(`#set-${name}`)
+  // On narrow screens the list of samples is folded into one line, and closes after a choice
+  const sample = async (i) => {
+    if (await page.locator('.samples').getAttribute('open') === null) await page.locator('.samples summary').click()
+    await page.locator('.tabs button').nth(i).click()
+    await wait()
+    assert.equal(await page.locator('.tabs').isVisible(), page.viewportSize().width > 1100, at)
+  }
   const has = (selector) => page.locator(`#demo-grid ${selector}`).count()
   // The editor only draws the lines in view, so the text comes from the Copy button
-  const code = async () => { const now = await page.locator('.heads [aria-selected=true]').getAttribute('id'); await tab('code'); await page.locator('#view-code .bar button').first().click(); await wait(); await page.locator(`#${now}`).click(); return page.evaluate(() => window.copied) }
+  const code = async () => { const now = await page.locator('.heads [aria-selected=true]').getAttribute('id'); await tab('code'); await page.locator('.code-tools button').first().click(); await wait(); await page.locator(`#${now}`).click(); return page.evaluate(() => window.copied) }
   await page.evaluate(() => { navigator.clipboard.writeText = async (text) => { window.copied = text } })
   const type = async (view, text) => { await tab(view); await page.locator(`#view-${view} .cm-content`).click(); await page.keyboard.press('Control+a'); await page.evaluate((text) => { const data = new DataTransfer(); data.setData('text/plain', text); document.activeElement.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true })) }, text); await page.waitForTimeout(550) }
 
-  for (const b of await page.locator('.tabs button').all()) {
-    await b.click()
+  for (let i = 0; i < await page.locator('.tabs button').count(); i++) {
+    await sample(i)
     await page.waitForTimeout(100)
     assert.ok(await problem.isHidden(), `${at}: ${await problem.textContent()}`)
     assert.equal(await has('.rg-scroll'), 1, at)
@@ -35,8 +42,52 @@ async function tryPlayground(page, at) {
     for (const name of ['data', 'options', 'columns', 'code']) await tab(name)
   }
 
+  // Below the grid: the selected column or the log, in a place that keeps its height
+  const height = () => page.locator('.foot-view').evaluate((node) => node.offsetHeight)
+  const tall = await height()
+  await page.locator('.foot-heads button').nth(1).click()
+  assert.ok(await page.locator('#demo-log').isVisible() && await page.locator('.inspector').isHidden(), at)
+  assert.equal(await height(), tall, at)
+  await page.locator('.foot-heads button').first().click()
+
+  // Hiding the code gives its room to the grid. Links to a setting bring it back
+  const size = () => page.locator('#demo-grid').evaluate((node) => [node.offsetWidth, node.querySelector('.rg-scroll').clientWidth, node.offsetHeight])
+  const wide = page.viewportSize().width > 1100
+  const [w, inner, h] = await size()
+  await page.locator('.code-switch').click()
+  await wait()
+  assert.ok(await page.locator('#demo-code .heads').isHidden(), at)
+  const [w2, inner2, h2] = await size()
+  assert.ok(wide ? w2 > w + 300 && inner2 - inner === w2 - w : h2 > h, `${at}: ${[w, inner, h, w2, inner2, h2]}`)
+  await page.locator('.chipline .small').click()
+  assert.ok(await page.locator('#view-columns').isVisible(), at)
+  await tab('code')
+
+  // The line between the grid and the code can be dragged, moved with the keys, and put back
+  const splitter = page.locator('.splitter')
+  assert.equal(await splitter.isVisible(), wide, at)
+  if (wide) {
+    const drag = async (by) => {
+      const box = await splitter.boundingBox()
+      await page.mouse.move(box.x + 4, 500)
+      await page.mouse.down()
+      await page.mouse.move(box.x + 4 + by / 2, 500)
+      await page.mouse.move(box.x + 4 + by, 500)
+      await page.mouse.up()
+      await wait()
+      return size()
+    }
+    assert.deepEqual((await drag(30)).slice(0, 2), [w + 30, inner + 30], at)
+    const [least] = await drag(-900)
+    assert.ok(least >= 439 && least < w, `${at}: ${least}`)
+    await splitter.press('ArrowRight')
+    assert.equal((await size())[0], least + 32, at)
+    await splitter.dblclick()
+    assert.equal((await size())[0], w, at)
+  }
+
   // Settings of the grid: switching one off and on again brings the code back
-  await page.locator('.tabs button').first().click()
+  await sample(0)
   await tab('options')
   const before = await code()
   assert.match(before, /^import \{ Grid/, at)
@@ -62,13 +113,14 @@ async function tryPlayground(page, at) {
   assert.ok(!/key: 'qty',[^}]*type:/.test(edited) && /key: 'paid',[^}]*renderer: /.test(edited), `${at}: ${edited}`)
 
   // Charts: where values come from, the range of colors, and switching
-  await page.locator('.tabs button').nth(2).click()
+  await sample(2)
   await tab('columns')
   await page.locator('.chips button', { hasText: 'trend' }).click()
   assert.match(await page.locator('.inspector').textContent(), /Jan, Feb, Mar, Apr|1月、2月、3月、4月/, at)
   await page.locator('.chips button', { hasText: 'jan' }).click()
   assert.match(await page.locator('.range').textContent(), /0.*min.*2,000.*max/, at)
   await set('columns-heatmap-max').fill('')
+  assert.ok(await page.locator('#demo-grid').evaluate((node) => node.querySelector('.rg-scroll').offsetHeight <= node.offsetHeight), `${at}: the grid leaves its box`)
   assert.match(await page.locator('.range').textContent(), /1,420/, at)
   await set('columns-heatmap-colors').selectOption({ index: 1 })
   await page.locator('.inspector select').selectOption('bar')
@@ -115,7 +167,7 @@ async function tryPlayground(page, at) {
   await page.locator('#view-data .bar button').click()
   assert.match(await code(), /const data = \[\n  \{ a: 'typed by hand', b: 2 \},\n\]/, at)
   await tab('code')
-  await page.locator('#view-code .bar button').nth(1).click()
+  await page.locator('.code-tools button').nth(1).click()
   await wait()
   assert.match(await code(), /heatmap: \{ min: 0, max: 2000 \}/, at)
 }
