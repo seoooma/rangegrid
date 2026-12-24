@@ -1,6 +1,6 @@
 import { addDays, drawCalendar } from './calendar'
 import { Axis } from './axis'
-import { cellTypes, isEmpty, isNumbers, safeUrl, sameValue, staticOptions, toOption, valueToText } from './cellTypes'
+import { canFormat, cellTypes, formatValue, isEmpty, isNumbers, parseNumber, safeUrl, sameValue, staticOptions, toOption, valueToText } from './cellTypes'
 import { parseTsv, toDelimited } from './clipboard'
 import { compileCondition, operatorsFor } from './conditions'
 import { createFiller } from './fill'
@@ -10,6 +10,7 @@ import { arrangeGroups, groupId, type Extra } from './grouping'
 import { columnName, FormulaEngine, fromSerial, isFormula, mapSpan, rewriteRefs, shiftFormula } from './formula'
 import { languageOf, type Labels, type Language } from './labels'
 import { cleanMerges, covers, expand, intersects, isOneCell, readHtmlMerges, sameRange, shiftMergeColumns, shiftMerges, toHtmlTable } from './merges'
+import { currencyCode, currencyOf, dateChoices, dateCode, dateTimeChoices, fixDecimals, formatCode, isDateCode, isGroupedCode, isPercentCode, numberCode, stepDecimals, timeChoices, toggleGrouping, toSerial } from './numberFormat'
 import { Pager } from './pager'
 import { Pane, type Band, type Span } from './pane'
 import { fillChecks, fillFilter, fillMenu, fillNote, fillPrompt, Popup } from './popup'
@@ -20,9 +21,9 @@ import { StatusBar } from './statusBar'
 import { summarize } from './summary'
 import { Toolbar, TOOLBAR_ITEMS, type ToolState } from './toolbar'
 import { arrangeTree, type TreeInfo } from './tree'
-import { barOptions, barScale, drawBar, drawIcon, drawLine, FONT_SIZE, heatOptions, heatScale, iconOptions, paintHeat } from './visuals'
+import { barOptions, barScale, drawBar, drawIcon, drawLine, FONT_SIZE, heatOptions, heatScale, iconOptions, inkOn, paintHeat, rgbOf } from './visuals'
 import type {
-  CellContext, CellEvent, CellFormat, CellMeta, Change, ChangeSource, Column, ColumnState, CsvOptions, DataChanges, EditorContext, Filter, FormattedCell, GridEvents, GridOptions, GridState, GroupInfo, RowsSync, SelectionStats, InvalidCell, Key, MenuItem, Option, PageState, Range, Row, Sort, ToolbarItem,
+  CellContext, CellEvent, CellFormat, CellMeta, Change, ChangeSource, Column, ColumnLook, ColumnState, CsvOptions, DataChanges, EditorContext, Filter, FormattedCell, GridEvents, GridOptions, GridState, HeatmapOptions, GroupInfo, HeaderStyle, LineStyle, RowsSync, SelectionStats, InvalidCell, Key, MenuItem, Option, PageState, Range, Row, Sort, ToolbarItem,
 } from './types'
 
 interface Pos {
@@ -45,8 +46,10 @@ interface CellInput {
   col: number
   value: unknown
 }
-/** lettered marks columns whose headers are named A, B, C... by position */
-type FullColumn = Column & { key: Key; title: string; lettered?: boolean }
+/** lettered marks columns whose headers are named A, B, C... by position. first holds the settings that a format chosen by the user replaced */
+type FullColumn = Column & { key: Key; title: string; lettered?: boolean; first?: Pick<Column, 'format' | 'formatter' | 'heatmap' | 'bar' | 'icons'> }
+
+type ColorName = keyof Labels['colors']
 
 const COLS = 1 << 14
 
@@ -54,8 +57,9 @@ const defaults = {
   colHeaders: true,
   rowHeaders: true as NonNullable<GridOptions['rowHeaders']>,
   rowHeight: 28,
-  colWidth: 110,
+  colWidth: 'auto' as NonNullable<GridOptions['colWidth']>,
   headerHeight: 30,
+  stripes: false as boolean | string,
   fixedRows: 0,
   fixedCols: 0,
   fixedRowsBottom: 0,
@@ -79,7 +83,7 @@ const defaults = {
   selectionMode: 'multiple' as 'single' | 'range' | 'multiple',
   outsideClickDeselects: false,
   rowCheck: false,
-  autoRowHeight: false,
+  autoRowHeight: true,
   remoteData: false,
   loading: false as boolean | string,
   foldGroups: false,
@@ -113,6 +117,24 @@ const ORIGIN_STEP = 100_000
 const MARK = 20
 /** Font sizes listed in the menu */
 const FONT_SIZES = [8, 10, 11, 12, 14, 18, 24, 36]
+/** Width of columns that have nothing to measure */
+const COL_WIDTH = 110
+/** Limits of automatic widths */
+const AUTO_MIN = 50
+const AUTO_MAX = 400
+const AUTO_WRAP = 300
+/** Rows measured for each column, and cells measured in all */
+const SAMPLE_ROWS = 500
+const SAMPLE_CELLS = 40_000
+/** Settings in ColumnLook */
+const LOOKS = ['format', 'heatmap', 'bar', 'icons']
+/** Colors to choose from for heatmaps, from low to high */
+const SCALES: [ColorName[], [string, string] | [string, string, string]][] = [
+  [['green'], ['#ffffff', '#63be7b']], [['blue'], ['#ffffff', '#5a8ac6']], [['orange'], ['#ffffff', '#ffa94d']],
+  [['green', 'yellow', 'red'], ['#63be7b', '#ffeb84', '#f8696b']], [['red', 'yellow', 'green'], ['#f8696b', '#ffeb84', '#63be7b']], [['blue', 'gray', 'red'], ['#5a8ac6', '#fcfcff', '#f8696b']],
+]
+/** Lines to choose from in the menu, as CSS */
+const LINES = { thin: '1px solid', medium: '2px solid', thick: '3px solid', dashed: '1px dashed', dotted: '1px dotted', double: '3px double' } as const
 const HISTORY_LIMIT = 200
 const RESIZE_ZONE = 5
 const BORDER_ZONE = 3
@@ -139,7 +161,20 @@ type ColBand = (typeof COL_BANDS)[number]
 export class Grid {
   private opts: GridOptions & typeof defaults
   private cols: FullColumn[] = []
+  /** Widths set by hand */
   private widths = new Map<Key, number>()
+  /** Widths measured from the content. blankWidths are the ones that had no values to measure yet */
+  private autoWidths = new Map<Key, number>()
+  private blankWidths = new Set<Key>()
+  /** Whether the width of each column is automatic, and widths found too narrow while drawing */
+  private autoCols: boolean[] = []
+  private grown = new Map<number, number>()
+  /** Height of rows with one line of normal text */
+  private rowBase = defaults.rowHeight
+  private lineWidth = 1
+  private pad: { x: number; y: number | null } = { x: 8, y: null }
+  /** Screen rows that are hidden, in order. Skipped when coloring every other row */
+  private gaps: number[] = []
   private hidden = new Set<Key>()
   /** Group names of each column, from the top level */
   private groups: string[][] = []
@@ -151,6 +186,8 @@ export class Grid {
   private scales = new Map<Key, [number, number]>()
   /** Values for the first, middle and last colors of heatmaps. Found again in the same way as bars */
   private heats = new Map<Key, [number, number, number]>()
+  /** Smallest and largest values for icons that split them into three parts */
+  private marks = new Map<Key, [number, number, number]>()
   private model = new RowModel()
   private rowAxis!: Axis
   private colAxis!: Axis
@@ -251,6 +288,12 @@ export class Grid {
     this.listen()
     this.observer = new ResizeObserver(() => this.layout())
     this.observer.observe(this.scroller)
+    document.fonts?.addEventListener('loadingdone', (e) => {
+      // Text was measured with another font until now
+      if (!(e as FontFaceSetLoadEvent).fontfaces?.some((f) => this.font.includes(f.family.replace(/["']/g, '')))) return
+      this.font = ''
+      this.layout()
+    }, { signal: this.abort.signal })
   }
 
   // ---------------------------------------------------------------- Events
@@ -387,7 +430,7 @@ export class Grid {
   /** Text shown on screen, after number formats and formatter */
   getText(row: number, key: Key): string {
     const col = this.colIndex(key)
-    return col < 0 ? '' : this.displayText(this.getValue(row, key), this.cols[col])
+    return col < 0 ? '' : this.displayText(this.getValue(row, key), this.cols[col], this.codeAt(row, col))
   }
 
   /** Converts a screen row number to a source row number. -1 for rows that are not in the data, such as group headings */
@@ -485,22 +528,39 @@ export class Grid {
     this.changeFormats(this.cellsIn([ranges].flat()).map((c) => ({ ...c, make: (old) => ({ comment: old?.comment }) })), 'api')
   }
 
-  /** Draws borders on ranges. 'none' removes them */
-  setBorder(kind: 'outer' | 'all' | 'bottom' | 'none', css = '2px solid currentColor', ranges: Range | Range[] = this.getSelection()): void {
+  /** Draws borders on ranges. css is a CSS border, such as '1px dashed #d32f2f'. 'inside' draws only between the cells of a range, and 'none' removes all borders */
+  setBorder(kind: 'outer' | 'all' | 'inside' | 'top' | 'bottom' | 'left' | 'right' | 'none', css = '2px solid currentColor', ranges: Range | Range[] = this.getSelection()): void {
     this.changeFormats([ranges].flat().flatMap((r) => this.cellsIn([r]).map(({ row, col }) => {
       const area = this.areaOf({ row, col })
-      const top = kind === 'all' || (kind === 'outer' && area.top === r.top)
-      const left = kind === 'all' || (kind === 'outer' && area.left === r.left)
-      const bottom = kind === 'all' || (kind !== 'none' && area.bottom === r.bottom)
-      const right = kind === 'all' || (kind === 'outer' && area.right === r.right)
+      const at = (side: 'top' | 'bottom' | 'left' | 'right') => kind === 'all' || ((kind === 'outer' || kind === side) && area[side] === r[side])
+      const top = at('top') || (kind === 'inside' && area.top > r.top)
+      const left = at('left') || (kind === 'inside' && area.left > r.left)
+      const bottom = at('bottom')
+      const right = at('right')
       return {
         row, col,
         make: (old: CellFormat | undefined): CellFormat => ({
           ...old,
-          border: kind === 'none' ? undefined : { ...old?.border, ...(top && { top: css }), ...(left && { left: css }), ...(bottom && { bottom: css }), ...(right && { right: css }) },
+          border: kind === 'none' ? undefined : !top && !left && !bottom && !right ? old?.border : { ...old?.border, ...(top && { top: css }), ...(left && { left: css }), ...(bottom && { bottom: css }), ...(right && { right: css }) },
         }),
       }
     })), 'api')
+  }
+
+  /** Line chosen in the menu, used for the next borders */
+  private borderPen: { line: keyof typeof LINES; color: string } | null = null
+
+  /** Remembers the line for the next borders, and changes the borders that the selection already has */
+  private pickLine(to: { line?: keyof typeof LINES; color?: string }): void {
+    this.borderPen = { line: 'thin', color: 'currentColor', ...this.borderPen, ...to }
+    const edit = (css: string) => {
+      const [, line, color] = /^(\S+\s+\S+)\s*(.*)$/.exec(css) ?? [css, css, '']
+      return `${to.line ? LINES[to.line] : line} ${to.color ?? (color || 'currentColor')}`
+    }
+    this.changeFormats(this.cellsIn(this.getSelection()).map((c) => ({
+      ...c,
+      make: (old) => ({ ...old, border: old?.border && Object.fromEntries(Object.entries(old.border).map(([side, css]) => [side, edit(css)])) }),
+    })), 'edit')
   }
 
   private cellsIn(ranges: Range[]): Pos[] {
@@ -618,6 +678,7 @@ export class Grid {
     this.summaries = null
     this.scales.clear()
     this.heats.clear()
+    this.marks.clear()
   }
 
   /** Copy of all rows in source order */
@@ -629,6 +690,7 @@ export class Grid {
   setData(data: Row[]): void {
     this.cancelEdit()
     this.opts.data = data
+    this.autoWidths.clear()
     this.model.load(data)
     this.staleFormulas()
     this.clearHistory()
@@ -675,6 +737,7 @@ export class Grid {
     this.restrictRemote()
     if ('columns' in rest) {
       this.widths.clear()
+      this.autoWidths.clear()
       this.setupColumns()
       this.sorts = []
       this.filters.clear()
@@ -689,7 +752,10 @@ export class Grid {
       }
       if (formats) this.resetFormats()
       this.refreshView()
+      const spare = 'minSpareRows' in rest || 'minRows' in rest ? this.spareOp() : null
+      if (spare) this.run([spare], 'auto')
     }
+    if (typeof rest.sidePanel === 'string') this.openPanel(rest.sidePanel)
     if ('dataSource' in rest) {
       if (!data) this.setData([])
       this.connect()
@@ -698,7 +764,7 @@ export class Grid {
 
   /** Current column settings in screen order, including hidden columns */
   getColumns(): Column[] {
-    return this.cols.map(({ lettered, ...c }) => {
+    return this.cols.map(({ lettered, first, ...c }) => {
       const { title, ...rest } = c
       return lettered ? rest : { ...rest, title }
     })
@@ -803,7 +869,7 @@ export class Grid {
 
   /** Order, visibility, widths and freezing of columns */
   getColumnState(): ColumnState {
-    return { order: this.cols.map((c) => c.key), hidden: [...this.hidden], widths: [...this.widths], fixedCols: this.opts.fixedCols, ...(this.folds.size && { folded: [...this.folds].map((f) => f.split('\n')) }) }
+    return { order: this.cols.map((c) => c.key), hidden: [...this.hidden], widths: [...this.widths], fixedCols: this.opts.fixedCols, ...this.pickedLooks(), ...(this.folds.size && { folded: [...this.folds].map((f) => f.split('\n')) }) }
   }
 
   /** Restores the result of getColumnState. New columns go to the end, and missing ones are ignored */
@@ -813,11 +879,65 @@ export class Grid {
     if (state.folded) this.folds = new Set(state.folded.map((f) => f.join('\n')))
     if (state.widths) this.widths = new Map(state.widths)
     if (state.fixedCols !== undefined) this.opts.fixedCols = state.fixedCols
+    if (state.looks) {
+      const looks = new Map(state.looks)
+      this.lookColumns((c) => ({ format: null, heatmap: null, bar: null, icons: null, ...looks.get(c.key) }), 'api')
+    }
     if (state.order) {
       const at = new Map(state.order.map((k, i) => [k, i]))
       this.reorder([...this.cols].sort((a, b) => (at.get(a.key) ?? Infinity) - (at.get(b.key) ?? Infinity) || 0), 'api')
     }
     this.columnsChanged()
+  }
+
+  /** Changes the number format, heatmap, bars or icons of a column. Only the given ones change, and null returns to the settings of the column. A format also replaces those set on single cells of the column. Can be undone, and is part of getColumnState */
+  setColumnLook(key: Key, look: ColumnLook): void {
+    this.lookColumns((c) => (c.key === key ? look : undefined), 'api')
+  }
+
+  private lookColumns(lookFor: (c: FullColumn) => ColumnLook | undefined, source: ChangeSource): void {
+    this.commitEdit()
+    const formatted = new Set<Key>()
+    const to = this.cols.map((c): FullColumn => {
+      const look = lookFor(c)
+      if (!look) return c
+      if (look.format !== undefined) formatted.add(c.key)
+      if (look.bar) this.autoWidths.delete(c.key)
+      const { first: old, ...next } = c
+      const first: Record<string, unknown> = { ...old }
+      const now = next as Record<string, unknown>
+      for (const [name, value] of Object.entries(look)) {
+        if (value === undefined || !LOOKS.includes(name)) continue
+        // A formatter would come before the format
+        for (const k of name === 'format' ? ['format', 'formatter'] : [name]) {
+          if (value === null) {
+            if (k in first) now[k] = first[k]
+            delete first[k]
+          } else {
+            if (!(k in first)) first[k] = now[k]
+            now[k] = k === 'formatter' ? undefined : value
+          }
+        }
+      }
+      return JSON.stringify(c) === JSON.stringify({ ...next, first }) ? c : { ...next, ...(Object.keys(first).length && { first }) }
+    })
+    const ops: Op[] = to.some((c, i) => c !== this.cols[i]) ? [this.columnsOp(to)] : []
+    if (this.model.hasFormats && formatted.size) {
+      this.model.rows.forEach((row, s) => {
+        for (const [key, from] of this.model.rowFormats(row) ?? []) {
+          if (!from.numberFormat || !formatted.has(key)) continue
+          const { numberFormat, ...rest } = from
+          ops.push({ type: 'format', source: s, key, from, to: Object.keys(rest).length ? rest : undefined })
+        }
+      })
+    }
+    if (ops.length) this.run(ops, source)
+  }
+
+  private pickedLooks(): Pick<ColumnState, 'looks'> {
+    const looks = this.cols.flatMap((c): [Key, ColumnLook][] =>
+      (c.first ? [[c.key, Object.fromEntries(LOOKS.filter((k) => k in c.first!).map((k) => [k, c[k as keyof ColumnLook] ?? false]))]] : []))
+    return looks.length ? { looks } : {}
   }
 
   /** Finds text in the grid and marks the cells. An empty string clears it */
@@ -1021,7 +1141,7 @@ export class Grid {
     this.layout()
   }
 
-  /** Sets a row height. null returns to the default */
+  /** Sets a row height. null returns to the automatic or default height */
   setRowHeight(row: number, height: number | null): void {
     const s = this.toSourceRow(row)
     if (s < 0 || !this.isRowLoaded(row)) return
@@ -1031,10 +1151,53 @@ export class Grid {
     this.emit('rowResize', s, height === null ? null : this.model.heights.get(s)!)
   }
 
-  /** Sets a column width */
-  setColumnWidth(key: Key, width: number): void {
-    this.widths.set(key, Math.max(this.cols[this.colIndex(key)]?.minWidth ?? 30, width))
+  private resetHeights(rows: number[]): void {
+    const sources = rows.map((r) => this.model.source(r)).filter((s) => this.model.heights.delete(s))
+    this.layout()
+    for (const s of sources) this.emit('rowResize', s, null)
+  }
+
+  /** Sets a column width. null returns to the width in the settings, measuring the content again if it is automatic */
+  setColumnWidth(key: Key, width: number | null): void {
+    const column = this.cols[this.colIndex(key)]
+    if (width !== null) this.widths.set(key, this.boundWidth(width, column))
+    else if (column) this.resetWidths([key])
     this.columnsChanged()
+  }
+
+  /** Width of a column in pixels, without what stretchCols adds. Hidden columns also have one */
+  getColumnWidth(key: Key): number {
+    const column = this.cols[this.colIndex(key)]
+    return column ? this.widthOf(column) : 0
+  }
+
+  private boundWidth(width: number, column?: Column): number {
+    return Math.max(column?.minWidth ?? 30, Math.min(width, column?.maxWidth ?? Infinity))
+  }
+
+  private isAuto(c: FullColumn): boolean {
+    return !this.widths.has(c.key) && (c.width ?? this.opts.colWidth) === 'auto'
+  }
+
+  private widthOf(c: FullColumn): number {
+    const given = this.widths.get(c.key) ?? c.width ?? this.opts.colWidth
+    return given === 'auto' ? (this.autoWidths.get(c.key) ?? COL_WIDTH) : given
+  }
+
+  private resetWidths(keys: Key[]): void {
+    for (const key of keys) {
+      this.widths.delete(key)
+      this.autoWidths.delete(key)
+    }
+  }
+
+  /** Fits columns to their content, from the menu or by double-clicking the edge. Automatic columns go back to being automatic */
+  private fitOrReset(keys: Key[]): void {
+    const auto = keys.filter((k) => (this.cols[this.colIndex(k)]?.width ?? this.opts.colWidth) === 'auto')
+    this.resetWidths(auto)
+    const rest = keys.filter((k) => !auto.includes(k))
+    if (rest.length) this.fitColumns(rest)
+    else this.columnsChanged()
   }
 
   /** Checked rows (rowCheck), including those hidden by a filter */
@@ -1328,7 +1491,7 @@ export class Grid {
     return { x, y, width: w, height: h }
   }
 
-  /** Fits column widths to the visible rows. Defaults to all columns */
+  /** Sets column widths to fit the visible rows, as if set by hand. Defaults to all columns */
   fitColumns(keys: Key[] = this.cols.map((c) => c.key)): void {
     for (const k of keys) {
       const col = this.colIndex(k)
@@ -1398,7 +1561,7 @@ export class Grid {
       },
     })
     this.remote = loader
-    loader.want(0, Math.max(0, Math.ceil(this.size.h / this.opts.rowHeight)), true)
+    loader.want(0, Math.max(0, Math.ceil(this.size.h / this.rowBase)), true)
     this.updateCover()
   }
 
@@ -1414,7 +1577,7 @@ export class Grid {
     this.selections = []
     this.moveY(0)
     this.refreshView()
-    this.remote.reset(0, Math.max(0, Math.ceil(this.size.h / this.opts.rowHeight)))
+    this.remote.reset(0, Math.max(0, Math.ceil(this.size.h / this.rowBase)))
     this.updateCover()
   }
 
@@ -1491,8 +1654,7 @@ export class Grid {
     else if (changed.size) {
       this.staleTotals()
       for (const x of model.extras) x.values.clear()
-      if (this.opts.autoRowHeight) this.layout()
-      else this.schedule(true)
+      this.schedule(true)
       this.syncInput()
     }
     if (flash.size) this.flash(flash)
@@ -1620,7 +1782,7 @@ export class Grid {
     if (!row || col < 0) return undefined
     const value = this.read(row, key)
     const raw = readCell(row, key)
-    return { value, text: this.displayText(value, this.cols[col]), format: { ...this.model.format(row, key) }, ...(this.opts.formulas && isFormula(raw) && { formula: raw }) }
+    return { value, text: this.rowText(row, this.cols[col]), format: { ...this.model.format(row, key) }, ...(this.opts.formulas && isFormula(raw) && { formula: raw }) }
   }
 
   /** Throws if some dataSource rows have not arrived, to avoid exporting blanks */
@@ -1664,7 +1826,7 @@ export class Grid {
     this.panel?.el.remove()
     this.toolbar?.el.remove()
     this.bar?.el.remove()
-    this.root.style.removeProperty('--rg-top')
+    for (const name of ['--rg-top', '--rg-row-line', '--rg-col-line', '--rg-pad', '--rg-pad-y', '--rg-stripe-now']) this.root.style.removeProperty(name)
     for (const a of ['role', 'aria-label', 'aria-busy']) this.root.removeAttribute(a)
     this.pager?.el.remove()
     this.cover?.remove()
@@ -1760,7 +1922,7 @@ export class Grid {
       if (row % 64 === 0 && performance.now() > until) break
       const data = this.model.row(row)
       for (let col = 0; col < this.colCount; col++) {
-        if (this.colAxis.size(col) > 0 && this.matches(this.read(data, this.cols[col].key), this.cols[col])) f.hits.push(row * COLS + col)
+        if (this.colAxis.size(col) > 0 && this.matches(this.read(data, this.cols[col].key), this.cols[col], this.model.format(data, this.cols[col].key)?.numberFormat)) f.hits.push(row * COLS + col)
       }
     }
     f.done = row >= this.rowCount || f.hits.length >= FIND_LIMIT
@@ -1768,8 +1930,8 @@ export class Grid {
     if (!f.done) f.timer = setTimeout(() => this.scan(row)) as unknown as number
   }
 
-  private matches(value: unknown, column: Column): boolean {
-    return !!this.find && !isEmpty(value) && this.displayText(value, column).toLowerCase().includes(this.find.query)
+  private matches(value: unknown, column: Column, code?: string): boolean {
+    return !!this.find && !isEmpty(value) && this.displayText(value, column, code).toLowerCase().includes(this.find.query)
   }
 
   /** Searches again, because values or the order changed */
@@ -1985,6 +2147,13 @@ export class Grid {
     const column = this.cols[a.col]
     const f = this.model.format(this.model.row(a.row), column.key)
     if (item === 'bold' || item === 'italic' || item === 'underline') return { pressed: !!f?.[item] }
+    if (item === 'numberFormat') return { disabled: !canFormat(column) }
+    if (item === 'visuals') return { disabled: column.type !== 'numeric' || !!column.renderer }
+    if (item === 'percent' || item === 'comma' || item === 'decimalLess' || item === 'decimalMore') {
+      const code = this.currentCode(a.row, a.col)
+      const disabled = !canFormat(column) || column.type === 'date' || column.type === 'time' || column.type === 'datetime' || (!!code && isDateCode(code))
+      return { disabled, ...(item === 'percent' && { pressed: !!code && isPercentCode(code) }), ...(item === 'comma' && { pressed: !!code && !isDateCode(code) && isGroupedCode(code) }) }
+    }
     if (item === 'fontSize') return { text: this.t.number(f?.fontSize ?? FONT_SIZE) }
     if (item === 'color' || item === 'background') return { color: f?.[item] }
     if (item === 'align') return { align: f?.align ?? column.align ?? cellTypes[column.type ?? 'text'].align }
@@ -1998,7 +2167,8 @@ export class Grid {
     else if (item === 'redo') this.redo()
     else if (item === 'bold' || item === 'italic' || item === 'underline') this.toggleFormat(item)
     else if (item === 'merge') this.toggleMerge()
-    else if (item === 'clearFormat') this.clearFormat()
+    else if (item === 'clearFormat') this.clearLook()
+    else if (item === 'percent' || item === 'comma' || item === 'decimalLess' || item === 'decimalMore') this.stepFormat(item)
     else {
       const popup = this.openPopup(() => {
         // Wait until the press ends, so that the button can tell that it closed its own list
@@ -2087,6 +2257,7 @@ export class Grid {
     const column = this.cols[col]
     const raw = this.getRawValue(row, column.key)
     const value = this.opts.formulas && isFormula(raw) && !column.compute ? raw : this.getValue(row, column.key)
+    if (typeof value === 'number' && !column.parser && isPercentCode(this.currentCode(row, col) ?? '')) return `${this.plainText(Number((value * 100).toPrecision(15)), column)}%`
     return column.type === 'select' || column.type === 'multiselect' ? this.displayText(value, column) : this.plainText(value, column)
   }
 
@@ -2206,7 +2377,7 @@ export class Grid {
     const source = this.model.source(row)
     const open = this.opts.tree && col === this.treeCol && this.treeInfo?.branch[source] ? !this.collapsed.has(this.treeId(source)) : null
     return [
-      column.type === 'password' && !isEmpty(value) ? '•••' : this.displayText(value, column) || t.blank,
+      column.type === 'password' && !isEmpty(value) ? '•••' : this.displayText(value, column, this.codeAt(row, col)) || t.blank,
       this.titleOf(col),
       t.rowAt(this.t.number(source + 1)),
       ...(open === null ? [] : [open ? t.opened : t.closed]),
@@ -2592,7 +2763,7 @@ export class Grid {
       const tests = (f.conditions ?? []).map((c) => compileCondition(c, col, this.lang.decimal))
       return [(row: Row) => {
         const value = this.read(row, key)
-        const text = this.displayText(value, col)
+        const text = this.rowText(row, col)
         if (tests.length && !(f.match === 'any' ? tests.some((t) => t(value, text)) : tests.every((t) => t(value, text)))) return false
         return (!values || values.has(text)) && (!part || text.toLowerCase().includes(part))
       }]
@@ -2633,17 +2804,18 @@ export class Grid {
   private layout(): void {
     const o = this.opts
     this.root.dataset.theme = o.theme
-    this.rowAxis = new Axis(0, o.rowHeight)
-    this.rowAxis.reset(this.rowCount, this.heightsNow())
+    this.applyLook()
     this.sideAxis = new Axis(1, o.rowHeaders ? (o.rowHeaderWidth ?? Math.max(46, String(this.model.rows.length).length * 9 + 18)) + (o.rowCheck ? 24 : 0) : o.rowCheck ? 34 : 0)
     this.setupHeads()
-    this.colAxis = new Axis(0, o.colWidth)
-    this.colAxis.reset(this.colCount, new Map(this.cols.flatMap((c, i) => {
-      const w = this.hidden.has(c.key) || this.foldedKeys.has(c.key) ? 0 : (this.widths.get(c.key) ?? c.width)
-      return w === undefined ? [] : [[i, w] as const]
-    })))
+    this.measureCols()
+    this.colAxis = new Axis(0, o.colWidth === 'auto' ? COL_WIDTH : o.colWidth)
+    this.colAxis.reset(this.colCount, new Map(this.cols.map((c, i) => [i, this.hidden.has(c.key) || this.foldedKeys.has(c.key) ? 0 : this.widthOf(c)] as const).filter(([, w]) => w !== this.colAxis.base)))
     this.stretch()
-    this.footAxis = new Axis(1, o.rowHeight)
+    // Widths affect how text wraps, so heights come after them
+    this.rowAxis = new Axis(0, this.rowBase)
+    this.rowAxis.reset(this.rowCount, this.heightsNow())
+    this.gaps = o.stripes && this.model.hidden.size ? Array.from({ length: this.rowCount }, (_, r) => r).filter((r) => !this.rowAxis.size(r)) : []
+    this.footAxis = new Axis(1, this.rowBase)
 
     this.selections = this.rowCount && this.colCount
       ? this.selections.map((s) => ({
@@ -2692,9 +2864,9 @@ export class Grid {
 
   private heightsNow(): Map<number, number> {
     if (this.opts.autoRowHeight) {
-      // Column widths affect text wrapping, so measure again
-      const widths = this.cols.map((c) => `${this.hidden.has(c.key) || this.foldedKeys.has(c.key) ? 0 : (this.widths.get(c.key) ?? c.width ?? '')}${c.wrap ? 'w' : ''}`).join()
-      if (widths !== this.wrapWidths) this.model.autoHeights = new WeakMap()
+      // The width of columns that wrap affects the height, so measure again
+      const widths = this.cols.map((c, i) => (c.wrap ? this.colAxis.size(i) : this.colAxis.size(i) ? 'x' : 0)).join()
+      if (widths !== this.wrapWidths) this.model.unfit()
       this.wrapWidths = widths
     }
     const out = this.model.visualHeights(this.opts.autoRowHeight, this.model.hasSizes ? this.sizedHeights() : undefined)
@@ -2710,8 +2882,9 @@ export class Grid {
   /** Height that fits one line of text at scale times the normal size */
   private lineHeights(): (scale: number) => number {
     const font = getComputedStyle(this.view)
-    const line = parseFloat(font.lineHeight) || parseFloat(font.fontSize) * 1.4
-    return (scale) => Math.ceil(line * scale + 4)
+    const line = parseFloat(font.lineHeight) || (parseFloat(font.fontSize) || 13) * 1.4
+    const room = this.pad.y === null ? 4 : this.pad.y * 2
+    return (scale) => Math.ceil(line * scale + room)
   }
 
   /** Returns a function giving the height of rows with a cell whose font does not fit the default height. As in Excel, vertically merged cells do not count */
@@ -2726,7 +2899,7 @@ export class Grid {
         if (fontSize > max && col !== undefined && !tall.some((m) => covers(m, source, col))) max = fontSize
       }
       const height = heightOf(max / FONT_SIZE)
-      return height > this.opts.rowHeight ? height : undefined
+      return height > this.rowBase ? height : undefined
     }
   }
 
@@ -2738,50 +2911,238 @@ export class Grid {
   }
 
   private pen: CanvasRenderingContext2D | null = null
+  private font = ''
+  private penFont = ''
 
-  private textWidth(text: string): number {
-    if (!this.pen) {
-      this.pen = document.createElement('canvas').getContext('2d')!
-      const font = getComputedStyle(this.view)
-      this.pen.font = `${font.fontSize} ${font.fontFamily}`
+  /** Width of a digit in normal and bold text. Cells use digits of equal width, which a canvas cannot measure */
+  private digit: [number, number] = [0, 0]
+
+  /** Width of one line of text at the normal size */
+  private textWidth(text: string, bold = false): number {
+    this.pen ??= document.createElement('canvas').getContext('2d')!
+    const font = `${bold ? '700 ' : ''}${this.font}`
+    if (this.penFont !== font) this.pen.font = this.penFont = font
+    const rest = text.replace(/\d/g, '')
+    return (rest ? this.pen.measureText(rest).width : 0) + (text.length - rest.length) * (this.digit[Number(bold)] || this.pen.measureText('0').width)
+  }
+
+  /** Applies the options for lines, padding and fonts */
+  private applyLook(): void {
+    const { cellPadding, stripes, rowHeight, autoRowHeight } = this.opts
+    const set = (name: string, value: string | null) => (value === null ? this.root.style.removeProperty(name) : this.root.style.setProperty(name, value))
+    const { rows, cols } = this.lines()
+    set('--rg-row-line', rows && lineCss(rows))
+    set('--rg-col-line', cols && lineCss(cols))
+    this.lineWidth = cols ? (cols.width ?? (cols.style === 'double' ? 3 : 1)) : 1
+    const given = typeof cellPadding === 'number' ? { x: cellPadding } : cellPadding
+    this.pad = { x: Math.max(0, given?.x ?? 8), y: given?.y === undefined ? null : Math.max(0, given.y) }
+    set('--rg-pad', given?.x === undefined ? null : `${this.pad.x}px`)
+    set('--rg-pad-y', this.pad.y === null ? null : `${this.pad.y}px`)
+    set('--rg-stripe-now', typeof stripes === 'string' ? stripes : null)
+    const css = getComputedStyle(this.view)
+    // A grid that is not on the page yet has no font, and is measured again once it is
+    const font = `${css.fontSize || '13px'} ${css.fontFamily || 'sans-serif'}`
+    if (font !== this.font) {
+      this.font = font
+      this.digit = [400, 700].map((weight) => {
+        const el = document.createElement('span')
+        el.style.cssText = `position:absolute;visibility:hidden;font-variant-numeric:tabular-nums;font-weight:${weight}`
+        el.textContent = '0'.repeat(10)
+        this.view.append(el)
+        const { width } = el.getBoundingClientRect()
+        el.remove()
+        return width / 10
+      }) as [number, number]
+      this.autoWidths.clear()
+      this.model.unfit()
     }
-    return this.pen.measureText(text).width
+    this.rowBase = autoRowHeight && this.pad.y !== null ? Math.max(rowHeight, this.lineHeights()(1)) : rowHeight
+  }
+
+  /** Lines between rows and between columns. null for the default, and a width of 0 for none */
+  private lines(): { rows: LineStyle | null; cols: LineStyle | null } {
+    const { gridLines: g } = this.opts
+    if (g === undefined || g === true) return { rows: null, cols: null }
+    const off = { width: 0 }
+    if (typeof g !== 'object') return { rows: g === 'horizontal' ? null : off, cols: g === 'vertical' ? null : off }
+    const { horizontal, vertical, ...both } = g
+    const one = (own: boolean | LineStyle | undefined) => (own === false ? off : { ...both, ...(typeof own === 'object' && own) })
+    return { rows: one(horizontal), cols: one(vertical) }
+  }
+
+  /** Settings that writeXlsx needs to keep the look. Lines are null where they are the default */
+  getLook(): { rowLine: LineStyle | null; colLine: LineStyle | null; stripes: boolean | string; headerStyle: HeaderStyle; locale: string; decimal: string } {
+    const { rows, cols } = this.lines()
+    return { rowLine: rows, colLine: cols, stripes: this.opts.stripes, headerStyle: { ...this.opts.headerStyle }, locale: this.lang.tag, decimal: this.lang.decimal }
+  }
+
+  /** Measures automatic columns that have no width yet */
+  private measureCols(): void {
+    this.autoCols = this.cols.map((c) => this.isAuto(c))
+    const todo = this.cols.flatMap((c, i) => (this.autoCols[i] && (!this.autoWidths.has(c.key) || this.blankWidths.has(c.key)) ? [i] : []))
+    if (!todo.length) return
+    const { rows, view } = this.model
+    const count = clamp(Math.floor(SAMPLE_CELLS / todo.length), 20, SAMPLE_ROWS)
+    const sample = new Set<number>()
+    if (rows.length <= count) rows.forEach((_, s) => sample.add(s))
+    else {
+      // The rows in view, the first rows, and rows spread over the rest
+      for (let r = this.seenRows.first; r <= this.seenRows.last && r < this.rowCount && sample.size < count; r++) sample.add(view ? view[r] : r)
+      for (let s = 0; s < count / 3; s++) sample.add(s)
+      for (let i = 0; i < count / 2; i++) sample.add(Math.floor((i * (rows.length - 1)) / (count / 2)))
+    }
+    const at = [...sample].filter((s) => s >= 0)
+    for (const i of todo) {
+      const c = this.cols[i]
+      const { width, blank } = this.contentWidth(i, at)
+      const room = clamp(blank ? Math.max(width, COL_WIDTH) : width, c.minWidth ?? AUTO_MIN, this.autoMax(c))
+      // A column that was empty only grows when it gets values, so that it does not shrink while typing
+      this.autoWidths.set(c.key, Math.max(room, this.blankWidths.has(c.key) ? (this.autoWidths.get(c.key) ?? 0) : 0))
+      if (blank) this.blankWidths.add(c.key)
+      else this.blankWidths.delete(c.key)
+    }
+  }
+
+  private autoMax(c: Column): number {
+    return Math.max(c.maxWidth ?? (c.wrap ? AUTO_WRAP : AUTO_MAX), c.minWidth ?? 0)
+  }
+
+  /** Width needed by one text in a column, with the space around it */
+  private neededWidth(text: string, c: Column, scale = 1, bold = false): number {
+    const around = this.pad.x * 2 + 1 + this.lineWidth
+    const extra = (c.type === 'select' || c.type === 'multiselect' ? 14 : 0) + (c.type === 'numeric' && c.icons ? MARK : 0)
+    let w = 0
+    for (const line of text.split('\n')) w = Math.max(w, this.textWidth(line, bold))
+    return Math.ceil(w * scale + around + extra)
+  }
+
+  /** Width that fits the header and the given rows of the source data */
+  private contentWidth(col: number, sources: number[]): { width: number; blank: boolean } {
+    const c = this.cols[col]
+    const head = this.headerStyleOf(col)
+    // Leave room for the menu button and the sort arrow
+    let width = this.opts.colHeaders ? Math.ceil(this.textWidth(this.titleOf(col), head.bold !== false) * ((head.fontSize ?? FONT_SIZE) / FONT_SIZE)) + this.pad.x + (this.opts.columnMenu ? 48 : 26) : 0
+    if (this.opts.formulas && !c.lettered) width += Math.ceil(this.textWidth(columnName(col))) + 4
+    if (c.type === 'sparkline' || c.renderer) return { width: Math.max(width, COL_WIDTH), blank: false }
+    if (c.type === 'checkbox') return { width: Math.max(width, 16 + this.pad.x * 2), blank: false }
+    // Shorter bars would be hard to compare
+    if (c.type === 'numeric' && c.bar) width = Math.max(width, COL_WIDTH)
+    const { rows, merges, view } = this.model
+    const named = this.opts.tree?.column
+    const tree = !this.nested && !this.opts.detail ? -1 : named !== undefined ? this.colIndex(named) : this.cols.findIndex((x) => !this.hidden.has(x.key) && !this.foldedKeys.has(x.key))
+    let blank = true
+    let most = 0
+    for (const s of sources) {
+      const row = rows[s]
+      if (!row || row === PENDING || merges.some((m) => m.left !== m.right && covers(m, s, col))) continue
+      const value = this.read(row, c.key)
+      if (isEmpty(value)) continue
+      blank = false
+      const own = this.model.format(row, c.key)
+      const format = view || !this.opts.cells ? own : { ...this.opts.cells({ row: s, sourceRow: s, col, column: c, rowData: row })?.format, ...own }
+      const text = this.displayText(value, c, format?.numberFormat)
+      const scale = (format?.fontSize ?? FONT_SIZE) / FONT_SIZE
+      // Measuring is slow, so skip text that is clearly shorter than the longest one so far
+      let size = 0
+      for (let i = 0; i < text.length && i < 400; i++) size += text.charCodeAt(i) > 0x2e7f ? 2 : 1
+      size *= scale
+      if (size < most * 0.6) continue
+      most = Math.max(most, size)
+      const indent = col === tree ? 26 - this.pad.x + (this.treeInfo?.level[s] ?? this.groupKeys.length) * 18 : 0
+      width = Math.max(width, this.neededWidth(text, c, scale, format?.bold) + indent)
+    }
+    return { width, blank }
+  }
+
+  /** Called while drawing. Remembers automatic columns that are too narrow for a number or date, which must not be cut off */
+  private checkWidth(col: number, text: string, scale = 1, bold = false, indent = 0): void {
+    if (!this.autoCols[col] || !text) return
+    const c = this.cols[col]
+    const now = this.colAxis.size(col)
+    // Even the widest digits are narrower than this, so most cells need no measuring
+    if (text.length * parseFloat(this.font) * 0.75 * scale + this.pad.x * 2 + 24 + indent < now && /^[\x20-\x7e]*$/.test(text)) return
+    const width = Math.min(this.neededWidth(text, c, scale, bold) + indent, this.autoMax(c))
+    if (width > now && width > (this.grown.get(col) ?? 0)) this.grown.set(col, width)
+  }
+
+  /** Widens the columns found while drawing. Returns true if there were any */
+  private growCols(): boolean {
+    if (!this.grown.size) return false
+    for (const [col, width] of this.grown) this.autoWidths.set(this.cols[col].key, width)
+    const wraps = [...this.grown.keys()].some((col) => this.cols[col].wrap)
+    this.colAxis.resize(this.grown)
+    this.grown = new Map()
+    if (this.opts.stretchCols || wraps) this.layout()
+    else this.fitSizer()
+    return true
+  }
+
+  /** Widens automatic columns for values that were just entered */
+  private growFor(ops: Op[]): boolean {
+    let grew = false
+    for (const op of ops.slice(0, SAMPLE_ROWS)) {
+      if (op.type !== 'set' || isEmpty(op.to)) continue
+      const col = this.colIndex(op.key)
+      const c = this.cols[col]
+      const row = this.model.rows[op.source]
+      if (!c || !row || !this.autoCols[col] || c.renderer || c.type === 'checkbox' || c.type === 'sparkline') continue
+      const f = this.model.format(row, c.key)
+      if (this.model.merges.some((m) => m.left !== m.right && covers(m, op.source, col))) continue
+      const width = Math.min(this.neededWidth(this.rowText(row, c), c, (f?.fontSize ?? FONT_SIZE) / FONT_SIZE, f?.bold), this.autoMax(c))
+      if (width <= this.widthOf(c)) continue
+      this.autoWidths.set(c.key, width)
+      grew = true
+    }
+    return grew
   }
 
   /** Finds the height of rows not measured yet from their content. Returns true if any height changed */
   private measureRows(spans: Span[]): boolean {
     const jobs: { row: number; els: HTMLElement[]; line: number }[] = []
-    const heightOf = this.lineHeights()
+    const { model } = this
+    const sized = model.hasSizes || !!this.opts.cells
     for (const { from, to } of spans) {
       for (let row = from; row <= to; row++) {
-        const data = this.model.row(row)
-        if (!this.rowAxis.size(row) || this.model.source(row) < 0 || this.model.heights.has(this.model.source(row)) || this.model.autoHeights.has(data)) continue
+        const data = model.row(row)
+        const source = model.source(row)
+        if (source < 0 || data === PENDING || model.measured.has(data) || model.heights.has(source) || !this.rowAxis.size(row)) continue
         const els: HTMLElement[] = []
         let large = 1
         this.cols.forEach((c, col) => {
           const width = this.colAxis.size(col)
-          if (!width || c.renderer || c.type === 'checkbox' || c.type === 'password' || c.type === 'sparkline' || (this.merges.length && !isOneCell(this.areaOf({ row, col })))) return
-          const text = this.displayText(this.read(data, c.key), c)
-          const scale = this.fontScale(row, col)
+          if (!width || c.renderer || c.type === 'checkbox' || c.type === 'password' || c.type === 'sparkline') return
+          const value = this.read(data, c.key)
+          const single = !c.wrap && !c.formatter && (typeof value !== 'string' || !value.includes('\n'))
+          if ((single && !sized) || (this.merges.length && !isOneCell(this.areaOf({ row, col })))) return
+          const scale = sized ? this.fontScale(row, col) : 1
           large = Math.max(large, scale)
-          if (!text.includes('\n') && (!c.wrap || this.textWidth(text) * scale < width - 20)) return
+          if (single) return
+          const text = this.displayText(value, c, this.codeAt(row, col))
+          if (!text.includes('\n') && (!c.wrap || this.textWidth(text) * scale < width - this.pad.x * 2 - 4)) return
           const el = document.createElement('div')
           el.className = `rg-cell${c.wrap ? ' rg-wrap' : ''}`
           el.style.cssText = `width:${width}px;visibility:hidden;font-size:${scale}em`
           el.textContent = text
           els.push(el)
         })
-        jobs.push({ row, els, line: large > 1 ? heightOf(large) : 0 })
+        jobs.push({ row, els, line: large })
       }
     }
     if (!jobs.length) return false
-    this.view.append(...jobs.flatMap((j) => j.els))
-    const sizes = jobs.map((j) => Math.max(this.opts.rowHeight, j.line, ...j.els.map((el) => el.offsetHeight + 8)))
+    const heightOf = jobs.some((j) => j.line > 1) ? this.lineHeights() : () => 0
+    const all = jobs.flatMap((j) => j.els)
+    if (all.length) this.view.append(...all)
+    // With cellPadding, the space above and below is part of the element
+    const room = this.pad.y === null ? 8 : 0
+    const sizes = jobs.map((j) => Math.max(this.rowBase, j.line > 1 ? heightOf(j.line) : 0, ...j.els.map((el) => el.offsetHeight + room)))
     const changed = new Map<number, number>()
-    jobs.forEach((j, i) => {
-      for (const el of j.els) el.remove()
-      this.model.autoHeights.set(this.model.row(j.row), sizes[i])
-      if (sizes[i] !== this.rowAxis.size(j.row)) changed.set(j.row, sizes[i])
+    for (const el of all) el.remove()
+    jobs.forEach(({ row }, i) => {
+      const source = model.source(row)
+      model.measured.add(model.row(row))
+      if (sizes[i] === this.rowBase) model.fitted.delete(source)
+      else model.fitted.set(source, sizes[i])
+      if (sizes[i] !== this.rowAxis.size(row)) changed.set(row, sizes[i])
     })
     if (changed.size) this.rowAxis.resize(changed)
     return changed.size > 0
@@ -2843,6 +3204,8 @@ export class Grid {
     })
     const before = this.sorts.length + this.filters.size
     this.widths = new Map(keep(this.widths))
+    this.autoWidths = new Map(keep(this.autoWidths))
+    this.blankWidths = new Set(keep([...this.blankWidths].map((k): [Key, null] => [k, null])).map(([k]) => k))
     this.filters = new Map(keep(this.filters))
     this.hidden = new Set(keep([...this.hidden].map((k): [Key, null] => [k, null])).map(([k]) => k))
     this.sorts = keep(this.sorts.map((s): [Key, Sort] => [s.key, s])).map(([k, s]) => ({ ...s, key: k }))
@@ -2863,10 +3226,15 @@ export class Grid {
     this.columnsChanged()
   }
 
+  private headerStyleOf(col: number): HeaderStyle {
+    return { ...this.opts.headerStyle, ...this.cols[col].headerStyle }
+  }
+
   private setupHeads(): void {
     this.groups = this.cols.map((c) => (c.group === undefined ? [] : [c.group].flat()))
     const depth = Math.max(0, ...this.groups.map((g) => g.length))
-    this.headAxis = new Axis(depth + 1, this.opts.headerHeight)
+    const size = Math.max(FONT_SIZE, ...this.cols.map((_, i) => this.headerStyleOf(i).fontSize ?? 0))
+    this.headAxis = new Axis(depth + 1, size > FONT_SIZE ? Math.max(this.opts.headerHeight, this.lineHeights()(size / FONT_SIZE) + 4) : this.opts.headerHeight)
     this.foldedKeys.clear()
     const spans: Range[] = []
     for (let level = 0; level < depth; level++) {
@@ -3024,6 +3392,7 @@ export class Grid {
         pane.draw(r, c, repaint, row === 'head' ? (col === 'side' ? side : this.headSpans) : NO_MERGES)
       }
     }
+    if (this.growCols()) return this.render(true, true)
     this.placeInput(g)
     this.placeTouch(g)
     this.syncBars()
@@ -3083,15 +3452,59 @@ export class Grid {
     return { row, sourceRow: Math.max(-1, this.model.source(row)), col, column: this.cols[col], rowData: this.model.row(row) }
   }
 
-  private displayText(value: unknown, column: Column): string {
-    if (column.formatter) return column.formatter(value)
-    if (column.type === 'numeric' && !column.format) return this.plainText(value, column)
-    return cellTypes[column.type ?? 'text'].format(value, column, this.lang.tag)
+  private displayText(value: unknown, column: Column, code?: string): string {
+    return this.shownAs(value, column, code).text
+  }
+
+  /** Text of a value, with the color if the format sets one. code is the format of the cell itself, which comes before the settings of the column */
+  private shownAs(value: unknown, column: Column, code?: string): NonNullable<ReturnType<typeof formatValue>> {
+    const { format, formatter, type } = column
+    if (code && canFormat(column)) return this.withCode(value, column, code)
+    if (formatter) return { text: formatter(value) }
+    if (typeof format === 'string' && canFormat(column)) return this.withCode(value, column, format)
+    if (type === 'numeric' && !format) return { text: this.plainText(value, column) }
+    return { text: cellTypes[type ?? 'text'].format(value, column, this.lang.tag) }
+  }
+
+  private withCode(value: unknown, column: Column, code: string): NonNullable<ReturnType<typeof formatValue>> {
+    return formatValue(value, code, column, this.lang.tag, this.lang.decimal) ?? { text: this.plainText(value, column) }
+  }
+
+  /** Text of a value in the source data, as filters and exports see it */
+  private rowText(row: Row, column: FullColumn): string {
+    return this.displayText(this.read(row, column.key), column, this.model.format(row, column.key)?.numberFormat)
+  }
+
+  /** Format set on the cell itself, by the user or by the cells option */
+  private codeAt(row: number, col: number): string | undefined {
+    if (row < 0 || row >= this.rowCount || this.model.source(row) < 0 || this.model.row(row) === PENDING) return undefined
+    return this.model.format(this.model.row(row), this.cols[col].key)?.numberFormat ?? this.opts.cells?.(this.context(row, col))?.format?.numberFormat
+  }
+
+  /** The format in use for a cell, written as in Excel. undefined if there is none */
+  private currentCode(row: number, col: number): string | undefined {
+    const { format, formatter, type } = this.cols[col]
+    const own = this.codeAt(row, col)
+    if (own || formatter || !format) return own
+    if (typeof format === 'string') return format
+    if (type === 'numeric') return numberCode(format as Intl.NumberFormatOptions, this.lang.tag)
+    return type === 'date' || type === 'time' || type === 'datetime' ? dateCode(format as Intl.DateTimeFormatOptions, this.lang.tag) : undefined
   }
 
   private parseText(text: string, column: Column): unknown {
     if (this.opts.formulas && isFormula(text.trim())) return text.trim()
     return column.parser ? column.parser(text) : cellTypes[column.type ?? 'text'].parse(text, column, this.lang.decimal)
+  }
+
+  /** Value for text typed into a cell. In cells shown as percentages, 7 means 7%, as in Excel */
+  private typedValue(text: string, row: number, col: number): unknown {
+    const column = this.cols[col]
+    const value = this.parseText(text, column)
+    const code = column.parser || !canFormat(column) ? undefined : this.currentCode(row, col)
+    if (!code || !isPercentCode(code) || /[%％]/.test(text)) return value
+    const n = typeof value === 'string' && (column.type ?? 'text') === 'text' ? parseNumber(value, this.lang.decimal) : value
+    if (typeof n !== 'number' || Math.abs(n) < 1) return value
+    return typeof value === 'number' ? Number((n / 100).toPrecision(15)) : `${text.trim()}%`
   }
 
   private cellEvent(row: number, col: number): CellEvent {
@@ -3117,8 +3530,9 @@ export class Grid {
     const type = column.type ?? 'text'
     const extra = this.extraAt(row)
     if (extra) return this.paintExtra(el, extra, col)
+    const stripe = this.opts.stripes && this.isStriped(row) ? ' rg-stripe' : ''
     if (ctx.rowData === PENDING) {
-      el.className = 'rg-cell rg-pending'
+      el.className = `rg-cell rg-pending${stripe}`
       el.replaceChildren(document.createElement('i'))
       return
     }
@@ -3127,14 +3541,17 @@ export class Grid {
     const error = this.errorOf(value, ctx)
     const own = this.model.format(ctx.rowData, this.cols[col].key)
     const format: CellFormat = meta.format ? { ...meta.format, ...own } : (own ?? {})
-    const align = format.align ?? column.align ?? cellTypes[type].align ?? 'left'
-    let cls = `rg-cell rg-${align}`
+    const code = format.numberFormat
+    const shown = column.renderer || !canFormat(column) ? null : this.shownAs(value, column, code)
+    const align = format.align ?? column.align ?? cellTypes[type].align ?? (shown?.numeric ? 'right' : 'left')
+    let cls = `rg-cell rg-${align}${stripe}`
     if (column.wrap) cls += ' rg-wrap'
     if (format.comment) cls += ' rg-commented'
     if (format.className) cls += ` ${format.className}`
     const heat = type === 'numeric' && !column.renderer && !error && typeof value === 'number' && Number.isFinite(value) ? heatOptions(column.heatmap) : null
     // As with color scales in Excel, this takes priority over the background color set on the cell
     applyFormat(el, heat ? { ...format, background: undefined } : format)
+    if (shown?.color && !format.color) el.style.color = shown.color
     if (heat) {
       const { key } = this.cols[col]
       let scale = this.heats.get(key)
@@ -3148,7 +3565,7 @@ export class Grid {
       cls += ' rg-invalid'
       el.title = error
     }
-    if (this.matches(value, column)) cls += ' rg-match'
+    if (this.matches(value, column, code)) cls += ' rg-match'
     if (meta.className) cls += ` ${meta.className}`
     if (this.flashing.size && this.flashing.get(ctx.rowData)?.keys.has(this.cols[col].key)) cls += ' rg-flash'
     el.className = cls
@@ -3174,10 +3591,26 @@ export class Grid {
       el.replaceChildren(drawLine(value, column.sparkline))
       if (!error) el.title = this.displayText(value, column)
     } else {
-      el.textContent = this.displayText(value, column)
+      const text = shown ? shown.text : this.displayText(value, column)
+      el.textContent = text
+      if (this.autoCols[col] && (type !== 'text' || shown?.numeric) && type !== 'select' && type !== 'multiselect' && (!this.merges.length || isOneCell(this.areaOf({ row, col })))) this.checkWidth(col, text, (format.fontSize ?? FONT_SIZE) / FONT_SIZE, format.bold)
       if (type === 'numeric' && typeof value === 'number' && Number.isFinite(value)) this.paintVisuals(el, value, this.cols[col], !!error)
     }
     if (col === this.treeCol) this.paintTree(el, row)
+  }
+
+  /** Every other row, not counting hidden ones */
+  private isStriped(row: number): boolean {
+    let before = 0
+    if (this.gaps.length) {
+      let to = this.gaps.length
+      while (before < to) {
+        const mid = (before + to) >> 1
+        if (this.gaps[mid] < row) before = mid + 1
+        else to = mid
+      }
+    }
+    return (row - before) % 2 === 1
   }
 
   /** Values of the whole column, including rows hidden by a filter */
@@ -3187,7 +3620,7 @@ export class Grid {
 
   /** Adds an icon and a bar for the value to the text of the value */
   private paintVisuals(el: HTMLElement, value: number, column: FullColumn, error: boolean): void {
-    const icons = column.icons && iconOptions(column.icons)
+    const icons = column.icons ? iconOptions(column.icons) : null
     const bar = barOptions(column.bar)
     if (!icons && !bar) return
     const alone = icons?.showValue === false || bar?.showValue === false
@@ -3196,7 +3629,9 @@ export class Grid {
       el.textContent = ''
     }
     if (icons) {
-      el.prepend(drawIcon(value, icons, alone))
+      let scale = this.marks.get(column.key)
+      if (icons.limits === 'auto' && !scale) this.marks.set(column.key, (scale = heatScale({}, () => this.columnValues(column.key))))
+      el.prepend(drawIcon(value, icons, alone, scale))
       if (!alone) el.classList.add('rg-marked')
     }
     if (!bar) return
@@ -3212,6 +3647,7 @@ export class Grid {
     const label = col === this.treeCol
     el.className = `rg-cell rg-extra rg-${x.kind}row rg-${label ? 'left' : (c.align ?? cellTypes[c.type ?? 'text'].align ?? 'left')}`
     el.textContent = typeof value === 'number' && c.summary !== 'count' ? this.displayText(value, c) : valueToText(value)
+    if (x.kind !== 'detail') this.checkWidth(col, el.textContent, 1, true, label ? 18 + x.level * 18 : 0)
     if (this.matches(value, c)) el.classList.add('rg-match')
     if (!label || x.kind === 'detail') return
     el.title = el.textContent
@@ -3244,7 +3680,8 @@ export class Grid {
   }
 
   private paintOrigin(el: HTMLElement): void {
-    el.className = 'rg-head rg-rownum'
+    el.className = 'rg-head rg-rownum rg-origin'
+    applyHeader(el, { background: this.opts.headerStyle?.background })
     if (!this.opts.rowCheck) return el.replaceChildren()
     this.allChecked ??= this.checkState()
     const box = checkMark(this.allChecked === 'all')
@@ -3268,10 +3705,12 @@ export class Grid {
     const c = this.cols[col]
     el.className = `rg-head rg-total rg-${c.align ?? cellTypes[c.type ?? 'text'].align ?? 'left'}`
     el.textContent = this.summaries[col]
+    this.checkWidth(col, this.summaries[col], 1, true)
   }
 
   private paintColHead(el: HTMLElement, level: number, col: number): void {
     const c = this.cols[col]
+    applyHeader(el, level < this.groups[col].length ? { ...this.opts.headerStyle } : this.headerStyleOf(col))
     if (level < this.groups[col].length) {
       el.className = 'rg-head rg-group'
       el.textContent = this.groups[col][level]
@@ -3605,6 +4044,39 @@ export class Grid {
     })
   }
 
+  /** Filters keep the text shown in the cells, so a new number format would hide rows that were chosen. Returns a function that updates the filters after the change, or null if there is nothing to do */
+  private keepFiltered(ops: Op[]): (() => boolean) | null {
+    if (!this.filters.size) return null
+    const keys = new Set<Key>()
+    for (const op of ops) {
+      if (op.type === 'format' && op.from?.numberFormat !== op.to?.numberFormat) keys.add(op.key)
+      if (op.type !== 'columns') continue
+      const formats = new Map((op.from as FullColumn[]).map((c) => [c.key, c.format]))
+      for (const c of op.to as FullColumn[]) if (formats.has(c.key) && formats.get(c.key) !== c.format) keys.add(c.key)
+    }
+    const jobs = [...keys].flatMap((key) => {
+      const values = this.filters.get(key)?.values
+      const column = this.cols[this.colIndex(key)]
+      if (!values || !column) return []
+      const chosen = new Set(values)
+      return [{ key, rows: this.model.rows.filter((r) => chosen.has(this.rowText(r, column))) }]
+    })
+    if (!jobs.length) return null
+    return () => {
+      let changed = false
+      for (const { key, rows } of jobs) {
+        const column = this.cols[this.colIndex(key)]
+        const filter = this.filters.get(key)
+        if (!column || !filter) continue
+        const values = [...new Set(rows.map((r) => this.rowText(r, column)))]
+        if (values.join('\n') === filter.values?.join('\n')) continue
+        this.filters.set(key, { ...filter, values })
+        changed = true
+      }
+      return changed
+    }
+  }
+
   private perform(ops: Op[], source: ChangeSource): void {
     this.copied = null
     // Send events in the order changes were applied. A listener that applies them in the same order keeps its data in the same state
@@ -3622,12 +4094,16 @@ export class Grid {
     let resized = false
     let stale = false
     const formatted: FormattedCell[] = []
+    const refilter = this.keepFiltered(ops)
     for (const op of ops) {
       if (op.type === 'set') {
         if (this.remote) this.touched.add(this.model.rows[op.source])
         sets.push({ row: op.source, sourceRow: op.source, key: op.key, oldValue: op.from, newValue: op.to })
         this.model.apply(op)
-        if (this.opts.autoRowHeight) structural = true
+        if (this.opts.autoRowHeight && !resized) {
+          const c = this.cols[this.colIndex(op.key)]
+          resized = !!c && (!!c.wrap || !!c.formatter || [op.from, op.to].some((v) => typeof v === 'string' && v.includes('\n')))
+        }
         if (this.grouped && (this.opts.groupBy.includes(op.key) || this.groupKeys.some((k) => this.computed.has(k)))) stale = true
         if (this.opts.tree && (op.key === this.opts.tree.id || op.key === this.opts.tree.parent)) stale = true
         continue
@@ -3655,7 +4131,9 @@ export class Grid {
         continue
       }
       if (op.type === 'columns') {
+        const before = new Map(this.cols.map((c) => [c.key, c.format]))
         this.cols = op.to as FullColumn[]
+        if (this.grouped && this.groupKeys.some((k) => before.has(k) && before.get(k) !== this.cols[this.colIndex(k)]?.format)) stale = true
         this.indexComputed()
         this.opts.fixedCols = op.toFixed
         events.push(() => this.emit('columnsChange', this.getColumnState()))
@@ -3664,6 +4142,8 @@ export class Grid {
       events.push(() => this.emit('rowsChange', { type: op.type, sourceRows: op.items.map((i) => i.source), source }))
     }
     flush()
+    if (this.growFor(ops)) resized = true
+    if (refilter?.()) events.push(() => this.emit('filter', this.getFilters()))
     if (formatted.length) events.push(() => this.emit('formatChange', formatted, source))
     this.staleTotals()
     this.allChecked = null
@@ -3987,7 +4467,7 @@ export class Grid {
     const text = this.input.value
     const { row, col } = this.editing!
     this.endEdit()
-    this.change(this.cellsIn(this.getSelection()).map((c) => ({ ...c, value: picked ? picked.value : this.parseText(text, this.cols[c.col]) })), 'edit')
+    this.change(this.cellsIn(this.getSelection()).map((c) => ({ ...c, value: picked ? picked.value : this.typedValue(text, c.row, c.col) })), 'edit')
     this.emit('editEnd', this.cellEvent(row, col), true)
   }
 
@@ -3997,8 +4477,7 @@ export class Grid {
     const text = this.input.value
     this.endEdit()
     if (!picked && text === e.initial) return this.emit('editEnd', this.cellEvent(e.row, e.col), true)
-    const column = this.cols[e.col]
-    this.change([{ row: e.row, col: e.col, value: picked ? picked.value : this.parseText(text, column) }], 'edit')
+    this.change([{ row: e.row, col: e.col, value: picked ? picked.value : this.typedValue(text, e.row, e.col) }], 'edit')
     this.emit('editEnd', this.cellEvent(e.row, e.col), true)
   }
 
@@ -4553,7 +5032,7 @@ export class Grid {
     const head = this.selections[this.selections.length - 1].head
     const from = e.shiftKey ? head : a
     const g = this.geometry()
-    const page = Math.max(1, Math.floor((this.size.h - g.headH - g.footH - g.frozenH) / this.opts.rowHeight) - 1)
+    const page = Math.max(1, Math.floor((this.size.h - g.headH - g.footH - g.frozenH) / this.rowBase) - 1)
     switch (e.key) {
       case 'ArrowUp': this.move(-1, 0, e.shiftKey, ctrl); return true
       case 'ArrowDown':
@@ -4929,7 +5408,7 @@ export class Grid {
     if (target.closest('.rg-menu, .rg-toggle, .rg-fold')) return
     const edge = this.edgeAt(e)
     if (edge) {
-      if (edge.axis === 'col') this.fitColumns([this.cols[edge.index].key])
+      if (edge.axis === 'col') this.fitOrReset([this.cols[edge.index].key])
       else this.setRowHeight(edge.index, null)
       return
     }
@@ -5126,7 +5605,7 @@ export class Grid {
         const cols = together.some((r) => index >= r.left && index <= r.right)
           ? together.flatMap((r) => Array.from({ length: r.right - r.left + 1 }, (_, i) => r.left + i))
           : [index]
-        for (const c of cols) this.widths.set(this.cols[c].key, Math.max(this.cols[c].minWidth ?? 30, next))
+        for (const c of cols) this.widths.set(this.cols[c].key, this.boundWidth(next, this.cols[c]))
       }
       this.layout()
     }, { x: false, y: false }, () => {
@@ -5135,22 +5614,12 @@ export class Grid {
     })
   }
 
-  /** Sets column widths from the content of the visible rows */
+  /** Width that fits the content of the visible rows */
   private idealWidth(col: number): number {
-    const column = this.cols[col]
+    const { minWidth = 40, maxWidth = 600 } = this.cols[col]
     const first = this.rowAxis.indexAt(this.scrollY)
-    const last = Math.min(this.rowCount, first + 200)
-    let w = this.textWidth(this.titleOf(col)) + 44
-    // The width of a sparkline does not depend on its content
-    if (column.type === 'sparkline') return Math.ceil(clamp(Math.max(w, this.opts.colWidth), column.minWidth ?? 40, 600))
-    for (let r = first; r < last; r++) {
-      const area = this.areaOf({ row: r, col })
-      if (area.left !== area.right) continue
-      const text = this.displayText(this.getValue(r, column.key), column)
-      const scale = this.fontScale(r, col)
-      for (const line of text.split('\n')) w = Math.max(w, this.textWidth(line) * scale + (column.type === 'select' ? 34 : 18) + (column.type === 'numeric' && column.icons ? MARK : 0))
-    }
-    return Math.ceil(clamp(w, column.minWidth ?? 40, 600))
+    const rows = Array.from({ length: Math.max(0, Math.min(this.rowCount, first + 200) - first) }, (_, i) => this.model.source(first + i))
+    return clamp(this.contentWidth(col, rows.filter((s) => s >= 0)).width, minWidth, Math.max(minWidth, maxWidth))
   }
 
   // ---------------------------------------------------------------- Menus
@@ -5215,6 +5684,7 @@ export class Grid {
       const last = rows[rows.length - 1]
       items.push(null, { id: 'hideRows', label: t.hideRows, disabled: rows.length >= this.rowCount - this.model.hidden.size, run: () => this.hideRows(rows) })
       if (this.model.hidden.size) items.push({ id: 'showRows', label: t.showRows, hint: String(this.model.hidden.size), run: () => this.showRows() })
+      if (rows.some((r) => this.model.heights.has(this.model.source(r)))) items.push({ id: 'fitRow', label: t.fitRow, run: () => this.resetHeights(rows) })
       if (o.fixedRows !== last + 1) items.push({ id: 'freezeRows', label: t.freezeRows, run: () => this.freezeRows(last + 1) })
       if (o.fixedRows) items.push({ id: 'unfreezeRows', label: t.unfreezeRows, run: () => this.freezeRows(0) })
     }
@@ -5254,6 +5724,133 @@ export class Grid {
     if (byKeyboard) popup.el.querySelector<HTMLElement>('.rg-item:enabled')?.focus()
   }
 
+  private get wholeCols(): Set<Key> | null {
+    return this.selections.length && this.selections.every((s) => s.kind === 'cols') ? new Set(this.selectedCols().map((c) => this.cols[c].key)) : null
+  }
+
+  private clearLook(): void {
+    const keys = this.wholeCols
+    this.batch(() => {
+      this.clearFormat()
+      if (keys) this.lookColumns((c) => (keys.has(c.key) ? { format: null, heatmap: null, bar: null, icons: null } : undefined), 'edit')
+    })
+  }
+
+  /** Applies a format to the selection. For whole columns it goes to the column, so that new rows and totals get it too */
+  private pickFormat(code: string | undefined): void {
+    const keys = this.wholeCols
+    if (keys) this.lookColumns((c) => (keys.has(c.key) ? { format: code ?? null } : undefined), 'edit')
+    else this.setFormat({ numberFormat: code }, undefined, 'edit')
+  }
+
+  /** Values as numbers in the selection, up to a limit */
+  private numbersPicked(): number[] {
+    const out: number[] = []
+    let left = 500
+    for (const r of this.getSelection()) {
+      for (let row = r.top; row <= Math.min(r.bottom, this.rowCount - 1); row++) {
+        for (let col = r.left; col <= r.right; col++) {
+          if (!left--) return out
+          const value = this.getValue(row, this.cols[col].key)
+          const n = typeof value === 'string' ? parseNumber(value, this.lang.decimal) : value
+          if (typeof n === 'number' && Number.isFinite(n)) out.push(n)
+        }
+      }
+    }
+    return out
+  }
+
+  /** The percent, separator and decimal buttons change the format that the active cell has now */
+  private stepFormat(item: 'percent' | 'comma' | 'decimalLess' | 'decimalMore'): void {
+    const a = this.active
+    if (!a) return
+    const now = this.currentCode(a.row, a.col)
+    const numbers = this.numbersPicked()
+    if (item === 'percent') return this.pickFormat(!now || !isPercentCode(now) ? '0%' : isPercentCode(this.codeOfColumn(a.col) ?? '') ? 'General' : undefined)
+    const base = now && !isDateCode(now) && now !== 'General' ? now : '0.##########'
+    if (item === 'comma') return this.pickFormat(toggleGrouping(base === now ? base : fixDecimals(base, numbers)))
+    this.pickFormat(stepDecimals(fixDecimals(base, numbers), item === 'decimalMore' ? 1 : -1))
+  }
+
+  /** The format from the settings of the column, without the one chosen by the user */
+  private codeOfColumn(col: number): string | undefined {
+    const c = this.cols[col]
+    const { format, formatter } = c.first ?? c
+    return formatter || !format || c.type !== 'numeric' ? undefined : typeof format === 'string' ? format : numberCode(format as Intl.NumberFormatOptions, this.lang.tag)
+  }
+
+  private formatChoices(): MenuItem {
+    const { t, lang } = this
+    const a = this.active
+    const column = a && this.cols[a.col]
+    const type = column?.type ?? 'text'
+    const now = a ? this.currentCode(a.row, a.col) : undefined
+    const value = a && column ? this.getValue(a.row, column.key) : null
+    const number = typeof value === 'number' && Number.isFinite(value) && Math.abs(value) >= 1000 ? value : 1234.5
+    const today = new Date()
+    const serial = typeof value === 'string' ? toSerial(value) : NaN
+    const date = Number.isNaN(serial) ? toSerial(new Date(today.getTime() - today.getTimezoneOffset() * 60_000).toISOString().slice(0, 16).replace('T', ' ')) : serial
+    const item = (code: string, sample: number, hint?: string): MenuItem => ({ id: code, label: formatCode(sample, code, lang.tag)?.text ?? code, hint, checked: code === now, run: () => this.pickFormat(code) })
+    const menu = (id: string, label: string, items: MenuItem[], types: string[]): MenuItem => ({ id, label, items, disabled: !types.includes(type) })
+    const main = this.opts.currency ?? currencyOf(lang.tag)
+    const currencies = [...new Set([main, 'USD', 'EUR', 'JPY', 'GBP', 'CNY', 'KRW'])]
+    return {
+      id: 'numberFormat', label: t.numberFormat, disabled: !column || !canFormat(column), items: [
+        { id: 'formatAutomatic', label: t.automatic, checked: !(a && this.codeAt(a.row, a.col)) && !(column?.first && 'format' in column.first), run: () => this.pickFormat(undefined) },
+        menu('formatNumber', t.numeric, [...['0', '0.00', '#,##0', '#,##0.00'].map((c) => item(c, number)), item('#,##0;[Red]-#,##0', -Math.abs(number))], ['text', 'numeric']),
+        menu('formatCurrency', t.currency, currencies.map((c) => item(currencyCode(c, lang.tag), number, c)), ['text', 'numeric']),
+        menu('formatPercent', t.percent, ['0%', '0.0%', '0.00%'].map((c) => item(c, typeof value === 'number' && value && Math.abs(value) < 1 ? value : 0.1234)), ['text', 'numeric']),
+        menu('formatDate', t.date, dateChoices(lang.tag).map((c) => item(c, date)), ['text', 'date', 'datetime']),
+        menu('formatTime', t.time, timeChoices(lang.tag).map((c) => item(c, date)), ['text', 'time', 'datetime']),
+        menu('formatDateTime', t.dateTime, dateTimeChoices(lang.tag).map((c) => item(c, date)), ['text', 'datetime']),
+      ],
+    }
+  }
+
+  /** Heatmaps, bars and icons. They compare the values of a column, so they apply to every column with a selected cell */
+  private visualChoices(): MenuItem {
+    const { t } = this
+    const column = this.active ? this.cols[this.active.col] : null
+    const pick = (look: ColumnLook) => {
+      const keys = new Set(this.getSelection().flatMap((r) => this.cols.slice(r.left, r.right + 1)).filter((c) => c.type === 'numeric' && !c.renderer).map((c) => c.key))
+      this.lookColumns((c) => (keys.has(c.key) ? look : undefined), 'edit')
+    }
+    const heat = (colors: string[]) => `linear-gradient(to right, ${colors.join(', ')})`
+    const theme = heat(['var(--rg-bg)', 'var(--rg-heat)'])
+    const none = { value: undefined, label: t.none }
+    const icons = column?.icons ? iconOptions(column.icons) : null
+    const sets = ['arrows', 'triangles', 'lights', 'marks'] as const
+    return {
+      id: 'visuals', label: t.visuals, disabled: column?.type !== 'numeric' || !!column.renderer, items: [
+        { id: 'heatmap', label: t.heatmap, items: [{
+          label: t.heatmap,
+          colors: [none, { value: theme, label: t.colors.red }, ...SCALES.map(([names, colors]) => ({ value: heat(colors), label: names.map((n) => t.colors[n]).join(' → ') }))],
+          run: (v) => {
+            const colors = SCALES.find(([, c]) => heat(c) === v)?.[1]
+            // Keep the ends if the column already has them
+            const { colors: _, ...ends }: HeatmapOptions = heatOptions(column?.heatmap) ?? {}
+            pick({ heatmap: !v ? false : colors || Object.keys(ends).length ? { ...ends, ...(colors && { colors }) } : true })
+          },
+        }] },
+        { id: 'bar', label: t.bar, items: [{
+          label: t.bar,
+          colors: [none, { value: 'var(--rg-bar)', label: t.automatic }, ...([['#f4a9a3', 'red'], ['#ffc078', 'orange'], ['#9bd8a8', 'green'], ['#c9a6ec', 'purple'], ['#c4c9d1', 'gray']] as const).map(([value, name]) => ({ value, label: t.colors[name] }))],
+          run: (v) => {
+            const { color: _, ...rest } = barOptions(column?.bar) ?? {}
+            const color = v?.startsWith('#') ? { color: v } : {}
+            pick({ bar: !v ? false : Object.keys({ ...rest, ...color }).length ? { ...rest, ...color } : true })
+          },
+        }] },
+        { id: 'icons', label: t.icons, items: [
+          { id: 'iconsNone', label: t.none, checked: !icons, run: () => pick({ icons: false }) },
+          ...sets.map((set) => ({ id: set, label: t.iconSets[set], checked: icons?.set === set, run: () => pick({ icons: { limits: 'auto' as const, ...icons, set } }) })),
+          null,
+          { id: 'iconsReverse', label: t.reverse, checked: !!icons?.reverse, disabled: !icons, run: () => icons && pick({ icons: { ...icons, reverse: !icons.reverse } }) },
+        ] },
+      ],
+    }
+  }
+
   private formatItems(): MenuItem[] {
     const { t } = this
     const key = isMac ? '⌘' : 'Ctrl+'
@@ -5262,15 +5859,20 @@ export class Grid {
     const size = now.fontSize ?? FONT_SIZE
     const c = t.colors
     const none = { value: undefined, label: t.none }
+    const pen = this.borderPen ? `${LINES[this.borderPen.line]} ${this.borderPen.color}` : null
+    const thin = '1px solid currentColor'
+    const ink: [string, string][] = [['#d32f2f', c.red], ['#c25e00', c.orange], ['#2e7d32', c.green], ['#1a5fd0', c.blue], ['#7b1fa2', c.purple], ['#757575', c.gray]]
     const palette = (all: [string, string][]) => [none, ...all.map(([value, label]) => ({ value, label }))]
     return [
+      this.formatChoices(),
+      this.visualChoices(),
       {
         id: 'format', label: t.format, items: [
           { id: 'bold', label: t.bold, hint: `${key}B`, checked: now.bold, run: () => this.toggleFormat('bold') },
           { id: 'italic', label: t.italic, hint: `${key}I`, checked: now.italic, run: () => this.toggleFormat('italic') },
           { id: 'underline', label: t.underline, hint: `${key}U`, checked: now.underline, run: () => this.toggleFormat('underline') },
           { id: 'readOnly', label: t.lockCells, checked: now.readOnly, run: () => this.toggleFormat('readOnly') },
-          { id: 'clearFormat', label: t.clearFormat, run: () => this.clearFormat() },
+          { id: 'clearFormat', label: t.clearFormat, run: () => this.clearLook() },
         ],
       },
       {
@@ -5284,14 +5886,21 @@ export class Grid {
           ...(['top', 'middle', 'bottom'] as const).map((v) => ({ id: v, label: t[v], checked: now.valign === v, run: set({ valign: v }) })),
         ],
       },
-      { id: 'color', label: t.color, items: [{ label: t.color, colors: palette([['#d32f2f', c.red], ['#c25e00', c.orange], ['#2e7d32', c.green], ['#1a5fd0', c.blue], ['#7b1fa2', c.purple], ['#757575', c.gray]]), run: (v) => set({ color: v })() }] },
+      { id: 'color', label: t.color, items: [{ label: t.color, colors: palette(ink), run: (v) => set({ color: v })() }] },
       { id: 'background', label: t.background, items: [{ label: t.background, colors: palette([['#f8c9c4', c.red], ['#ffd8a8', c.orange], ['#fff1a8', c.yellow], ['#cdebc5', c.green], ['#c9defb', c.blue], ['#e3d0f5', c.purple], ['#dfe2e6', c.gray]]), run: (v) => set({ background: v })() }] },
       {
         id: 'border', label: t.border, items: [
-          { id: 'borderOuter', label: t.borderOuter, run: () => this.setBorder('outer') },
-          { id: 'borderAll', label: t.borderAll, run: () => this.setBorder('all', '1px solid currentColor') },
-          { id: 'borderBottom', label: t.borderBottom, run: () => this.setBorder('bottom') },
+          { id: 'borderOuter', label: t.borderOuter, run: () => this.setBorder('outer', pen ?? '2px solid currentColor') },
+          { id: 'borderAll', label: t.borderAll, run: () => this.setBorder('all', pen ?? thin) },
+          { id: 'borderInside', label: t.borderInside, run: () => this.setBorder('inside', pen ?? thin) },
+          { id: 'borderTop', label: t.borderTop, run: () => this.setBorder('top', pen ?? '2px solid currentColor') },
+          { id: 'borderBottom', label: t.borderBottom, run: () => this.setBorder('bottom', pen ?? '2px solid currentColor') },
+          { id: 'borderLeft', label: t.borderLeft, run: () => this.setBorder('left', pen ?? '2px solid currentColor') },
+          { id: 'borderRight', label: t.borderRight, run: () => this.setBorder('right', pen ?? '2px solid currentColor') },
           { id: 'borderNone', label: t.none, run: () => this.setBorder('none') },
+          null,
+          { id: 'lineStyle', label: t.lineStyle, items: (Object.keys(LINES) as (keyof typeof LINES)[]).map((line) => ({ id: `line${line}`, label: t.lines[line], checked: this.borderPen?.line === line, run: () => this.pickLine({ line }) })) },
+          { id: 'lineColor', label: t.lineColor, items: [{ label: t.lineColor, colors: [{ value: undefined, label: t.automatic }, ...ink.map(([value, label]) => ({ value, label }))], run: (v) => this.pickLine({ color: v ?? 'currentColor' }) }] },
         ],
       },
     ]
@@ -5321,6 +5930,7 @@ export class Grid {
       null,
       ...(this.opts.allowColumnLayout ? [
         ...(this.opts.readOnly || column.readOnly || !this.opts.allowRenameColumn ? [] : [{ id: 'rename', label: t.rename, run: () => this.startRename(col) }]),
+        { id: 'fitColumn', label: t.fitColumn, run: () => this.fitOrReset(selected) },
         { id: 'hide', label: t.hide, run: () => this.hideColumns(selected) },
         ...(this.hidden.size ? [{ id: 'showHidden', label: t.showHidden, hint: String(this.hidden.size), run: () => this.showColumns() }] : []),
         ...(this.opts.fixedCols === col + 1 ? [] : [{ id: 'freeze', label: t.freeze, run: () => this.freezeColumns(col + 1) }]),
@@ -5349,10 +5959,16 @@ export class Grid {
   private fillFilterFor(popup: Pick<Popup, 'el' | 'fit' | 'close'>, key: Key): void {
     const { t } = this
     const column = this.cols[this.colIndex(key)]
-    const values = new Set<string>()
+    const values = new Map<string, unknown>()
     // A list of only the loaded values would look like all of them, so do not show the list of values
-    for (const r of this.remote ? [] : this.model.rows) values.add(this.displayText(this.read(r, key), column))
-    const sorted = [...values].sort(new Intl.Collator(this.lang.tag, { numeric: true }).compare)
+    for (const r of this.remote ? [] : this.model.rows) {
+      const text = this.rowText(r, column)
+      if (!values.has(text)) values.set(text, this.read(r, key))
+    }
+    // Numbers and dates go in the order of their values, however they are shown
+    const byValue = canFormat(column) && this.comparator()
+    const byText = new Intl.Collator(this.lang.tag, { numeric: true }).compare
+    const sorted = [...values].sort(([a, x], [b, y]) => (byValue && byValue(isEmpty(x) ? '' : x, isEmpty(y) ? '' : y, 'asc')) || byText(a, b)).map(([text]) => text)
     const current = this.filters.get(key)
     const part = current?.contains?.toLowerCase()
     const checked = new Set(sorted.filter((v) => (!current?.values || current.values.includes(v)) && (!part || v.toLowerCase().includes(part))))
@@ -5399,6 +6015,19 @@ function applyFormat(el: HTMLElement, f: CellFormat): void {
   if (f.border?.right) s.borderRight = f.border.right
   if (f.border?.bottom) s.borderBottom = f.border.bottom
   if (f.border?.left) s.borderLeft = f.border.left
+}
+
+const lineCss = ({ style = 'solid', width = style === 'double' ? 3 : 1, color = 'var(--rg-line)' }: LineStyle): string => (width > 0 ? `${width}px ${style} ${color}` : '0 none')
+
+/** Colors go through variables, so that the colors of selected headers still show */
+function applyHeader(el: HTMLElement, { background, color, bold, italic, align, fontSize }: HeaderStyle): void {
+  const s = el.style
+  if (background) s.setProperty('--rg-own-head', background)
+  if (color || background) s.setProperty('--rg-own-ink', color ?? inkOn(rgbOf(background!)))
+  if (bold === false) s.fontWeight = '400'
+  if (italic) s.fontStyle = 'italic'
+  if (align) s.textAlign = align
+  if (fontSize) s.fontSize = `${fontSize / FONT_SIZE}em`
 }
 
 function newStats(): SelectionStats {

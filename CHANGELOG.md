@@ -1,5 +1,19 @@
 # Changelog
 
+## Unreleased
+
+- **Changed default:** column widths fit the header and the values, instead of 110 pixels. To keep the previous look, set `colWidth: 110`. A `width` of a column still wins
+- **Changed default:** rows grow to fit wrapped text and line breaks. To keep one height, set `autoRowHeight: false`
+- **Changed:** typing `7` into a cell with a percent format stores 0.07 instead of 7, as in Excel
+- **Changed:** dates without a format are written to `.xlsx` files as `yyyy-mm-dd`, as on screen, instead of `yyyy/mm/dd`
+- Formats for dates, times, currencies, percent, thousands separators and decimals, written as in Excel: `format: '#,##0.00'`. The toolbar has a list and buttons for them. `numberFormat` of a format sets them for single cells, and `currency` the currency offered first. `.xlsx` files keep them in both directions
+- Heatmaps, bars and icons can be added, changed and removed from the toolbar. `setColumnLook` does the same, and `getState` includes the choices
+- Lines between cells (`gridLines`), stripes (`stripes`), look of headers (`headerStyle`) and space inside cells (`cellPadding`). `writeXlsx` keeps all but the space, which Excel has no setting for
+- Borders have a style and a color in the toolbar, and can be drawn on the inside or one side
+- `maxWidth` of a column, `getColumnWidth`, and `setColumnWidth(key, null)` to return to the settings
+- Items of the context menu are lower with a mouse, and stay 44 pixels high on touch screens
+- Fixed `updateOptions` ignoring changes of `minSpareRows`, `minRows` and `sidePanel`
+
 ## 0.9.0
 
 - **Shown by default:** a toolbar and a formula bar now appear above the grid, and take 68 pixels from the rows. To keep the previous look, set `toolbar: false` and `formulaBar: false`. Grids lower than 240 pixels leave them out

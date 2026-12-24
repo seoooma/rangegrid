@@ -1,14 +1,15 @@
 import type { Labels } from './labels'
 import type { ToolbarItem } from './types'
 
-export const TOOLBAR_ITEMS: (ToolbarItem | null)[] = ['undo', 'redo', null, 'fontSize', 'bold', 'italic', 'underline', 'color', 'background', 'border', null, 'align', 'merge', null, 'clearFormat']
+export const TOOLBAR_ITEMS: (ToolbarItem | null)[] = ['undo', 'redo', null, 'numberFormat', 'percent', 'comma', 'decimalLess', 'decimalMore', 'visuals', null, 'fontSize', 'bold', 'italic', 'underline', 'color', 'background', 'border', null, 'align', 'merge', null, 'clearFormat']
 
 /** Buttons that open a list of choices */
-const MENUS: ToolbarItem[] = ['fontSize', 'color', 'background', 'border', 'align']
-const LETTERS: Partial<Record<ToolbarItem, string>> = { fontSize: '11', bold: 'B', italic: 'I', underline: 'U', color: 'A' }
+const MENUS: ToolbarItem[] = ['numberFormat', 'visuals', 'fontSize', 'color', 'background', 'border', 'align']
+const LETTERS: Partial<Record<ToolbarItem, string>> = { numberFormat: '123', percent: '%', comma: ',', decimalLess: '.0', decimalMore: '.00', fontSize: '11', bold: 'B', italic: 'I', underline: 'U', color: 'A' }
 const PATHS: Partial<Record<ToolbarItem, string>> = {
   undo: 'M6 3 3 6l3 3M3 6h6.5a3.5 3.5 0 0 1 0 7H6',
   redo: 'M10 3l3 3-3 3M13 6H6.5a3.5 3.5 0 0 0 0 7H10',
+  visuals: 'M3 13V9M6.5 13V5M10 13V7.5M13.5 13V3',
   background: 'M7 2l5.5 5.5L8 12 3 7zM3.5 7.5h8.5M14 10v2',
   border: 'M2.5 2.5h11v11h-11zM8 2.5v11M2.5 8h11',
   merge: 'M2.5 3.5h11v9h-11zM4.5 8h2.5M5.5 6.5 7 8 5.5 9.5M11.5 8H9M10.5 6.5 9 8l1.5 1.5',

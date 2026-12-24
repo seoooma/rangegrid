@@ -7,7 +7,9 @@ export const iconOptions = (icons: IconSet | IconOptions): IconOptions => (typeo
 export const barOptions = (bar: boolean | BarOptions | undefined): BarOptions | null => (bar === true ? {} : bar || null)
 
 /** 0 is the low icon, 1 the middle and 2 the high. Without limits, values are split into above, exactly at and below 0 */
-export function iconLevel(value: number, { limits, reverse }: IconOptions): Level {
+export function iconLevel(value: number, { limits: given, reverse }: IconOptions, [low, , high]: [number, number, number] = [0, 0, 0]): Level {
+  const third = (high - low) / 3
+  const limits = given === 'auto' ? [low + third, high - third] : given
   const n = limits ? (value >= limits[1] ? 2 : value >= limits[0] ? 1 : 0) : ((Math.sign(value) + 1) as Level)
   return reverse ? ((2 - n) as Level) : n
 }
@@ -155,8 +157,8 @@ export function paintHeat(el: HTMLElement, value: number, { colors }: HeatmapOpt
   el.style.setProperty('--rg-fill-ink', inkOn(back))
 }
 
-export function drawIcon(value: number, o: IconOptions, alone: boolean): Element {
-  const level = iconLevel(value, o)
+export function drawIcon(value: number, o: IconOptions, alone: boolean, scale?: [number, number, number]): Element {
+  const level = iconLevel(value, o, scale)
   const [d, turn] = SHAPES[o.set][level]
   const [el, path] = svg(`rg-mark rg-level${level}${alone ? ' rg-alone' : ''}`, '0 0 16 16', d)
   if (turn) path.setAttribute('transform', `rotate(${turn} 8 8)`)
