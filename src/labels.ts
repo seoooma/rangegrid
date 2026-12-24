@@ -33,6 +33,8 @@ export const en = {
   borderTop: 'Top', borderLeft: 'Left', borderRight: 'Right', borderInside: 'Inside', lineStyle: 'Line style', lineColor: 'Line color', lines: { thin: 'Thin', medium: 'Medium', thick: 'Thick', dashed: 'Dashed', dotted: 'Dotted', double: 'Double' },
   fitColumn: 'Fit column to content', fitRow: 'Fit row to content',
   visuals: 'Conditional formatting', heatmap: 'Heatmap', bar: 'Data bars', icons: 'Icons', iconSets: { arrows: 'Arrows', triangles: 'Triangles', lights: 'Traffic lights', marks: 'Symbols' }, reverse: 'Reverse order',
+  columnType: 'Column type', editChoices: 'Edit choices', choicesHint: 'One choice per line', types: { text: 'Text', checkbox: 'Checkbox', select: 'Dropdown', multiselect: 'Multiple choice', link: 'Link', password: 'Password', sparkline: 'Sparkline' },
+  typeMisfits: (n: string) => `${n} values do not fit this type. They are kept and marked`, typeRefused: (n: string) => `Not changed, because ${n} values do not fit this type`,
   toolbar: 'Toolbar', formulaBar: 'Cell content', confirm: 'Enter', cancel: 'Cancel',
 }
 export type Labels = typeof en

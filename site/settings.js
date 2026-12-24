@@ -7,7 +7,7 @@ export const optionGroups = [
   [['Parts of the screen', '画面の部品'], ['toolbar', 'formulaBar', 'statusBar', 'sidePanel', 'contextMenu', 'columnMenu', 'search', 'touchBar', 'colHeaders', 'rowHeaders', 'rowCheck', 'pagination']],
   [['Look and language', '見た目と言語'], ['theme', 'gridLines', 'stripes', 'headerStyle', 'cellPadding', 'locale', 'currency', 'labels', 'ariaLabel', 'loading', 'emptyText', 'flashChanges']],
   [['Sizes and frozen parts', '大きさと固定'], ['colWidth', 'rowHeight', 'autoRowHeight', 'headerHeight', 'rowHeaderWidth', 'stretchCols', 'fixedRows', 'fixedCols', 'fixedRowsBottom', 'fixedColsEnd']],
-  [['Input rules and permissions', '入力の制限と許可'], ['readOnly', 'allowInvalid', 'cells', 'allowFormat', 'allowComment', 'allowMerge', 'allowInsertRow', 'allowRemoveRow', 'allowRowLayout', 'allowInsertColumn', 'allowRemoveColumn', 'allowRenameColumn', 'allowColumnLayout', 'allowMoveCells', 'allowGrouping', 'minRows', 'maxRows', 'minSpareRows', 'maxCols']],
+  [['Input rules and permissions', '入力の制限と許可'], ['readOnly', 'allowInvalid', 'cells', 'allowFormat', 'allowComment', 'allowMerge', 'allowInsertRow', 'allowRemoveRow', 'allowRowLayout', 'allowInsertColumn', 'allowRemoveColumn', 'allowRenameColumn', 'allowColumnType', 'allowColumnLayout', 'allowMoveCells', 'allowGrouping', 'minRows', 'maxRows', 'minSpareRows', 'maxCols']],
   [['Selecting and typing', '選択と入力'], ['selectionMode', 'enterKey', 'fillHandle', 'outsideClickDeselects', 'formulas']],
   [['Groups, trees and details', 'グループ、親子、詳細'], ['groupBy', 'groupFooter', 'groupCollapsed', 'foldGroups', 'tree', 'detail']],
   [['Data', 'データ'], ['data', 'columns', 'merges', 'formats', 'rowId', 'initialState', 'initialRows', 'createRow', 'createColumn', 'dataSource', 'remoteData']],
@@ -22,7 +22,7 @@ export const columnGroups = [
 ]
 
 /** Used while the name is not in the code, where the types give no default */
-const DEFAULTS = { strict: 'true', gridLines: 'true' }
+const DEFAULTS = { type: `'text'`, strict: 'true', gridLines: 'true' }
 
 /**
  * Values to try, for settings that need more than a switch or a number: [title, code].
@@ -56,6 +56,7 @@ const examples = {
     formats: [[['Color one cell', 'セルを1つ塗る'], ({ keys }) => `[{ sourceRow: 0, key: ${keys[0]}, format: { bold: true, background: '#ffe08a', color: '#141414' } }]`]],
     initialState: [[['Sorted', '並べ替えた状態'], ({ keys }) => `{ sort: [{ key: ${keys[1] ?? keys[0]}, order: 'desc' }] }`]],
     rowId: [[['First column', '最初の列'], ({ keys }) => keys[0]]],
+    allowColumnType: [[['Text and numbers only', '文字と数値だけ'], `['text', 'numeric']`]],
     createRow: [[['With a value', '値を入れておく'], ({ keys }) => `() => ({ ${keys[1] ?? keys[0]}: 'New' })`]],
     createColumn: [[['Number column', '数値の列'], `() => ({ title: 'New', type: 'numeric' })`]],
     dataSource: [[['1,000 rows in blocks', '1,000行を分けて読む'], ({ keys }) => `{\n  getRows: async ({ start, end }) => {\n    const rows = Array.from({ length: Math.min(end, 1000) - start }, (_, i) => ({ ${keys[0]}: start + i + 1 }))\n    return { rows, total: 1000 }\n  },\n}`]],
@@ -111,6 +112,12 @@ const examples = {
 const NESTED = ['heatmap', 'bar', 'sparkline', 'icons', 'pagination', 'headerStyle', 'gridLines']
 export const partsOf = (item) => (NESTED.includes(item.name) ? itemsOf(item.type) : [])
 
+/** Names of the column types in plain words. Displayed before the name used in code */
+const typeNames = {
+  text: ['Text', '文字'], numeric: ['Number', '数値'], checkbox: ['Checkbox', 'チェックボックス'], select: ['Dropdown', '選択リスト'], multiselect: ['Multiple choice', '複数選択'],
+  date: ['Date', '日付'], time: ['Time', '時刻'], datetime: ['Date and time', '日時'], password: ['Password', 'パスワード'], link: ['Link', 'リンク'], sparkline: ['Sparkline', '折れ線'],
+}
+
 /** What each column type accepts and shows. Displayed under type */
 export const typeNotes = {
   text: ['Accepts any text.', 'どんな文字も受け付けます。'],
@@ -164,8 +171,9 @@ export function control(kind, item, context) {
   if (parts.length === 2 && literals.length === 2 && literals.includes('true')) return { kind: 'switch', def }
   if (parts.length === 1 && parts[0] === 'number') return { kind: 'number', def }
   if (literals.length || tries.length) {
+    const named = (x) => (kind === 'columns' && item.name === 'type' && typeNames[x] ? typeNames[x].map((w) => `${x}: ${w}`) : [x])
     const words = { true: ['On', 'オン'], false: ['Off', 'オフ'] }
-    return { kind: 'choice', def, number: parts.includes('number'), choices: [...literals.map((x) => [words[x] ?? [x.slice(1, -1)], x]), ...tries.filter(([, code]) => !literals.includes(code))] }
+    return { kind: 'choice', def, number: parts.includes('number'), choices: [...literals.map((x) => [words[x] ?? named(x.slice(1, -1)), x]), ...tries.filter(([, code]) => !literals.includes(code))] }
   }
   if (/color|background/i.test(item.name) && parts.includes('string')) return { kind: 'color', def }
   return parts.length === 1 && parts[0] === 'string' ? { kind: 'text', def } : { kind: 'code', def, stub: stub(item.name, item.type) }

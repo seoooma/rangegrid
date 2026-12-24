@@ -156,10 +156,10 @@ export function fillPrompt(popup: Popup, label: string, value: string, done: (te
   })
 }
 
-/** Input of several lines. Ctrl+Enter also saves */
-export function fillNote(popup: Popup, label: string, save: string, value: string, done: (text: string) => void): void {
+/** Input of several lines. Ctrl+Enter also saves. With a hint, it is a form that is saved even if nothing was changed */
+export function fillNote(popup: Popup, label: string, save: string, value: string, done: (text: string) => void, hint?: string): void {
   const area = h('textarea', 'rg-search')
-  area.rows = 4
+  area.rows = hint ? 8 : 4
   area.value = value
   area.setAttribute('aria-label', label)
   const ok = h('button', 'rg-button rg-primary', save)
@@ -168,7 +168,7 @@ export function fillNote(popup: Popup, label: string, save: string, value: strin
   foot.append(ok)
   const submit = () => {
     popup.close(true)
-    if (area.value.trim() !== value) done(area.value.trim())
+    if (hint !== undefined || area.value.trim() !== value) done(area.value.trim())
   }
   ok.addEventListener('click', submit)
   area.addEventListener('keydown', (e) => {
@@ -176,6 +176,7 @@ export function fillNote(popup: Popup, label: string, save: string, value: strin
     e.preventDefault()
     submit()
   })
+  if (hint) popup.el.append(h('p', 'rg-hint', hint))
   popup.el.append(area, foot)
   setTimeout(() => area.focus())
 }

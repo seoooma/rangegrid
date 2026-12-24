@@ -1057,7 +1057,7 @@ await test('toolbar and formula bar: options, low grids, language', async () => 
   const seen = () => run(() => [!!document.querySelector('.rg-toolbar'), !!document.querySelector('.rg-formula'), document.querySelector('.rg-scroll').offsetTop])
   const set = async (o) => { await page.evaluate((o) => grid.updateOptions(o), o); await settle() }
   assert.deepEqual(await seen(), [true, true, 68]); await set({ toolbar: false }); assert.deepEqual(await seen(), [false, true, 32]); await set({ formulaBar: false }); assert.deepEqual(await seen(), [false, false, 0])
-  await set({ toolbar: true, formulaBar: true, readOnly: true }); assert.deepEqual(await seen(), [false, true, 32]); await set({ readOnly: false, allowFormat: false }); assert.deepEqual(await page.locator('.rg-toolbar > *').evaluateAll((l) => l.map((e) => e.dataset.item ?? '|')), ['undo', 'redo', '|', 'merge'])
+  await set({ toolbar: true, formulaBar: true, readOnly: true }); assert.deepEqual(await seen(), [false, true, 32]); await set({ readOnly: false, allowFormat: false }); assert.deepEqual(await page.locator('.rg-toolbar > *').evaluateAll((l) => l.map((e) => e.dataset.item ?? '|')), ['undo', 'redo', '|', 'columnType', '|', 'merge'])
   await set({ allowFormat: true, toolbar: ['bold', null, 'undo'] }); assert.deepEqual(await page.locator('.rg-toolbar button').evaluateAll((l) => l.map((e) => e.dataset.item)), ['bold', 'undo'])
   await run(() => { document.getElementById('grid').style.height = '200px' }); await wait(60); assert.deepEqual(await seen(), [false, false, 0]); await run(() => { document.getElementById('grid').style.height = '' }); await wait(60); assert.deepEqual(await seen(), [true, true, 68])
   // The box stays while typing, even if the grid gets lower
@@ -1162,6 +1162,36 @@ await test('heatmaps, bars and icons from the toolbar', async () => {
   const looks = await run(() => JSON.parse(JSON.stringify(grid.getState())).columns.looks); assert.deepEqual(looks.map(([k, l]) => [k, Object.keys(l)]), [['a', ['heatmap', 'icons']], ['b', ['heatmap', 'bar']]])
   await run(() => { for (let i = 0; i < 4; i++) grid.undo() }); assert.deepEqual([await count('.rg-heat'), await count('.rg-mark'), await count('.rg-bar'), await run(() => grid.getColumnState().looks)], [0, 0, 3, undefined])
   await page.evaluate((looks) => grid.setColumnState({ looks }), looks); assert.deepEqual([await count('.rg-heat'), await count('.rg-mark'), await count('.rg-bar')], [6, 3, 0])
+})
+await test('column types: from the toolbar and the column menu, with undo, choices and state', async () => {
+  await mount(() => ({ data: [{ a: '1,200', b: 'x', n: 5 }, { a: 'abc', b: 'y', n: 1234.5 }, { a: null, b: 'x', n: null }], columns: [{ key: 'a' }, { key: 'b' }, { key: 'n', type: 'numeric', format: '#,##0.00', summary: 'sum' }] }))
+  const column = (key) => page.evaluate((key) => grid.getColumns().find((c) => c.key === key), key); const values = (key) => page.evaluate((key) => grid.getData().map((r) => r[key]), key); const bad = () => run(() => grid.validate().map((c) => [c.sourceRow, c.key]))
+  await pick(1, 0); assert.equal(await tool('columnType').textContent(), '文字'); await tool('columnType').click(); await page.screenshot({ path: 'test/shots/column-type.png' }); await choose('数値')
+  assert.deepEqual([await values('a'), await bad()], [[1200, 'abc', null], [[1, 'a']]]); assert.match(await page.locator('.rg-notice').textContent(), /^1 件/); assert.equal(await tool('columnType').textContent(), '数値'); await page.screenshot({ path: 'test/shots/column-type-misfit.png' })
+  await press('Control+z'); assert.deepEqual([await values('a'), (await column('a')).type, await run(() => grid.getColumnState().types)], [['1,200', 'abc', null], undefined, undefined]); await press('Control+y'); assert.deepEqual(await values('a'), [1200, 'abc', null]); await press('Control+z')
+  // Choices come from the values, and can be edited
+  await page.locator('.rg-colname').nth(1).hover(); await page.locator('.rg-menu').nth(1).click(); await choose('列の型'); await page.screenshot({ path: 'test/shots/column-type-menu.png' }); await choose('選択リスト'); const box = page.locator('.rg-note textarea'); assert.equal(await box.inputValue(), 'x\ny'); await page.screenshot({ path: 'test/shots/column-type-choices.png' })
+  assert.equal((await column('b')).type, undefined); await box.fill('x\ny\nz'); await page.locator('.rg-note .rg-primary').click(); await settle(); assert.deepEqual([(await column('b')).options, await bad()], [['x', 'y', 'z'], []])
+  await pick(0, 1); await tool('columnType').click(); await choose('選択肢を編集'); await box.fill('x\nz'); await press('Control+Enter'); assert.deepEqual([await bad(), await values('b')], [[[1, 'b']], ['x', 'y', 'x']])
+  // The format of numbers is put aside, and comes back
+  await pick(0, 2); await tool('columnType').click(); await choose('選択リスト'); await press('Control+Enter'); assert.deepEqual([await textAt(1, 'n'), await values('n')], ['1234.5', [5, 1234.5, null]])
+  const state = await run(() => JSON.stringify(grid.getState())); assert.deepEqual(JSON.parse(state).columns.types, [['b', { type: 'select', options: ['x', 'z'] }], ['n', { type: 'select', options: [{ value: 5, label: '5' }, { value: 1234.5, label: '1234.5' }] }]])
+  await tool('columnType').click(); await choose('数値'); assert.deepEqual([await textAt(1, 'n'), (await run(() => grid.getColumnState().types)).length], ['1,234.50', 1])
+  await run(() => { log.length = 0; grid.setState({ columns: { types: [] } }) }); assert.equal((await column('b')).type, undefined); await page.evaluate((s) => grid.setState(JSON.parse(s)), state); assert.deepEqual([(await column('n')).type, (await column('b')).options, await names()], ['select', ['x', 'z'], 'history,history,filter,sort'])
+})
+await test('column types: apps can limit them, and refuse a change', async () => {
+  await mount(() => ({ data: [{ a: 'x', b: 'y', c: 'z', d: 1, e: 'secret' }], columns: [{ key: 'a' }, { key: 'b', readOnly: true }, { key: 'c' }, { key: 'd', compute: () => 1 }, { key: 'e', type: 'password' }], allowColumnType: (key) => key !== 'c' && ['text', 'numeric'], allowInvalid: false }))
+  const off = []; for (const c of [0, 1, 2, 3, 4]) { await pick(0, c); off.push(await tool('columnType').getAttribute('aria-disabled')) }
+  assert.deepEqual(off, ['false', 'true', 'true', 'true', 'true'])
+  await pick(0, 0); await tool('columnType').click(); assert.deepEqual(await page.locator('.rg-popup .rg-item').allTextContents(), ['文字', '数値']); await choose('数値'); assert.equal(await run(() => grid.getColumns()[0].type), undefined); assert.match(await page.locator('.rg-notice').textContent(), /変更しませんでした/)
+  await run(() => grid.updateOptions({ allowInvalid: true, beforeChange: () => false })); await run(() => grid.setValues([{ row: 0, key: 'a', value: '5' }])); assert.equal(await run(() => { grid.updateOptions({ data: [{ a: '5' }] }); return grid.setColumnType('a', 'numeric') }), false); assert.equal(await val(0, 'a'), '5')
+  await run(() => grid.updateOptions({ allowColumnType: false })); await settle(); assert.equal(await tool('columnType').count(), 0); await run(() => { grid.updateOptions({ beforeChange: undefined }); grid.setColumnType('a', 'numeric') }); assert.equal(await val(0, 'a'), 5)
+})
+await test('column types: filters, groups and locked cells', async () => {
+  await mount(() => ({ data: [{ a: true, n: 1 }, { a: false, n: 2 }, { a: true, n: 3 }], columns: [{ key: 'a', type: 'checkbox' }, { key: 'n', type: 'numeric' }], formats: [{ sourceRow: 2, key: 'n', format: { readOnly: true } }] }))
+  await run(() => { grid.setFilter('a', { values: ['TRUE'] }); grid.setColumnType('a', 'numeric') }); assert.deepEqual(await run(() => [grid.getFilters(), grid.rowCount, grid.getData().map((r) => r.a)]), [[['a', { values: ['1'] }]], 2, [1, 0, 1]])
+  await run(() => { grid.undo(); grid.setFilter('a', null); grid.setGroupBy(['a']); grid.setColumnType('a', 'text') }); assert.deepEqual(await run(() => grid.getFilters()), []); assert.match(await page.locator('.rg-view').textContent(), /TRUE/); await run(() => grid.setGroupBy([]))
+  await pick(0, 1); await tool('columnType').click(); await choose('文字'); assert.deepEqual(await run(() => grid.getData().map((r) => r.n)), ['1', '2', 3])
 })
 await test('Excel: keeps number formats, lines, stripes, headers and row heights', async () => {
   await mount(() => ({
