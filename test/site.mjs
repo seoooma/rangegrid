@@ -6,6 +6,7 @@ import { extname, join } from 'node:path'
 import { chromium } from 'playwright'
 import { examples } from '../site/examples.js'
 import { groups, pages } from '../site/pages.js'
+import { samples } from '../site/samples.js'
 
 const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png' }
 const server = createServer(async (q, s) => {
@@ -13,6 +14,16 @@ const server = createServer(async (q, s) => {
   const body = await readFile(join('site-dist', path)).catch(() => null)
   s.writeHead(body ? 200 : 404, { 'content-type': types[extname(path)] ?? 'text/plain' }).end(body)
 }).listen(0)
+
+/** What the grid shows after each button of a sample, where the text tells. Only on wide screens, since columns out of view are not drawn */
+const expected = {
+  products: [/Canvas bag.*Glass carafe|帆布のバッグ.*ガラスの水差し/],
+  shifts: [/5人.*5人|5.*5/, /-1|あと1/],
+  estimate: [/Needs approval|要承認/, /Discount|値引き/],
+  tasks: [/2027-03-21/],
+  json: [/Paper cups|紙コップ/, /Salem|千葉/],
+  sales: [/\(198\)/, /Hex bolt M8 \(\d+\)|六角ボルト M8 \(\d+\)/],
+}
 
 /** The code, the lists of settings and the grid of the playground must always agree */
 async function tryPlayground(page, at) {
@@ -31,9 +42,9 @@ async function tryPlayground(page, at) {
   }
   const set = (name) => page.locator(`#set-${name}`)
   // On narrow screens the list of samples is folded into one line, and closes after a choice
-  const sample = async (i) => {
+  const sample = async (id) => {
     if (await page.locator('.samples').getAttribute('open') === null) await page.locator('.samples summary').click()
-    await page.locator('.tabs button').nth(i).click()
+    await page.locator(`.tabs button[data-id=${id}]`).click()
     await wait()
     assert.equal(await page.locator('.tabs').isVisible(), page.viewportSize().width > 1100, at)
   }
@@ -43,13 +54,29 @@ async function tryPlayground(page, at) {
   await page.evaluate(() => { navigator.clipboard.writeText = async (text) => { window.copied = text } })
   const type = async (view, text) => { await tab(view); await page.locator(view === 'data' ? '.data-box .cm-content' : '#view-code > .editor .cm-content').click(); await page.keyboard.press('Control+a'); await page.evaluate((text) => { const data = new DataTransfer(); data.setData('text/plain', text); document.activeElement.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true })) }, text); await page.waitForTimeout(550) }
 
-  for (let i = 0; i < await page.locator('.tabs button').count(); i++) {
-    await sample(i)
+  for (const { id, title, about, tries } of samples) {
+    await sample(id)
     await page.waitForTimeout(100)
     assert.ok(await problem.isHidden(), `${at}: ${await problem.textContent()}`)
     assert.equal(await has('> .rg-scroll'), 1, at)
     assert.ok(await page.locator('.inspector > *').count(), at)
     for (const name of ['data', 'options', 'columns', 'code']) await tab(name)
+    // Each button does its step on the grid, also after the others, and says what happened
+    const scene = page.locator('.scene p'), again = page.locator('.tries .small')
+    const at2 = `${at}: ${title[0]}`
+    assert.ok(about.includes(await scene.textContent()) && await again.isHidden(), at2)
+    for (const [i, x] of tries.entries()) {
+      await page.locator('.tries button').nth(i).click()
+      await wait()
+      assert.ok(x.done.includes(await scene.textContent()), `${at2}: ${await page.locator('#demo-log').textContent()}`)
+      assert.ok(await problem.isHidden(), at2)
+      const text = await page.locator('#demo-grid').textContent()
+      const seen = expected[id]?.[i]
+      if (seen && page.viewportSize().width > 1100) assert.match(text, seen, `${at2}: ${x.label[0]}`)
+    }
+    await again.click()
+    await wait()
+    assert.ok(about.includes(await scene.textContent()) && await again.isHidden() && await has('> .rg-scroll') === 1, at2)
   }
 
   // Below the grid: the selected column or the log, in a place that keeps its height
@@ -100,7 +127,7 @@ async function tryPlayground(page, at) {
 
   // Two tabs: the lists of settings, and all of the code. Long data folds into a line that still tells what it is
   assert.equal(await page.locator('.heads button').count(), 2, at)
-  await sample(0)
+  await sample('orders')
   await tab('code')
   assert.ok(await page.locator('.settings').isHidden() && await page.locator('.data-box .cm-editor').isHidden(), at)
   assert.match(await page.locator('.data-box summary').textContent(), /const data = orders\(100000\).*100,000/, at)
@@ -110,7 +137,7 @@ async function tryPlayground(page, at) {
   assert.ok(await page.locator('#view-columns').isVisible(), at)
 
   // Settings of the grid: switching one off and on again brings the code back
-  await sample(0)
+  await sample('orders')
   await tab('options')
   const before = await code()
   assert.match(before, /^import \{ Grid/, at)
@@ -136,7 +163,7 @@ async function tryPlayground(page, at) {
   assert.ok(!/key: 'qty',[^}]*type:/.test(edited) && /key: 'paid',[^}]*renderer: /.test(edited), `${at}: ${edited}`)
 
   // Charts: where values come from, the range of colors, and switching
-  await sample(2)
+  await sample('stores')
   await tab('columns')
   await page.locator('.chips button', { hasText: 'trend' }).click()
   assert.match(await page.locator('.inspector').textContent(), /Jan, Feb, Mar, Apr|1月、2月、3月、4月/, at)
