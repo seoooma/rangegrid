@@ -7,7 +7,7 @@ import { chromium } from 'playwright'
 import { examples } from '../site/examples.js'
 import { groups, pages } from '../site/pages.js'
 
-const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css' }
+const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png' }
 const server = createServer(async (q, s) => {
   const path = q.url === '/' ? '/index.html' : q.url
   const body = await readFile(join('site-dist', path)).catch(() => null)
@@ -187,6 +187,8 @@ await Promise.all([['en', 1280], ['ja', 1280], ['en', 360], ['ja', 390]].map(asy
   await page.addInitScript(() => addEventListener('error', (e) => { if (/ResizeObserver/.test(e.message)) reportLoop(e.message) }))
   // The site starts in English, whatever the language of the browser
   await page.goto(`http://localhost:${server.address().port}/`)
+  const icons = await page.evaluate(() => Promise.all([...document.querySelectorAll('link[rel$=icon]')].map(async ({ href }) => { const image = new Image(); image.src = href; await image.decode(); return image.naturalWidth })))
+  assert.equal(icons.length, 3)
   assert.equal(await page.locator('#lang').inputValue(), 'en')
   await page.locator('#lang').selectOption(lang)
   for (const id of ids) {
