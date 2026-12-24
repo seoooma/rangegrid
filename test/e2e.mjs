@@ -908,7 +908,7 @@ const nested = () => mount(() => ({ data: [
   { id: 1, to: { city: 'x' }, tags: ['a'], lines: [{ item: 'p', qty: 1 }, { item: 'q', qty: 2 }] },
   { id: 2, to: { city: 'y' }, tags: [], lines: [] },
   { id: 3, to: { city: 'z' }, tags: ['b'], lines: [{ item: 'r', qty: 3, sub: [{ n: 1 }] }] },
-] }))
+], detail: { rows: 'lines' } }))
 await test('JSON: columns from nested data, and a list as an editable grid below the row', async () => {
   await nested(); assert.deepEqual(await run(() => grid.getColumns().map((c) => [c.key, c.type])), [['id', 'numeric'], ['to.city', undefined], ['tags', 'json']])
   assert.equal(await page.locator('.rg-toggle').count(), 2); await run(() => grid.toggleDetail(0)); await settle(); await settle()
@@ -920,15 +920,15 @@ await test('JSON: columns from nested data, and a list as an editable grid below
   await run(() => grid.undo()); await settle(); assert.match(await inner.textContent(), /q/); assert.equal(await run(() => grid.getData()[0].lines[1].item), 'q'); await run(() => grid.redo()); await settle(); assert.match(await inner.textContent(), /new/)
   await inner.locator('.rg-pane-main .rg-cell', { hasText: /^new$/ }).click(); await press('Control+z'); assert.equal(await run(() => grid.getData()[0].lines[1].item), 'new')
 })
-await test('JSON: the detail follows its rows, opens lists inside lists, and closes with the option', async () => {
+await test('JSON: the detail follows its rows, grows with them, and closes with the option', async () => {
   await nested(); await run(() => grid.toggleDetail(2)); await settle(); await settle(); const height = () => page.locator('.rg-detail').first().evaluate((e) => e.offsetHeight); const before = await height()
-  await page.locator('.rg-rows .rg-toggle').first().click(); await settle(); await settle(); assert.ok(await height() > before + 40, `${before} ${await height()}`); assert.equal(await page.locator('.rg-rows .rg-rows').count(), 1)
-  await run(() => { grid.updateOptions({ rowId: 'id' }); grid.syncRows({ upsert: [{ id: 3, lines: Array.from({ length: 50 }, (_, i) => ({ item: `i${i}`, qty: i })) }] }) }); await settle(); await settle(); assert.match(await page.locator('.rg-rows').first().textContent(), /i1/); assert.ok(await height() <= 400)
-  await run(() => grid.updateOptions({ detail: false })); await settle(); assert.equal(await page.locator('.rg-detail, .rg-toggle').count(), 0); assert.ok((await run(() => grid.getColumns().map((c) => c.key))).includes('lines')); assert.equal(await run(() => grid.rowCount), 3)
-  await run(() => grid.updateOptions({ detail: undefined })); await settle(); assert.equal(await page.locator('.rg-toggle').count(), 2)
+  assert.match(await page.locator('.rg-rows').textContent(), /"n":1/)
+  await run(() => { grid.updateOptions({ rowId: 'id' }); grid.syncRows({ upsert: [{ id: 3, lines: Array.from({ length: 50 }, (_, i) => ({ item: `i${i}`, qty: i })) }] }) }); await settle(); await settle(); assert.match(await page.locator('.rg-rows').first().textContent(), /i1/); assert.ok(await height() > before + 40 && await height() <= 400)
+  await run(() => grid.updateOptions({ detail: undefined })); await settle(); assert.equal(await page.locator('.rg-detail, .rg-toggle').count(), 0); assert.ok((await run(() => grid.getColumns().map((c) => c.key))).includes('lines')); assert.equal(await run(() => grid.rowCount), 3)
+  await run(() => grid.updateOptions({ detail: { rows: 'lines' } })); await settle(); assert.equal(await page.locator('.rg-toggle').count(), 2)
 })
 await test('JSON: several lists in one detail, each with its name and columns', async () => {
-  await mount(() => ({ data: [{ id: 1, a: [{ x: 1 }], b: [{ y: 2 }, { y: 3 }] }, { id: 2, a: [], b: [{ y: 4 }] }, { id: 3, a: [], b: [] }] })); assert.deepEqual(await run(() => grid.getColumns().map((c) => c.key)), ['id']); assert.equal(await page.locator('.rg-toggle').count(), 2)
+  await mount(() => ({ data: [{ id: 1, a: [{ x: 1 }], b: [{ y: 2 }, { y: 3 }] }, { id: 2, a: [], b: [{ y: 4 }] }, { id: 3, a: [], b: [] }], detail: { rows: ['a', 'b'] } })); assert.deepEqual(await run(() => grid.getColumns().map((c) => c.key)), ['id']); assert.equal(await page.locator('.rg-toggle').count(), 2)
   await run(() => { grid.toggleDetail(0); grid.toggleDetail(2) }); await settle(); await settle(); const names = () => page.locator('.rg-listname:visible').allTextContents(); assert.deepEqual(await names(), ['a', 'b', 'b'])
   assert.deepEqual(await page.locator('.rg-detail').evaluateAll((all) => all.map((e) => e.scrollHeight - e.clientHeight)), [0, 0]); assert.deepEqual(await page.locator('.rg-rows:visible > .rg-scroll').evaluateAll((all) => all.map((e) => e.scrollHeight - e.clientHeight)), [0, 0, 0])
   await page.locator('.rg-rows .rg-pane-main .rg-cell', { hasText: /^3$/ }).click(); await page.keyboard.type('9'); await press('Enter'); assert.deepEqual(await run(() => grid.getData()[0]), { id: 1, a: [{ x: 1 }], b: [{ y: 2 }, { y: 9 }] })

@@ -4,30 +4,28 @@ import { columnsFrom, listOf, openJson } from '../src/json'
 import { readCell, writeCell } from '../src/rowModel'
 
 describe('columns made from data', () => {
-  it('spreads objects, and gives lists of objects to the detail', () => {
-    const rows = [{ id: 1, to: { name: 'a', at: { zip: '1' } }, lines: [{ x: 1 }], more: [{ y: 1 }], tags: ['t'] }, { id: 2, extra: true, to: null, lines: [] }]
-    expect(columnsFrom(rows, { lists: true })).toEqual({
-      columns: [{ key: 'id', type: 'numeric' }, { key: 'to.name', title: 'name', group: 'to' }, { key: 'to.at.zip', title: 'zip', group: 'to.at' }, { key: 'tags', type: 'json' }, { key: 'extra', type: 'checkbox' }],
-      rows: ['lines', 'more'],
-    })
-    expect(columnsFrom(rows).columns.map((c) => c.key)).toContain('lines')
-    expect(columnsFrom(rows, { skip: ['more'] }).columns.map((c) => c.key)).not.toContain('more')
+  it('spreads objects, and keeps lists in cells', () => {
+    const rows = [{ id: 1, to: { name: 'a', at: { zip: '1' } }, lines: [{ x: 1 }], tags: ['t'] }, { id: 2, extra: true, to: null, lines: [] }]
+    expect(columnsFrom(rows)).toEqual([
+      { key: 'id', type: 'numeric' }, { key: 'to.name', title: 'name', group: 'to' }, { key: 'to.at.zip', title: 'zip', group: 'to.at' }, { key: 'lines', type: 'json' }, { key: 'tags', type: 'json' }, { key: 'extra', type: 'checkbox' },
+    ])
+    expect(columnsFrom(rows, ['lines']).map((c) => c.key)).not.toContain('lines')
   })
   it('reads text that holds JSON', () => {
-    expect(columnsFrom([{ p: '{"a":1,"l":[{"b":2}]}' }], { lists: true })).toEqual({ columns: [{ key: 'p.a', title: 'a', group: 'p', type: 'numeric' }], rows: ['p.l'] })
+    expect(columnsFrom([{ p: '{"a":1,"l":[{"b":2}]}' }], ['p.l'])).toEqual([{ key: 'p.a', title: 'a', group: 'p', type: 'numeric' }])
   })
   it('keeps what a key cannot reach, and lists by id, in one cell', () => {
     const byId = Object.fromEntries(Array.from({ length: 101 }, (_, i) => [`k${i}`, i]))
-    expect(columnsFrom([{ a: { 'x.y': 1 }, b: byId, c: {}, d: { __proto__: null, constructor: 1 } }]).columns).toEqual(['a', 'b', 'c', 'd'].map((key) => ({ key, type: 'json' })))
+    expect(columnsFrom([{ a: { 'x.y': 1 }, b: byId, c: {}, d: { __proto__: null, constructor: 1 } }])).toEqual(['a', 'b', 'c', 'd'].map((key) => ({ key, type: 'json' })))
     const loop: Record<string, unknown> = {}
     loop.me = loop
-    expect(columnsFrom([loop]).columns).toHaveLength(1)
+    expect(columnsFrom([loop])).toHaveLength(1)
   })
   it('leaves mixed values without a type, and arrays as they were', () => {
-    expect(columnsFrom([{ a: 1 }, { a: 'x' }]).columns).toEqual([{ key: 'a' }])
-    expect(columnsFrom([{ a: 1 }, { a: { b: 1 } }]).columns).toEqual([{ key: 'a', type: 'json' }])
-    expect(columnsFrom([[1, 'x']]).columns).toEqual([{ key: 0 }, { key: 1 }])
-    expect(columnsFrom([]).columns).toEqual([])
+    expect(columnsFrom([{ a: 1 }, { a: 'x' }])).toEqual([{ key: 'a' }])
+    expect(columnsFrom([{ a: 1 }, { a: { b: 1 } }])).toEqual([{ key: 'a', type: 'json' }])
+    expect(columnsFrom([[1, 'x']])).toEqual([{ key: 0 }, { key: 1 }])
+    expect(columnsFrom([])).toEqual([])
   })
 })
 
@@ -38,6 +36,16 @@ it('reads and writes through text without changing its kind', () => {
   writeCell(row, 'p.l.0.c', 3)
   expect(row.p).toBe('{"a":{"b":1},"l":[{"c":3}]}')
   expect(readCell(given, 'p.l.0.c')).toBe(2)
+})
+
+it('leaves text alone if a number in it would lose digits', () => {
+  const p = '{"id":12345678901234567890,"n":1}'
+  const row = { p }
+  expect([openJson(p), readCell(row, 'p.n'), cellTypes.json.parse(p, {}), cellTypes.json.validate(p, {})]).toEqual([p, undefined, p, true])
+  writeCell(row, 'p.n', 2)
+  expect(row.p).toBe(p)
+  expect(columnsFrom([row])).toEqual([{ key: 'p' }])
+  expect(openJson('{"id":1234567890123456,"x":0.30000000000000004,"s":"12345678901234567890"}')).toEqual({ id: 1234567890123456, x: 0.30000000000000004, s: '12345678901234567890' })
 })
 
 it('turns lists into rows and back', () => {

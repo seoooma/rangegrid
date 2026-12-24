@@ -56,6 +56,8 @@ export function writeCell(row: Row, key: Key, value: unknown): void {
       return
     }
     const inner = openJson(at[k])
+    // Text that cannot be opened, because it is cut short or would lose digits, stays as it is
+    if (typeof inner === 'string' && /^\s*[[{]/.test(inner)) return
     const copy = (Array.isArray(inner) ? inner.slice() : inner && typeof inner === 'object' ? { ...inner } : {}) as Bag
     put(copy, i + 1)
     at[k] = typeof at[k] === 'string' && inner !== at[k] ? JSON.stringify(copy) : copy

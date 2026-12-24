@@ -214,21 +214,22 @@ const grid = new Grid(element, {
     { order: 'A001', customer: { name: 'Aoi', city: 'Boston' }, tags: ['web'], lines: [{ item: 'Bolt', qty: 20 }, { item: 'Nut', qty: 50 }] },
     { order: 'A002', customer: { name: 'Ben', city: 'Denver' }, tags: [], lines: [{ item: 'Case', qty: 1 }] },
   ],
+  detail: { rows: 'lines' },
 })
 ```
 
 | In the data | On screen |
 |---|---|
 | Object | One column for each property, below a shared header |
-| List of objects | Rows in the [detail](#row-detail), opened with the arrow. Several lists are shown one below the other, each with its name |
+| List named in `detail.rows` | Rows in the [detail](#row-detail), opened with the arrow |
 | Other lists, and values of mixed shapes | In the cell (`type: 'json'`). Lists of plain values are separated by commas, and the rest is JSON |
 | Number, true / false | A column of that type |
 
-The first 1,000 rows decide the columns, so properties may be missing in some of them. Text that holds JSON, such as a column of a database, is opened in the same way. Edits go back into the same shape: an object stays an object, and text stays text.
+The first 1,000 rows decide the columns, so properties may be missing in some of them. Text that holds JSON, such as a column of a database, is opened in the same way. Edits go back into the same shape: an object stays an object, and text stays text. Text with a number of more digits than JavaScript can hold, such as a long id, is not opened, so that the number does not change.
 
 ### Choose what goes where
 
-Set `detail: false` to keep lists in cells. With your own `columns`, a key with dots takes one value out, and `detail.rows` chooses the lists to open.
+`detail.rows` chooses the lists to open below a row. The rest stay in cells. With your own `columns`, a key with dots takes one value out.
 
 ```ts
 const grid = new Grid(element, {
@@ -914,7 +915,7 @@ Alt+Right and Alt+Left open and close a row. Removing a parent also removes its 
 
 ## Row detail
 
-Open a row to show more below it. `rows` names a property with a list, and shows the list as a grid. An array, such as `rows: ['lines', { key: 'payments', title: 'Payments' }]`, shows several lists one below the other. Edits go back into the row, so undo, `change` and `getChanges()` work as for a cell.
+Open a row to show more below it. `rows` names a property with a list, and shows the list as a grid. An array, such as `rows: ['lines', { key: 'payments', title: 'Payments' }]`, shows several lists one below the other. Edits go back into the row, so undo, `change` and `getChanges()` work as for a cell. The search, `toCsv` and `writeXlsx` only cover columns. To include a list there, add a column for it too.
 
 ```ts
 const grid = new Grid(element, {
@@ -1362,7 +1363,7 @@ Pass these to `new Grid(element, options)` or as props. Change them later with `
 | Name | Type | Description |
 |---|---|---|
 | `data` | `Row[]` | Rows, as objects or arrays. The array you pass is not modified |
-| `columns` | `Column[]` | Column settings. Made from the data if left out: nested objects are spread over several columns, and lists of objects go into the detail |
+| `columns` | `Column[]` | Column settings. Made from the data if left out: nested objects are spread over several columns |
 | `colHeaders` | `boolean` | Column headers (default: `true`) |
 | `rowHeaders` | `boolean \| ((row: { row: number; sourceRow: number; rowData: any }) => string)` | Row numbers. A function can return other text (default: `true`) |
 | `rowHeaderWidth` | `number` | Width of the row numbers |
@@ -1424,7 +1425,7 @@ Pass these to `new Grid(element, options)` or as props. Change them later with `
 | `rowId` | `Key` | Property that identifies a row, used by syncRows |
 | `flashChanges` | `boolean` | Briefly highlights cells changed by syncRows (default: `false`) |
 | `allowGrouping` | `boolean` | Changing groups and totals by the user, from the column menu and side panel (default: `true`) |
-| `detail` | `DetailOptions \| false` | Opens a detail area below a row. Merged cells look unmerged while one is open. Cannot be combined with tree. false keeps lists in cells when columns are left out |
+| `detail` | `DetailOptions` | Opens a detail area below a row. Merged cells look unmerged while one is open. Cannot be combined with tree |
 | `sidePanel` | `boolean \| 'columns' \| 'filters'` | Panel on the right for columns, grouping and filters. A name opens it from the start (default: `false`) |
 | `statusBar` | `boolean \| StatusItem[]` | Bar at the bottom with the row count and totals of the selection. An array chooses the items and their order (default: `false`) |
 | `toolbar` | `boolean \| (ToolbarItem \| null)[]` | Row of buttons for undo, formatting and merging, above the grid. An array chooses the buttons and their order, with null as a divider. Not shown with readOnly, or in a grid lower than 240 pixels (default: `true`) |
@@ -2105,7 +2106,7 @@ Detail shown right below an opened row
 
 | Name | Type | Description |
 |---|---|---|
-| `rows` | `Key \| DetailRows \| (Key \| DetailRows)[]` | Lists in the row to show as grids, one below the other. Either keys, such as 'lines', or objects with a title and columns. Edits go back into the row |
+| `rows` | `Key \| DetailRows \| (Key \| DetailRows)[]` | Lists in the row to show as grids, one below the other. Either keys, such as 'lines', or objects with a title and columns. Edits go back into the row. toCsv and writeXlsx leave out properties that are only in the detail |
 | `render` | `(host: HTMLElement, ctx: DetailContext) => (() => void) \| void` | Puts content in host, instead of rows. The returned function runs when it closes |
 | `height` | `number \| ((rowData: any) => number)` | Defaults to 200, or with rows to the height of the lists |
 | `canOpen` | `(rowData: any) => boolean` | Return false to leave out the arrow for a row. With rows, empty lists have no arrow by default |

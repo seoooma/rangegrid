@@ -401,6 +401,7 @@ export const examples = {
         { order: 'A001', customer: { name: t('Aoi', '青井'), city: t('Boston', '東京') }, tags: ['web'], lines: [{ item: t('Bolt', 'ボルト'), qty: 20 }, { item: t('Nut', 'ナット'), qty: 50 }] },
         { order: 'A002', customer: { name: t('Ben', '別府'), city: t('Denver', '仙台') }, tags: [], lines: [{ item: t('Case', 'ケース'), qty: 1 }] },
       ],
+      detail: { rows: 'lines' },
     }),
     after: (grid) => grid.toggleDetail(0),
   },

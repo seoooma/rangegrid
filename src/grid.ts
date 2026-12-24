@@ -62,7 +62,7 @@ interface DetailList {
 }
 
 /** The parts of detail that decide which list is shown, and in which columns */
-const listSettings = (d: GridOptions['detail']) => (!d ? [d] : d.render ? ['own'] : [undefined, d.rows])
+const listSettings = (d: GridOptions['detail']) => (!d ? [] : d.render ? ['own'] : [undefined, d.rows])
 
 /** The lists of a detail in their long form */
 const listsOf = (d: DetailOptions | undefined): DetailRows[] =>
@@ -1989,14 +1989,13 @@ export class Grid {
 
   private setupColumns(): void {
     this.staleFormulas()
-    const { columns, detail, tree } = this.opts
-    const made = columns ? null : columnsFrom(this.model.rows, { lists: !tree && detail !== false && !detail?.render && detail?.rows === undefined, skip: listsOf(detail || undefined).map((x) => x.key) })
+    const { columns, detail } = this.opts
+    const made = columns ? null : columnsFrom(this.model.rows, listsOf(detail).map((x) => x.key))
     // The columns come from the first rows, so check that the type suits the others too
-    for (const c of made?.columns ?? []) {
+    for (const c of made ?? []) {
       if ((c.type === 'numeric' || c.type === 'checkbox') && !this.model.rows.every((r) => cellTypes[c.type!].validate(readCell(r, c.key!), c))) delete c.type
     }
-    this.listKeys = made?.rows ?? []
-    const given = columns ?? made!.columns
+    const given = columns ?? made!
     this.cols = given.map((c, i) => {
       const key = c.key ?? i
       return { ...c, key, title: c.title ?? String(key), lettered: c.title === undefined && typeof key === 'number' }
@@ -2699,19 +2698,8 @@ export class Grid {
   private detailEls = new Map<Row, { el: HTMLElement; clean: (() => void) | void; lists?: DetailList[] }>()
   private detailLayer: HTMLElement | null = null
 
-  /** Properties with lists of objects, found while making the columns */
-  private listKeys: Key[] = []
-
-  /** The detail in use. Lists found in the data are shown in one, unless the app says otherwise */
-  private get detail(): DetailOptions | undefined {
-    const { detail } = this.opts
-    if (detail === false) return undefined
-    if (detail && (detail.render || detail.rows !== undefined)) return detail
-    return this.listKeys.length ? { ...detail, rows: this.listKeys } : undefined
-  }
-
   private canDetail(row: Row): boolean {
-    const { detail } = this
+    const { detail } = this.opts
     if (!detail || this.opts.tree || row === PENDING || this.model.extra(row)) return false
     if (this.details.has(row)) return true
     if (detail.canOpen) return detail.canOpen(row) !== false
@@ -2741,7 +2729,7 @@ export class Grid {
   }
 
   private detailHeight(data: Row): number {
-    const { detail } = this
+    const { detail } = this.opts
     const h = detail?.height ?? (listsOf(detail).length ? this.listHeight(data) : 200)
     return typeof h === 'function' ? h(data) : h
   }
@@ -2777,9 +2765,9 @@ export class Grid {
         this.detailEls.set(data, shown)
         el.style.height = `${this.rowAxis.size(r)}px`
         const sourceRow = this.model.rows.indexOf(data)
-        const { render } = this.detail!
+        const { render } = this.opts.detail!
         if (render) shown.clean = render(el, { sourceRow, rowData: this.getSourceCopy(data), close: () => this.toggleDetail(this.toVisualRow(this.model.rows.indexOf(data)), false) })
-        else shown.lists = listsOf(this.detail).map((x, _, all) => this.openList(el, data, x, all.length > 1))
+        else shown.lists = listsOf(this.opts.detail).map((x, _, all) => this.openList(el, data, x, all.length > 1))
       }
       for (const list of shown.lists ?? []) list.follow()
       shown.el.style.cssText = `top:${this.screenY(r, g) - top}px;height:${this.rowAxis.size(r)}px`
@@ -2789,7 +2777,7 @@ export class Grid {
 
   /** Height that shows all lists. Each one gets the height it needs, and scrolls if that is more than a part of the grid */
   private listHeight(data: Row): number {
-    const { detail } = this
+    const { detail } = this.opts
     const specs = listsOf(detail)
     const title = specs.length > 1 ? LIST_TITLE : 0
     const given = typeof detail?.height === 'function' ? detail.height(data) : detail?.height
@@ -2811,7 +2799,7 @@ export class Grid {
   private fitDetails(): void {
     if (this.fitting || !this.size.h) return
     for (const [data, { lists, el }] of this.detailEls) {
-      if (!lists || el.style.display === 'none' || (this.listHeight(data) === parseFloat(el.style.height) || this.detail?.height !== undefined)) continue
+      if (!lists || el.style.display === 'none' || (this.listHeight(data) === parseFloat(el.style.height) || this.opts.detail?.height !== undefined)) continue
       this.fitting = true
       this.layout()
       this.fitting = false
@@ -2893,8 +2881,7 @@ export class Grid {
 
   /** Column that shows the mark for expanding and collapsing */
   private get treeCol(): number {
-    const { tree } = this.opts
-    const { detail } = this
+    const { tree, detail } = this.opts
     if (!tree) return this.grouped || detail ? this.visibleCol(0, 1) : -1
     const i = tree.column === undefined ? -1 : this.colIndex(tree.column)
     return i >= 0 ? i : this.visibleCol(0, 1)
@@ -2980,7 +2967,7 @@ export class Grid {
     if (this.details.size) {
       const { rows, extras } = this.model
       const alive = new Set(rows)
-      for (const d of [...this.details]) if (!alive.has(d) || !this.detail) this.closeDetail(d)
+      for (const d of [...this.details]) if (!alive.has(d) || !this.opts.detail) this.closeDetail(d)
       const added: Extra[] = []
       view = (view ?? rows.map((_, s) => s)).flatMap((s) => {
         if (s < 0 || !this.details.has(rows[s])) return s
@@ -3392,7 +3379,7 @@ export class Grid {
     if (c.type === 'numeric' && c.bar) width = Math.max(width, COL_WIDTH)
     const { rows, merges, view } = this.model
     const named = this.opts.tree?.column
-    const tree = !this.nested && !this.detail ? -1 : named !== undefined ? this.colIndex(named) : this.cols.findIndex((x) => !this.hidden.has(x.key) && !this.foldedKeys.has(x.key))
+    const tree = !this.nested && !this.opts.detail ? -1 : named !== undefined ? this.colIndex(named) : this.cols.findIndex((x) => !this.hidden.has(x.key) && !this.foldedKeys.has(x.key))
     let blank = true
     let most = 0
     for (const s of sources) {
@@ -5452,7 +5439,7 @@ export class Grid {
       case 'ArrowLeft':
       case 'ArrowRight':
         if (e.altKey && !ctrl) {
-          if (!this.nested && !this.detail) return false
+          if (!this.nested && !this.opts.detail) return false
           this.toggleRow(a.row, e.key === 'ArrowRight')
         } else this.move(0, e.key === 'ArrowLeft' ? -1 : 1, e.shiftKey, ctrl)
         return true

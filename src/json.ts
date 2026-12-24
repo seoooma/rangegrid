@@ -10,13 +10,20 @@ const MAX_DEPTH = 6
 const CACHE_LIMIT = 5000
 const parsed = new Map<string, unknown>()
 
-/** Opens text that holds a JSON object or array. Everything else is returned as it is. The result is shared, so copy it before changing it */
+/** Whether a number in the text has more digits than JavaScript can hold, such as a long id. Reading and writing it would change it */
+function losesDigits(text: string): boolean {
+  if (!/[\d.]{16}/.test(text)) return false
+  const numbers = text.replace(/"(?:[^"\\]|\\.)*"/g, '""').match(/\d[\d.]{15,}/g) ?? []
+  return numbers.some((n) => String(Number(n)) !== n)
+}
+
+/** Opens text that holds a JSON object or array. Everything else is returned as it is, also text with numbers that would lose digits. The result is shared, so copy it before changing it */
 export function openJson(value: unknown): unknown {
   if (typeof value !== 'string' || !/^\s*[[{]/.test(value)) return value
   let out = parsed.get(value)
   if (out !== undefined) return out
   try {
-    out = JSON.parse(value)
+    out = losesDigits(value) ? value : JSON.parse(value)
   } catch {
     out = value
   }
@@ -26,7 +33,7 @@ export function openJson(value: unknown): unknown {
 }
 
 /** Whether text starts like a JSON object or array, but cannot be read as one */
-export const isBroken = (value: unknown): boolean => typeof value === 'string' && /^\s*[[{]/.test(value) && openJson(value) === value
+export const isBroken = (value: unknown): boolean => typeof value === 'string' && /^\s*[[{]/.test(value) && openJson(value) === value && !losesDigits(value)
 
 /** Text in a cell. A list of plain values reads better without the marks of JSON, which come back while editing */
 export const jsonShown = (value: unknown): string => {
@@ -36,11 +43,11 @@ export const jsonShown = (value: unknown): string => {
 
 export const jsonText = (value: unknown): string => (value === null || value === undefined ? '' : typeof value === 'string' ? value : JSON.stringify(value))
 
-/** Reads typed text. Text that is not JSON is returned as it is */
+/** Reads typed text. Text that is not JSON, or would lose digits, is returned as it is */
 export function parseJson(text: string): unknown {
   if (!text.trim()) return null
   try {
-    return JSON.parse(text)
+    return losesDigits(text) ? text : JSON.parse(text)
   } catch {
     return text
   }
@@ -58,19 +65,18 @@ function typeFor(values: unknown[]): Column['type'] {
 
 /**
  * Makes columns from rows. Nested objects become one column for each of their properties, below a shared header.
- * With lists, properties that hold lists of objects get no column, and are returned as rows, to be shown in the detail. skip is left out in the same way.
+ * skip has the keys of lists shown in the detail, which need no column.
  */
-export function columnsFrom(rows: readonly Row[], { lists = false, skip }: { lists?: boolean; skip?: Key[] } = {}): { columns: Column[]; rows: Key[] } {
+export function columnsFrom(rows: readonly Row[], skip: readonly Key[] = []): Column[] {
   const first = rows.find((r) => Object.keys(r).length)
-  if (!first) return { columns: [], rows: [] }
-  if (Array.isArray(first)) return { columns: Object.keys(first).map((k) => ({ key: Number(k) })), rows: [] }
+  if (!first) return []
+  if (Array.isArray(first)) return Object.keys(first).map((k) => ({ key: Number(k) }))
   const columns: Column[] = []
-  const found: Key[] = []
 
   const walk = (objects: Record<string, unknown>[], path: string[]) => {
     for (const name of new Set(objects.flatMap((o) => Object.keys(o)))) {
       const key = [...path, name].join('.')
-      if (skip?.includes(key)) continue
+      if (skip.includes(key)) continue
       const values = objects.map((o) => openJson(o[name])).filter((v) => v !== null && v !== undefined && v !== '')
       const add = (type?: Column['type']) => columns.push({ key, ...(path.length && { title: name, group: path.join('.') }), ...(type && { type }) })
       if (!values.length) add()
@@ -78,12 +84,11 @@ export function columnsFrom(rows: readonly Row[], { lists = false, skip }: { lis
         const names = new Set(values.flatMap((v) => Object.keys(v)))
         if (names.size && names.size <= MAX_FIELDS && path.length < MAX_DEPTH && canJoin(name) && [...names].every(canJoin)) walk(values, [...path, name])
         else add('json')
-      } else if (lists && (canJoin(name) || !path.length) && values.every((v) => Array.isArray(v) && v.every(isPlain)) && values.some((v) => (v as unknown[]).length)) found.push(key)
-      else add(typeFor(values))
+      } else add(typeFor(values))
     }
   }
   walk(rows.slice(0, SAMPLE) as Record<string, unknown>[], [])
-  return { columns, rows: found }
+  return columns
 }
 
 /** The rows to show for a list in a cell, and how to turn them back into the value. An object is shown as one row. null if there is nothing to show */

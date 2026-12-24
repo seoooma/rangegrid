@@ -453,7 +453,7 @@ export interface DetailRows {
 
 /** Detail shown right below an opened row */
 export interface DetailOptions {
-  /** Lists in the row to show as grids, one below the other. Either keys, such as 'lines', or objects with a title and columns. Edits go back into the row */
+  /** Lists in the row to show as grids, one below the other. Either keys, such as 'lines', or objects with a title and columns. Edits go back into the row. toCsv and writeXlsx leave out properties that are only in the detail */
   rows?: Key | DetailRows | (Key | DetailRows)[]
   /** Puts content in host, instead of rows. The returned function runs when it closes */
   render?: (host: HTMLElement, ctx: DetailContext) => (() => void) | void
@@ -560,7 +560,7 @@ type EventOptions = { [K in keyof GridEvents as `on${Capitalize<K>}`]?: (...args
 export interface GridOptions extends EventOptions {
   /** Rows, as objects or arrays. The array you pass is not modified */
   data?: Row[]
-  /** Column settings. Made from the data if left out: nested objects are spread over several columns, and lists of objects go into the detail */
+  /** Column settings. Made from the data if left out: nested objects are spread over several columns */
   columns?: Column[]
   /** Column headers */
   colHeaders?: boolean
@@ -684,8 +684,8 @@ export interface GridOptions extends EventOptions {
   flashChanges?: boolean
   /** Changing groups and totals by the user, from the column menu and side panel */
   allowGrouping?: boolean
-  /** Opens a detail area below a row. Merged cells look unmerged while one is open. Cannot be combined with tree. false keeps lists in cells when columns are left out */
-  detail?: DetailOptions | false
+  /** Opens a detail area below a row. Merged cells look unmerged while one is open. Cannot be combined with tree */
+  detail?: DetailOptions
   /** Panel on the right for columns, grouping and filters. A name opens it from the start */
   sidePanel?: boolean | 'columns' | 'filters'
   /** Bar at the bottom with the row count and totals of the selection. An array chooses the items and their order */

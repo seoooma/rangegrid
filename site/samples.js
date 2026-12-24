@@ -247,7 +247,7 @@ export const samples = [
   },
   {
     id: 'json', title: ['JSON', 'JSON'], file: true,
-    about: ['JSON as it came from an API, without column settings. Nested objects become columns, and lists of objects open below their row. Edits go back into the same shape.', 'API から届いた JSON を、列の設定なしでそのまま渡しています。入れ子のオブジェクトは列に分かれ、オブジェクトの配列は行を開くと下に出ます。編集した値は、元と同じ形の中に戻ります。'],
+    about: ['JSON as it came from an API, without column settings. Nested objects become columns. The lists named in detail open below their row. Edits go back into the same shape.', 'API から届いた JSON を、列の設定なしでそのまま渡しています。入れ子のオブジェクトは列に分かれます。detail に書いた配列は、行を開くと下に出ます。編集した値は、元と同じ形の中に戻ります。'],
     data: (t) => {
       const data = [
         {
@@ -271,11 +271,12 @@ export const samples = [
     code: ({ Grid, element, data, t }) => {
       const grid = new Grid(element, {
         data, // t('No columns: they are made from the data', '列の設定は書かない。データから作られる')
+        detail: { rows: ['lines', { key: 'payments', title: t('Payments', '入金') }] }, // t('Lists to show below a row. Without this, they stay in cells', '行の下に出す配列。書かなければセルに出る')
         theme: 'auto',
         statusBar: true,
       })
 
-      grid.toggleDetail(0) // t('Opens the lists of the first row. detail: false keeps lists in cells instead', '最初の行の明細を開いておく。detail: false にすると、明細にせずセルに出す')
+      grid.toggleDetail(0) // t('Opens the first row', '最初の行を開いておく')
     },
   },
   {

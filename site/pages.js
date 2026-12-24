@@ -341,15 +341,15 @@ Pass JSON as it is, and leave out \`columns\`. The grid makes them from the data
 | In the data | On screen |
 |---|---|
 | Object | One column for each property, below a shared header |
-| List of objects | Rows in the [detail](#row-detail), opened with the arrow. Several lists are shown one below the other, each with its name |
+| List named in \`detail.rows\` | Rows in the [detail](#row-detail), opened with the arrow |
 | Other lists, and values of mixed shapes | In the cell (\`type: 'json'\`). Lists of plain values are separated by commas, and the rest is JSON |
 | Number, true / false | A column of that type |
 
-The first 1,000 rows decide the columns, so properties may be missing in some of them. Text that holds JSON, such as a column of a database, is opened in the same way. Edits go back into the same shape: an object stays an object, and text stays text.
+The first 1,000 rows decide the columns, so properties may be missing in some of them. Text that holds JSON, such as a column of a database, is opened in the same way. Edits go back into the same shape: an object stays an object, and text stays text. Text with a number of more digits than JavaScript can hold, such as a long id, is not opened, so that the number does not change.
 
 ## Choose what goes where
 
-Set \`detail: false\` to keep lists in cells. With your own \`columns\`, a key with dots takes one value out, and \`detail.rows\` chooses the lists to open.
+\`detail.rows\` chooses the lists to open below a row. The rest stay in cells. With your own \`columns\`, a key with dots takes one value out.
 
 \`\`\`ts
 const grid = new Grid(element, {
@@ -373,15 +373,15 @@ JSON をそのまま渡し、\`columns\` を省略します。列はデータか
 | データの中身 | 画面での出方 |
 |---|---|
 | オブジェクト | 項目ごとの列に分かれ、共通の見出しが付く |
-| オブジェクトの配列 | [行の明細](#row-detail)に行として出る。矢印で開く。複数あれば、名前を付けて縦に並べる |
+| \`detail.rows\` に書いた配列 | [行の明細](#row-detail)に行として出る。矢印で開く |
 | そのほかの配列、形がまちまちな値 | セルに出る（\`type: 'json'\`）。文字や数値だけの配列はカンマ区切り、ほかは JSON のまま |
 | 数値、true / false | その型の列 |
 
-列は先頭の1,000行から決めるので、行によって項目が欠けていてもかまいません。データベースの列などにある JSON の文字列も、同じように開きます。編集した値は元と同じ形に戻ります。オブジェクトはオブジェクトのまま、文字列は文字列のままです。
+列は先頭の1,000行から決めるので、行によって項目が欠けていてもかまいません。データベースの列などにある JSON の文字列も、同じように開きます。編集した値は元と同じ形に戻ります。オブジェクトはオブジェクトのまま、文字列は文字列のままです。長い ID のように、JavaScript で扱える桁数を超える数値がある文字列は、値が変わらないよう、開かずにそのまま出します。
 
 ## 出し方を選ぶ
 
-\`detail: false\` にすると、配列を明細にせずセルに出します。\`columns\` を自分で書くときは、点でつないだキーで中の値を1つ取り出せます。明細に出す配列は \`detail.rows\` で選びます。
+行の下に開く配列は \`detail.rows\` で選びます。ほかの配列はセルに出ます。\`columns\` を自分で書くときは、点でつないだキーで中の値を1つ取り出せます。
 
 \`\`\`ts
 const grid = new Grid(element, {
@@ -1155,7 +1155,7 @@ Alt+→ と Alt+← で開け閉めできます。親を削除すると、子も
   'row-detail': {
     title: ['Row detail', '行の明細'],
     body: [`
-Open a row to show more below it. \`rows\` names a property with a list, and shows the list as a grid. An array, such as \`rows: ['lines', { key: 'payments', title: 'Payments' }]\`, shows several lists one below the other. Edits go back into the row, so undo, \`change\` and \`getChanges()\` work as for a cell.
+Open a row to show more below it. \`rows\` names a property with a list, and shows the list as a grid. An array, such as \`rows: ['lines', { key: 'payments', title: 'Payments' }]\`, shows several lists one below the other. Edits go back into the row, so undo, \`change\` and \`getChanges()\` work as for a cell. The search, \`toCsv\` and \`writeXlsx\` only cover columns. To include a list there, add a column for it too.
 
 {{ex:lines}}
 
@@ -1163,7 +1163,7 @@ To show anything else, use \`render\`. It receives an element to fill, and can r
 
 {{ex:detail}}
 `, `
-行を開くと、すぐ下に続きを出せます。\`rows\` に配列の入った項目を書くと、その配列を表で出します。\`rows: ['lines', { key: 'payments', title: '入金' }]\` のように並べて書くと、複数の配列を縦に並べて出します。編集した値は行の中に戻るので、元に戻す操作、\`change\`、\`getChanges()\` は、セルの編集と同じように働きます。
+行を開くと、すぐ下に続きを出せます。\`rows\` に配列の入った項目を書くと、その配列を表で出します。\`rows: ['lines', { key: 'payments', title: '入金' }]\` のように並べて書くと、複数の配列を縦に並べて出します。編集した値は行の中に戻るので、元に戻す操作、\`change\`、\`getChanges()\` は、セルの編集と同じように働きます。検索、\`toCsv\`、\`writeXlsx\` の対象は列だけです。配列も含めるには、その配列の列も書きます。
 
 {{ex:lines}}
 
