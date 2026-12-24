@@ -1,4 +1,4 @@
-import { isBroken, jsonText, parseJson } from './json'
+import { isBroken, jsonShown, parseJson } from './json'
 import { formatCode, isDateCode, toSerial, type Shown } from './numberFormat'
 import { isPlain } from './same'
 import type { Column, Option } from './types'
@@ -220,7 +220,7 @@ export const cellTypes: Record<NonNullable<Column['type']>, CellType> = {
   },
   password: { parse: (t) => (t === '' ? null : t), format: (v) => (isEmpty(v) ? '' : '●●●●●●●●'), validate: () => true },
   sparkline: { parse: parseNumbers, format: valueToText, validate: (v) => isEmpty(v) || isNumbers(v) },
-  json: { parse: parseJson, format: jsonText, validate: (v) => !isBroken(v) },
+  json: { parse: parseJson, format: jsonShown, validate: (v) => !isBroken(v) },
   link: { parse: (t) => (t === '' ? null : t), format: valueToText, validate: (v) => isEmpty(v) || !!safeUrl(v) },
   date: { parse: (t) => parseDate(t), format: formatDate, validate: (v) => isEmpty(v) || isIsoDate(v) },
 }

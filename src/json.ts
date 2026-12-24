@@ -28,6 +28,12 @@ export function openJson(value: unknown): unknown {
 /** Whether text starts like a JSON object or array, but cannot be read as one */
 export const isBroken = (value: unknown): boolean => typeof value === 'string' && /^\s*[[{]/.test(value) && openJson(value) === value
 
+/** Text in a cell. A list of plain values reads better without the marks of JSON, which come back while editing */
+export const jsonShown = (value: unknown): string => {
+  const open = openJson(value)
+  return Array.isArray(open) && open.every((x) => x !== null && typeof x !== 'object') ? open.join(', ') : jsonText(value)
+}
+
 export const jsonText = (value: unknown): string => (value === null || value === undefined ? '' : typeof value === 'string' ? value : JSON.stringify(value))
 
 /** Reads typed text. Text that is not JSON is returned as it is */
@@ -66,7 +72,7 @@ export function columnsFrom(rows: readonly Row[], { lists = false, skip }: { lis
       const key = [...path, name].join('.')
       if (key === skip) continue
       const values = objects.map((o) => openJson(o[name])).filter((v) => v !== null && v !== undefined && v !== '')
-      const add = (type?: Column['type']) => columns.push({ key, ...(path.length && { title: name, group: path }), ...(type && { type }) })
+      const add = (type?: Column['type']) => columns.push({ key, ...(path.length && { title: name, group: path.join('.') }), ...(type && { type }) })
       if (!values.length) add()
       else if (values.every(isPlain)) {
         const names = new Set(values.flatMap((v) => Object.keys(v)))

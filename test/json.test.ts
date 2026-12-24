@@ -7,14 +7,14 @@ describe('columns made from data', () => {
   it('spreads objects, and gives the first list of objects to the detail', () => {
     const rows = [{ id: 1, to: { name: 'a', at: { zip: '1' } }, lines: [{ x: 1 }], more: [{ y: 1 }], tags: ['t'] }, { id: 2, extra: true, to: null, lines: [] }]
     expect(columnsFrom(rows, { lists: true })).toEqual({
-      columns: [{ key: 'id', type: 'numeric' }, { key: 'to.name', title: 'name', group: ['to'] }, { key: 'to.at.zip', title: 'zip', group: ['to', 'at'] }, { key: 'more', type: 'json' }, { key: 'tags', type: 'json' }, { key: 'extra', type: 'checkbox' }],
+      columns: [{ key: 'id', type: 'numeric' }, { key: 'to.name', title: 'name', group: 'to' }, { key: 'to.at.zip', title: 'zip', group: 'to.at' }, { key: 'more', type: 'json' }, { key: 'tags', type: 'json' }, { key: 'extra', type: 'checkbox' }],
       rows: 'lines',
     })
     expect(columnsFrom(rows).columns.map((c) => c.key)).toContain('lines')
     expect(columnsFrom(rows, { skip: 'more' }).columns.map((c) => c.key)).not.toContain('more')
   })
   it('reads text that holds JSON', () => {
-    expect(columnsFrom([{ p: '{"a":1,"l":[{"b":2}]}' }], { lists: true })).toEqual({ columns: [{ key: 'p.a', title: 'a', group: ['p'], type: 'numeric' }], rows: 'p.l' })
+    expect(columnsFrom([{ p: '{"a":1,"l":[{"b":2}]}' }], { lists: true })).toEqual({ columns: [{ key: 'p.a', title: 'a', group: 'p', type: 'numeric' }], rows: 'p.l' })
   })
   it('keeps what a key cannot reach, and lists by id, in one cell', () => {
     const byId = Object.fromEntries(Array.from({ length: 101 }, (_, i) => [`k${i}`, i]))
@@ -52,7 +52,7 @@ it('turns lists into rows and back', () => {
 it('type json', () => {
   const { parse, format, validate } = cellTypes.json
   expect([parse('{"a":1}', {}), parse('', {}), parse('{"a"', {}), parse('x', {})]).toEqual([{ a: 1 }, null, '{"a"', 'x'])
-  expect([format(['a', 1], {}), format('{"a": 1}', {}), format(null, {})]).toEqual(['["a",1]', '{"a": 1}', ''])
+  expect([format(['a', 1], {}), format('{"a": 1}', {}), format(null, {})]).toEqual(['a, 1', '{"a": 1}', ''])
   expect([validate('{"a"', {}), validate('{}', {}), validate({ a: 1 }, {}), validate('x', {})]).toEqual([false, true, true, true])
   expect([valueToText({ a: 1 }), valueToText([{ a: 1 }]), valueToText(['a', 'b'])]).toEqual(['{"a":1}', '[{"a":1}]', 'a, b'])
   expect(openJson('[1')).toBe('[1')

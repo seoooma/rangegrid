@@ -150,7 +150,7 @@ const SCALES: [ColorName[], [string, string] | [string, string, string]][] = [
 const LINES = { thin: '1px solid', medium: '2px solid', thick: '3px solid', dashed: '1px dashed', dotted: '1px dotted', double: '3px double' } as const
 const HISTORY_LIMIT = 200
 /** Space above and below a list in a detail, with the line below it. Must match rg-rows in style.css */
-const LIST_SPACE = 19
+const LIST_SPACE = 23
 const RESIZE_ZONE = 5
 const BORDER_ZONE = 3
 const EDGE_ZONE = 28

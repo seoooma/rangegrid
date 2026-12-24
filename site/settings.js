@@ -140,7 +140,7 @@ export const typeNotes = {
   password: ['Accepts any text, and shows dots.', 'どんな文字も受け付け、●で隠して表示します。'],
   link: ['Accepts web and mail addresses, and opens them on click.', 'Web やメールのアドレスを受け付け、押すと開きます。'],
   sparkline: ['Holds an array of numbers, and draws it as a line.', '数の配列を持ち、折れ線で表示します。'],
-  json: ['Holds an object or array, or text with JSON. Shown and edited as JSON, and marked as an error if it is cut short.', 'オブジェクトか配列、または JSON の文字列を持ちます。JSON のまま表示、編集し、途中で切れているとエラーになります。'],
+  json: ['Holds an object or array, or text with JSON. Edited as JSON, and marked as an error if it is cut short.', 'オブジェクトか配列、または JSON の文字列を持ちます。JSON として編集し、途中で切れているとエラーになります。'],
 }
 
 // ---------------------------------------------------------------- Reading the types

@@ -221,7 +221,7 @@ const grid = new Grid(element, {
 |---|---|
 | Object | One column for each property, below a shared header |
 | List of objects | Rows in the [detail](#row-detail), opened with the arrow. Only the first such list of a row |
-| Other lists, and values of mixed shapes | JSON in the cell (`type: 'json'`) |
+| Other lists, and values of mixed shapes | In the cell (`type: 'json'`). Lists of plain values are separated by commas, and the rest is JSON |
 | Number, true / false | A column of that type |
 
 The first 1,000 rows decide the columns, so properties may be missing in some of them. Text that holds JSON, such as a column of a database, is opened in the same way. Edits go back into the same shape: an object stays an object, and text stays text.
@@ -336,7 +336,7 @@ const grid = new Grid(element, {
 | `select` | string or number | `strict: false` also accepts free text. `options` can be a function that searches a server |
 | `multiselect` | array | |
 | `sparkline` | array of numbers | Drawn as a line. See [Icons, bars and sparklines](#icons-bars-and-sparklines) |
-| `json` | object or array, or text with JSON | Shown and edited as JSON. See [JSON](#json) |
+| `json` | object or array, or text with JSON | Edited as JSON. See [JSON](#json) |
 | `date` | `'2027-01-05'` | Accepts `2027/1/5` and `1/5` (month/day). Opens a calendar. Also takes `format` |
 | `time` / `datetime` | `'09:30'` / `'2027-01-05 09:30'` | Accepts `9:30 PM` and similar |
 | `link` | string | Only http, https, mailto and tel become links |

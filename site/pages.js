@@ -342,7 +342,7 @@ Pass JSON as it is, and leave out \`columns\`. The grid makes them from the data
 |---|---|
 | Object | One column for each property, below a shared header |
 | List of objects | Rows in the [detail](#row-detail), opened with the arrow. Only the first such list of a row |
-| Other lists, and values of mixed shapes | JSON in the cell (\`type: 'json'\`) |
+| Other lists, and values of mixed shapes | In the cell (\`type: 'json'\`). Lists of plain values are separated by commas, and the rest is JSON |
 | Number, true / false | A column of that type |
 
 The first 1,000 rows decide the columns, so properties may be missing in some of them. Text that holds JSON, such as a column of a database, is opened in the same way. Edits go back into the same shape: an object stays an object, and text stays text.
@@ -374,7 +374,7 @@ JSON をそのまま渡し、\`columns\` を省略します。列はデータか
 |---|---|
 | オブジェクト | 項目ごとの列に分かれ、共通の見出しが付く |
 | オブジェクトの配列 | [行の明細](#row-detail)に行として出る。矢印で開く。1行の中で最初の1つだけ |
-| そのほかの配列、形がまちまちな値 | セルに JSON で出る（\`type: 'json'\`） |
+| そのほかの配列、形がまちまちな値 | セルに出る（\`type: 'json'\`）。文字や数値だけの配列はカンマ区切り、ほかは JSON のまま |
 | 数値、true / false | その型の列 |
 
 列は先頭の1,000行から決めるので、行によって項目が欠けていてもかまいません。データベースの列などにある JSON の文字列も、同じように開きます。編集した値は元と同じ形に戻ります。オブジェクトはオブジェクトのまま、文字列は文字列のままです。
@@ -484,7 +484,7 @@ grid.on('filter', save)
 | \`select\` | string or number | \`strict: false\` also accepts free text. \`options\` can be a function that searches a server |
 | \`multiselect\` | array | |
 | \`sparkline\` | array of numbers | Drawn as a line. See [Icons, bars and sparklines](#icons-and-bars) |
-| \`json\` | object or array, or text with JSON | Shown and edited as JSON. See [JSON](#json) |
+| \`json\` | object or array, or text with JSON | Edited as JSON. See [JSON](#json) |
 | \`date\` | \`'2027-01-05'\` | Accepts \`2027/1/5\` and \`1/5\` (month/day). Opens a calendar. Also takes \`format\` |
 | \`time\` / \`datetime\` | \`'09:30'\` / \`'2027-01-05 09:30'\` | Accepts \`9:30 PM\` and similar |
 | \`link\` | string | Only http, https, mailto and tel become links |
@@ -527,7 +527,7 @@ grid.setColumnType('size', null) // back to the settings of the column
 | \`select\` | 文字列か数値 | \`strict: false\` で自由入力も受け付ける。\`options\` を関数にすると、サーバーに候補を問い合わせられる |
 | \`multiselect\` | 配列 | |
 | \`sparkline\` | 数の配列 | 折れ線で描く。[アイコン、棒、折れ線](#icons-and-bars)を参照 |
-| \`json\` | オブジェクトか配列、または JSON の文字列 | JSON のまま表示、編集する。[JSON](#json) を参照 |
+| \`json\` | オブジェクトか配列、または JSON の文字列 | JSON として編集する。[JSON](#json) を参照 |
 | \`date\` | \`'2027-01-05'\` | \`2027/1/5\`、\`2027年1月5日\`、\`1/5\` も受け付ける。カレンダーが開く。\`format\` も使える |
 | \`time\` / \`datetime\` | \`'09:30'\` / \`'2027-01-05 09:30'\` | \`午後9:30\` なども受け付ける |
 | \`link\` | 文字列 | http、https、mailto、tel だけがリンクになる |
