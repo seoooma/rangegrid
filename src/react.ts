@@ -2,6 +2,7 @@
 
 import { createElement, forwardRef, useEffect, useImperativeHandle, useLayoutEffect, useRef, type CSSProperties } from 'react'
 import { Grid } from './grid'
+import { diffOptions } from './same'
 import type { GridOptions } from './types'
 
 export interface DataGridProps extends GridOptions {
@@ -12,6 +13,7 @@ export interface DataGridProps extends GridOptions {
 /**
  * data is loaded again only when its reference changes. Passing a new array on every edit would clear
  * the selection and undo history, so receive the changes with onChange instead.
+ * Other props are compared by content, so columns can be written inside the component.
  */
 export const DataGrid = forwardRef<Grid, DataGridProps>(function DataGrid({ className, style, ...options }, ref) {
   const host = useRef<HTMLDivElement>(null)
@@ -29,12 +31,10 @@ export const DataGrid = forwardRef<Grid, DataGridProps>(function DataGrid({ clas
   }, [])
 
   useEffect(() => {
-    const prev = applied.current as Record<string, unknown>
-    const next = options as Record<string, unknown>
-    const changed: Record<string, unknown> = {}
-    for (const k of new Set([...Object.keys(prev), ...Object.keys(next)])) if (prev[k] !== next[k]) changed[k] = next[k]
+    const { changed, swapped } = diffOptions(applied.current, options)
     applied.current = options
     if (Object.keys(changed).length) grid.current?.updateOptions(changed as GridOptions)
+    if (Object.keys(swapped).length) grid.current?.swapFunctions(swapped as GridOptions)
   })
 
   useImperativeHandle(ref, () => grid.current!, [])

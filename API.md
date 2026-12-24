@@ -83,9 +83,11 @@ export function Orders() {
 }
 ```
 
-### Keep data and columns stable
+### Keep data stable
 
-The grid reloads when the reference of `data` or `columns` changes, which clears the selection and undo history. Define them outside the component, or with `useState` or `useMemo`. Do not put every edit back into `data`: read the content with `getData()` or `getChanges()` when you save. Event handlers can change on every render.
+The grid reloads when the reference of `data` changes, which clears the selection and undo history. Define it outside the component, or with `useState` or `useMemo`. Do not put every edit back into `data`: read the content with `getData()` or `getChanges()` when you save.
+
+Other props are compared by content, so `columns` and event handlers can be written inside the component. Columns whose content did change are loaded again, which clears the selection, sorting and undo history.
 
 ### Next.js
 
@@ -114,7 +116,7 @@ const columns: Column[] = [{ key: 'name', title: 'Item' }, { key: 'qty', title: 
 </template>
 ```
 
-The grid reloads when `data` or `columns` is replaced with a new array. Changing an item inside the array has no effect: use `setValue` or `syncRows` for that.
+The grid reloads when `data` is replaced with a new array, or when the content of `columns` changes. Changing an item inside the array has no effect: use `setValue` or `syncRows` for that.
 
 ## Angular
 
