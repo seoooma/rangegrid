@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.10.0
 
 - **Changed default:** column widths fit the header and the values, instead of 110 pixels. To keep the previous look, set `colWidth: 110`. A `width` of a column still wins
 - **Changed default:** rows grow to fit wrapped text and line breaks. To keep one height, set `autoRowHeight: false`
