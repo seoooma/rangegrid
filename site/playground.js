@@ -29,15 +29,49 @@ export function playground(kit) {
 
   const stage = el('div', { className: 'stage', id: 'demo-grid' })
   const out = el('output', { id: 'demo-log' })
-  const log = kit.logger(out)
-  const about = el('p', { className: 'hint' })
-  const tabs = el('div', { className: 'bar tabs' })
-  const tools = el('div', { className: 'bar' })
+  const write = kit.logger(out)
+  let logged = 0
+  const log = (...args) => { write(...args); countLog(logged + 1) }
+  const about = el('p')
+  const title = el('h1', { textContent: pick(current.title) })
+  const tabs = el('nav', { className: 'tabs' })
+  tabs.setAttribute('aria-label', t('Samples', '見本'))
+  const tools = el('div', { className: 'tools' })
+  // A list on the left. On narrow screens it folds into one line above the grid
+  const wide = matchMedia('(min-width:1101px)')
+  const chosen = el('b')
+  const picker = el('details', { className: 'samples', open: wide.matches }, el('summary', {}, el('span', { textContent: t('Sample', '見本') }), chosen), tabs)
+  const codeTools = el('div', { className: 'tools' })
+  const unfold = () => {
+    picker.open = wide.matches
+    // Next to the tabs where there is room, and otherwise above the code
+    if (wide.matches) heads.after(codeTools)
+    else views.code.prepend(codeTools)
+  }
+  wide.addEventListener('change', unfold)
+  cleanup(() => wide.removeEventListener('change', unfold))
   const inspector = el('div', { className: 'inspector' })
   const problem = el('p', { className: 'problem', hidden: true })
   problem.setAttribute('role', 'alert')
   const views = { code: el('div', { className: 'view' }), data: el('div', { className: 'view' }), options: el('div', { className: 'view' }), columns: el('div', { className: 'view' }) }
-  const TITLES = { code: t('Code', 'コード'), data: t('Data', 'データ'), options: t('Grid settings', '表の設定'), columns: t('Column settings', '列の設定') }
+  const TITLES = { code: t('Code', 'コード'), data: t('Data', 'データ'), options: t('Grid', '表の設定'), columns: t('Columns', '列の設定') }
+  /** Below the grid: the selected column, or the log. The height stays the same, so that the grid does not jump */
+  const foot = el('div', { className: 'foot-view' }, inspector, out)
+  const footHeads = el('div', { className: 'foot-heads' })
+  footHeads.setAttribute('role', 'tablist')
+  const footTabs = [[inspector, t('Selected column', '選択中の列')], [out, t('Log', 'ログ')]].map(([node, text]) => {
+    const b = button(text, () => openFoot(node))
+    b.setAttribute('role', 'tab')
+    node.setAttribute('role', 'tabpanel')
+    node.setAttribute('aria-label', text)
+    footHeads.append(b)
+    return [node, b]
+  })
+  const count = el('span')
+  footTabs[1][1].append(count)
+  function countLog(n) { logged = n; count.textContent = n ? ` ${n > 99 ? '99+' : n}` : '' }
+  function openFoot(node) { for (const [x, b] of footTabs) { x.hidden = x !== node; b.setAttribute('aria-selected', String(x === node)) } }
+  openFoot(inspector)
   const heads = el('div', { className: 'heads' })
   heads.setAttribute('role', 'tablist')
   for (const [id, text] of Object.entries(TITLES)) {
@@ -226,7 +260,7 @@ export function playground(kit) {
     open('code')
     codeEditor.show(p)
     // On narrow screens the page scrolls, and the grid covers its top
-    requestAnimationFrame(() => { if (views.code.scrollHeight <= views.code.clientHeight + 1 && innerWidth <= 1000) scrollBy(0, codeEditor.top(p.from) - stage.offsetHeight - heads.offsetHeight - 60) })
+    requestAnimationFrame(() => { if (views.code.scrollHeight <= views.code.clientHeight + 1 && !wide.matches) scrollBy(0, codeEditor.top(p.from) - stage.offsetHeight - heads.offsetHeight - 60) })
   }
   const short = (text) => { const line = text.replace(/\s+/g, ' '); return line.length > 60 ? `${line.slice(0, 59)}…` : line }
   const context = () => {
@@ -623,7 +657,7 @@ export function playground(kit) {
       })
     } catch (e) { log(t('Could not open:', '開けませんでした:'), String(e.message ?? e)) }
   }
-  tools.append(el('label', { className: 'file' }, t('Open Excel', 'Excel を開く'), input))
+  const opener = (el('label', { className: 'file' }, t('Open Excel', 'Excel を開く'), input))
 
   // ---------------------------------------------------------------- Samples
 
@@ -656,8 +690,10 @@ export function playground(kit) {
     columnKey = null
     file = s.given ?? null
     out.textContent = ''
-    about.textContent = pick(s.about)
+    countLog(0)
+    title.textContent = chosen.textContent = pick(s.title)
     save.disabled = !s.file
+    about.textContent = pick(s.about)
     drawTabs()
     base = baseOf(s)
     const now = kept.get(slot()) ?? base
@@ -673,14 +709,15 @@ export function playground(kit) {
   function drawTabs() {
     const list = samples.includes(current) ? samples : [...samples, current]
     tabs.replaceChildren(...list.map((s) => {
-      const b = button(pick(s.title), () => show(s))
+      const b = button(pick(s.title), () => { show(s); unfold() })
       b.dataset.id = s.id
       b.setAttribute('aria-pressed', String(s === current))
-      return b
+      return s === current ? el('div', {}, b, about) : b
     }))
   }
   const codeHost = el('div', { className: 'editor' }), dataHost = el('div', { className: 'editor' })
-  views.code.append(el('div', { className: 'bar' }, kit.copy(() => wholeCode()), reset), codeHost)
+  codeTools.append(kit.copy(() => wholeCode()), reset)
+  views.code.append(codeHost)
   views.data.append(el('div', { className: 'bar' }, button(t('Write the current rows as code', '表の今の行をコードにする'), writeRows)), el('p', { className: 'hint', textContent: t('Brings cells, merges and formats edited in the grid into the code, up to 200 rows.', '表で直した値、結合、書式をコードに取り込みます。200行までです。') }), dataHost)
   open(tab)
   drawTabs()
@@ -691,10 +728,10 @@ export function playground(kit) {
     show(current)
   }).catch((e) => { problem.hidden = false; problem.textContent = `${t('The code editor could not be loaded.', 'コード欄を読み込めませんでした。')} ${e.message ?? e}` })
 
-  return [el('main', { className: 'demo' },
-    el('h1', { textContent: t('Demo and playground', 'デモとプレイグラウンド') }), tabs, about,
-    el('div', { className: 'play' },
-      el('section', { className: 'show' }, tools, stage, inspector, out),
-      el('section', { className: 'panel' }, heads, problem, ...Object.values(views)))),
+  tools.append(opener)
+  unfold()
+  return [el('main', { className: 'demo' }, picker,
+    el('section', { className: 'show' }, el('div', { className: 'row' }, title, tools), stage, footHeads, foot),
+    el('section', { className: 'panel' }, el('div', { className: 'row' }, heads, ...(wide.matches ? [codeTools] : [])), problem, ...Object.values(views))),
   ]
 }
