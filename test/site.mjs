@@ -7,7 +7,7 @@ import { chromium } from 'playwright'
 import { examples } from '../site/examples.js'
 import { groups, pages } from '../site/pages.js'
 
-const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css' }
+const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png' }
 const server = createServer(async (q, s) => {
   const path = q.url === '/' ? '/index.html' : q.url
   const body = await readFile(join('site-dist', path)).catch(() => null)
@@ -161,6 +161,20 @@ async function tryPlayground(page, at) {
   // A long line stays split, which changes only spaces and the last comma
   const bare = (text) => text.replace(/\s/g, '').replace(/,\}/g, '}')
   assert.equal(bare(await code()), bare(plain), at)
+  await page.locator('#demo-grid [data-item=columnType]').click()
+  await page.locator('.rg-popup .rg-item').first().click()
+  assert.match(await code(), /key: 'jan',[^}]*type: 'text'/, at)
+  await page.locator('#demo-grid [data-item=undo]').click()
+  assert.equal(bare(await code()), bare(plain), at)
+  // Choosing a list without choices offers to add them
+  await tab('columns')
+  await set('columns-type').selectOption(`'select'`)
+  await wait()
+  assert.ok(await page.locator('.inspector .bad').count() > 0, at)
+  await page.locator('[data-name=type] .note button').click()
+  await wait()
+  assert.equal(await page.locator('.inspector .bad').count(), 0, at)
+  assert.match(await code(), /key: 'jan',[^}]*options: \[/, at)
 
   // Typing code. Mistakes keep the last grid, and say where they are
   await type('data', `const data = [{ a: 'typed by hand', b: 2 }]`)
@@ -208,6 +222,8 @@ await Promise.all([['en', 1280], ['ja', 1280], ['en', 360], ['ja', 390]].map(asy
   await page.addInitScript(() => addEventListener('error', (e) => { if (/ResizeObserver/.test(e.message)) reportLoop(e.message) }))
   // The site starts in English, whatever the language of the browser
   await page.goto(`http://localhost:${server.address().port}/`)
+  const icons = await page.evaluate(() => Promise.all([...document.querySelectorAll('link[rel$=icon]')].map(async ({ href }) => { const image = new Image(); image.src = href; await image.decode(); return image.naturalWidth })))
+  assert.equal(icons.length, 3)
   assert.equal(await page.locator('#lang').inputValue(), 'en')
   await page.locator('#lang').selectOption(lang)
   for (const id of ids) {

@@ -8,6 +8,7 @@
 - **Changed:** dates without a format are written to `.xlsx` files as `yyyy-mm-dd`, as on screen, instead of `yyyy/mm/dd`
 - Formats for dates, times, currencies, percent, thousands separators and decimals, written as in Excel: `format: '#,##0.00'`. The toolbar has a list and buttons for them. `numberFormat` of a format sets them for single cells, and `currency` the currency offered first. `.xlsx` files keep them in both directions
 - Heatmaps, bars and icons can be added, changed and removed from the toolbar. `setColumnLook` does the same, and `getState` includes the choices
+- **Shown by default:** users can change the type of a column from the toolbar and the header menu. Values are converted, and undo brings back both. To keep types fixed, set `allowColumnType: false`, or list the types to offer. `setColumnType` does the same from code, and `getState` includes the choices
 - Lines between cells (`gridLines`), stripes (`stripes`), look of headers (`headerStyle`) and space inside cells (`cellPadding`). `writeXlsx` keeps all but the space, which Excel has no setting for
 - Borders have a style and a color in the toolbar, and can be drawn on the inside or one side
 - `maxWidth` of a column, `getColumnWidth`, and `setColumnWidth(key, null)` to return to the settings

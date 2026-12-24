@@ -1,11 +1,11 @@
 import type { Labels } from './labels'
 import type { ToolbarItem } from './types'
 
-export const TOOLBAR_ITEMS: (ToolbarItem | null)[] = ['undo', 'redo', null, 'numberFormat', 'percent', 'comma', 'decimalLess', 'decimalMore', 'visuals', null, 'fontSize', 'bold', 'italic', 'underline', 'color', 'background', 'border', null, 'align', 'merge', null, 'clearFormat']
+export const TOOLBAR_ITEMS: (ToolbarItem | null)[] = ['undo', 'redo', null, 'columnType', 'numberFormat', 'percent', 'comma', 'decimalLess', 'decimalMore', 'visuals', null, 'fontSize', 'bold', 'italic', 'underline', 'color', 'background', 'border', null, 'align', 'merge', null, 'clearFormat']
 
 /** Buttons that open a list of choices */
-const MENUS: ToolbarItem[] = ['numberFormat', 'visuals', 'fontSize', 'color', 'background', 'border', 'align']
-const LETTERS: Partial<Record<ToolbarItem, string>> = { numberFormat: '123', percent: '%', comma: ',', decimalLess: '.0', decimalMore: '.00', fontSize: '11', bold: 'B', italic: 'I', underline: 'U', color: 'A' }
+const MENUS: ToolbarItem[] = ['columnType', 'numberFormat', 'visuals', 'fontSize', 'color', 'background', 'border', 'align']
+const LETTERS: Partial<Record<ToolbarItem, string>> = { columnType: '', numberFormat: '123', percent: '%', comma: ',', decimalLess: '.0', decimalMore: '.00', fontSize: '11', bold: 'B', italic: 'I', underline: 'U', color: 'A' }
 const PATHS: Partial<Record<ToolbarItem, string>> = {
   undo: 'M6 3 3 6l3 3M3 6h6.5a3.5 3.5 0 0 1 0 7H6',
   redo: 'M10 3l3 3-3 3M13 6H6.5a3.5 3.5 0 0 0 0 7H10',
@@ -58,7 +58,7 @@ export class Toolbar {
       b.title = t[item]
       b.setAttribute('aria-label', t[item])
       b.tabIndex = this.buttons.size ? -1 : 0
-      if (LETTERS[item]) b.append(Object.assign(document.createElement('span'), { textContent: LETTERS[item] }))
+      if (LETTERS[item] !== undefined) b.append(Object.assign(document.createElement('span'), { textContent: LETTERS[item] }))
       else b.append(drawing(PATHS[item] ?? ALIGN.left))
       let reopened = false
       if (MENUS.includes(item)) {

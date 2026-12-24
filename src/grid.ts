@@ -1,6 +1,7 @@
 import { addDays, drawCalendar } from './calendar'
 import { Axis } from './axis'
 import { canFormat, cellTypes, formatValue, isEmpty, isNumbers, parseNumber, safeUrl, sameValue, staticOptions, toOption, valueToText } from './cellTypes'
+import { choicesFrom, convertValue, formatFits, hasChoices, readChoices, typeOf, USER_TYPES, withType, type OwnType } from './columnType'
 import { parseTsv, toDelimited } from './clipboard'
 import { compileCondition, operatorsFor } from './conditions'
 import { createFiller } from './fill'
@@ -24,7 +25,7 @@ import { Toolbar, TOOLBAR_ITEMS, type ToolState } from './toolbar'
 import { arrangeTree, type TreeInfo } from './tree'
 import { barOptions, barScale, drawBar, drawIcon, drawLine, FONT_SIZE, heatOptions, heatScale, iconOptions, inkOn, paintHeat, rgbOf } from './visuals'
 import type {
-  CellContext, CellEvent, CellFormat, CellMeta, Change, ChangeSource, Column, ColumnLook, ColumnState, CsvOptions, DataChanges, EditorContext, Filter, FormattedCell, GridEvents, GridOptions, GridState, HeatmapOptions, GroupInfo, HeaderStyle, LineStyle, RowsSync, SelectionStats, InvalidCell, Key, MenuItem, Option, PageState, Range, Row, Sort, ToolbarItem,
+  CellContext, CellEvent, CellFormat, CellMeta, Change, ChangeSource, Column, ColumnLook, ColumnState, ColumnType, ColumnTypeState, CsvOptions, DataChanges, EditorContext, Filter, FormattedCell, GridEvents, GridOptions, GridState, HeatmapOptions, GroupInfo, HeaderStyle, LineStyle, RowsSync, SelectionStats, InvalidCell, Key, MenuItem, Option, PageState, Range, Row, Sort, ToolbarItem,
 } from './types'
 
 interface Pos {
@@ -47,8 +48,8 @@ interface CellInput {
   col: number
   value: unknown
 }
-/** lettered marks columns whose headers are named A, B, C... by position. first holds the settings that a format chosen by the user replaced */
-type FullColumn = Column & { key: Key; title: string; lettered?: boolean; first?: Pick<Column, 'format' | 'formatter' | 'heatmap' | 'bar' | 'icons'> }
+/** lettered marks columns whose headers are named A, B, C... by position. first holds the settings that a format chosen by the user replaced, and own those that another type replaced */
+type FullColumn = Column & { key: Key; title: string; lettered?: boolean; own?: OwnType; first?: Pick<Column, 'format' | 'formatter' | 'heatmap' | 'bar' | 'icons'> }
 
 type ColorName = keyof Labels['colors']
 
@@ -75,6 +76,7 @@ const defaults = {
   allowInsertColumn: true,
   allowRemoveColumn: true,
   allowRenameColumn: true,
+  allowColumnType: true as NonNullable<GridOptions['allowColumnType']>,
   allowMerge: true,
   allowColumnLayout: true,
   allowRowLayout: true,
@@ -781,7 +783,10 @@ export class Grid {
       const given = new Map(options.columns.map((c, i) => [c.key ?? i, c as unknown as Record<string, unknown>]))
       for (const c of this.cols as unknown as Record<string, unknown>[]) {
         const next = given.get(c.key as Key)
-        if (next) for (const k of Object.keys(next)) if (k in c && !same(c[k], next[k]) && same(c[k], next[k], true)) c[k] = next[k]
+        // own keeps functions that are not in use while another type is chosen
+        for (const at of [c, c.own as Record<string, unknown> | undefined]) {
+          if (next && at) for (const k of Object.keys(next)) if (k in at && !same(at[k], next[k]) && same(at[k], next[k], true)) at[k] = next[k]
+        }
       }
       this.indexComputed()
     }
@@ -790,7 +795,7 @@ export class Grid {
 
   /** Current column settings in screen order, including hidden columns */
   getColumns(): Column[] {
-    return this.cols.map(({ lettered, first, ...c }) => {
+    return this.cols.map(({ lettered, first, own, ...c }) => {
       const { title, ...rest } = c
       return lettered ? rest : { ...rest, title }
     })
@@ -895,16 +900,24 @@ export class Grid {
 
   /** Order, visibility, widths and freezing of columns */
   getColumnState(): ColumnState {
-    return { order: this.cols.map((c) => c.key), hidden: [...this.hidden], widths: [...this.widths], fixedCols: this.opts.fixedCols, ...this.pickedLooks(), ...(this.folds.size && { folded: [...this.folds].map((f) => f.split('\n')) }) }
+    return { order: this.cols.map((c) => c.key), hidden: [...this.hidden], widths: [...this.widths], fixedCols: this.opts.fixedCols, ...this.pickedLooks(), ...this.pickedTypes(), ...(this.folds.size && { folded: [...this.folds].map((f) => f.split('\n')) }) }
   }
 
-  /** Restores the result of getColumnState. New columns go to the end, and missing ones are ignored */
+  /** Restores the result of getColumnState. New columns go to the end, and missing ones are ignored. Types are restored without converting values */
   setColumnState(state: Partial<ColumnState>): void {
     this.commitEdit()
     if (state.hidden) this.hidden = new Set(state.hidden)
     if (state.folded) this.folds = new Set(state.folded.map((f) => f.join('\n')))
     if (state.widths) this.widths = new Map(state.widths)
     if (state.fixedCols !== undefined) this.opts.fixedCols = state.fixedCols
+    if (state.types) {
+      const types = new Map(state.types)
+      const to = this.cols.map((c) => {
+        const { type, options } = types.get(c.key) ?? {}
+        return type && type in cellTypes && !c.compute ? withType(c, type, options) : c.own ? withType(c, null) : c
+      })
+      if (!same(to, this.cols)) this.run([this.columnsOp(to)], 'api')
+    }
     if (state.looks) {
       const looks = new Map(state.looks)
       this.lookColumns((c) => ({ format: null, heatmap: null, bar: null, icons: null, ...looks.get(c.key) }), 'api')
@@ -964,6 +977,69 @@ export class Grid {
     const looks = this.cols.flatMap((c): [Key, ColumnLook][] =>
       (c.first ? [[c.key, Object.fromEntries(LOOKS.filter((k) => k in c.first!).map((k) => [k, c[k as keyof ColumnLook] ?? false]))]] : []))
     return looks.length ? { looks } : {}
+  }
+
+  /** Changes the type of a column and converts its values, as one undo step. Values that cannot be read as the new type stay as they are and are marked as errors. null returns to the type in the settings. Without options, 'select' and 'multiselect' use those of the column, or else its values. Returns false if nothing changed. Is part of getColumnState */
+  setColumnType(key: Key, type: ColumnType | null, options?: (string | Option)[]): boolean {
+    return this.retype(new Set([key]), type, options, 'api')
+  }
+
+  private retype(keys: Set<Key>, type: ColumnType | null, options: Column['options'], source: ChangeSource): boolean {
+    this.commitEdit()
+    const { rows } = this.model
+    const { decimal } = this.lang
+    const formats: Op[] = []
+    const changes: Change[] = []
+    let misfits = 0
+    const visual = this.model.view && new Map(this.model.view.map((s, v) => [s, v]))
+    const to = this.cols.map((c, col) => {
+      if (!keys.has(c.key) || c.compute) return c
+      let next = withType(c, type, options)
+      const kind = typeOf(next)
+      if (hasChoices(kind) && !next.options) next = withType(c, type, choicesFrom(this.rawValues(c.key), c, kind, decimal))
+      if (same(next, c)) return c
+      this.autoWidths.delete(c.key)
+      // With rows on a server, the ones that load later would not be converted
+      if (this.opts.remoteData) return next
+      rows.forEach((rowData, s) => {
+        const own = this.model.format(rowData, c.key)
+        if (own?.numberFormat && !formatFits(own.numberFormat, typeOf(c), kind)) {
+          const { numberFormat, ...rest } = own
+          formats.push({ type: 'format', source: s, key: c.key, from: own, to: Object.keys(rest).length ? rest : undefined })
+        }
+        const oldValue = readCell(rowData, c.key)
+        if (isEmpty(oldValue) || (this.opts.formulas && isFormula(oldValue))) return
+        const row = visual ? (visual.get(s) ?? -1) : s
+        const locked = source !== 'api' && (own?.readOnly || this.opts.cells?.({ row, sourceRow: s, col, column: c, rowData })?.readOnly)
+        const newValue = locked ? oldValue : convertValue(oldValue, c, next, decimal)
+        if (!cellTypes[kind].validate(newValue, next)) misfits++
+        if (!sameValue(oldValue, newValue)) changes.push({ row, sourceRow: s, key: c.key, oldValue, newValue })
+      })
+      return next
+    })
+    if (to.every((c, i) => c === this.cols[i])) return false
+    if (misfits && !this.opts.allowInvalid && source !== 'api') {
+      this.notify(this.t.typeRefused(this.t.number(misfits)))
+      return false
+    }
+    if (changes.length && this.opts.beforeChange?.(changes, source) === false) return false
+    this.run([this.columnsOp(to), ...changes.map((c): Op => ({ type: 'set', source: c.sourceRow, key: c.key, from: c.oldValue, to: c.newValue })), ...formats], source)
+    if (misfits && source !== 'api') this.notify(this.t.typeMisfits(this.t.number(misfits)))
+    return true
+  }
+
+  /** Values of a column in the source data, without formulas */
+  private rawValues(key: Key): unknown[] {
+    return this.model.rows.map((r) => (r === PENDING ? null : readCell(r, key))).filter((v) => !this.opts.formulas || !isFormula(v))
+  }
+
+  private pickedTypes(): Pick<ColumnState, 'types'> {
+    const types = this.cols.flatMap((c): [Key, ColumnTypeState][] => {
+      if (!c.own) return []
+      const type = typeOf(c)
+      return [[c.key, { type, ...(hasChoices(type) && Array.isArray(c.options) && c.options !== c.own.options && { options: c.options }) }]]
+    })
+    return types.length ? { types } : {}
   }
 
   /** Finds text in the grid and marks the cells. An empty string clears it */
@@ -2131,12 +2207,12 @@ export class Grid {
 
   /** Adds or removes the toolbar and formula bar to match the options, and moves the grid down to make room */
   private updateBars(): void {
-    const { toolbar, formulaBar, readOnly, allowFormat, allowMerge } = this.opts
+    const { toolbar, formulaBar, readOnly, allowFormat, allowMerge, allowColumnType, remoteData } = this.opts
     // While hidden, keep what was there before
     if (this.root.clientHeight) this.tall = this.root.clientHeight >= BARS_MIN
     const { tall } = this
     const given = !tall || !toolbar || readOnly ? [] : toolbar === true ? TOOLBAR_ITEMS : toolbar
-    const items = given.filter((x) => !x || x === 'undo' || x === 'redo' || (x === 'merge' ? allowMerge : allowFormat))
+    const items = given.filter((x) => !x || x === 'undo' || x === 'redo' || (x === 'merge' ? allowMerge : x === 'columnType' ? allowColumnType && !remoteData : allowFormat))
       .filter((x, i, all) => x || (i > 0 && all[i - 1] && all.slice(i).some(Boolean)))
     const now = items.join()
     if (!this.toolbar || this.toolbarFor !== now) {
@@ -2177,6 +2253,7 @@ export class Grid {
     const column = this.cols[a.col]
     const f = this.model.format(this.model.row(a.row), column.key)
     if (item === 'bold' || item === 'italic' || item === 'underline') return { pressed: !!f?.[item] }
+    if (item === 'columnType') return { text: this.typeName(typeOf(column)), disabled: !this.typesFor(column).length }
     if (item === 'numberFormat') return { disabled: !canFormat(column) }
     if (item === 'visuals') return { disabled: column.type !== 'numeric' || !!column.renderer }
     if (item === 'percent' || item === 'comma' || item === 'decimalLess' || item === 'decimalMore') {
@@ -2205,7 +2282,7 @@ export class Grid {
         setTimeout(() => button.setAttribute('aria-expanded', 'false'))
       })
       button.setAttribute('aria-expanded', 'true')
-      fillMenu(popup, this.formatItems().find((x) => x.id === item)!.items!)
+      fillMenu(popup, (item === 'columnType' ? this.typeChoices(this.selectedCols().map((c) => this.cols[c].key))! : this.formatItems().find((x) => x.id === item)!).items!)
       const box = button.getBoundingClientRect()
       popup.show(box.left, box.bottom + 2, box.height + 4)
       if (byKeyboard) popup.el.querySelector<HTMLElement>('.rg-item:enabled, .rg-color')?.focus()
@@ -4205,8 +4282,8 @@ export class Grid {
     for (const op of ops) {
       if (op.type === 'format' && op.from?.numberFormat !== op.to?.numberFormat) keys.add(op.key)
       if (op.type !== 'columns') continue
-      const formats = new Map((op.from as FullColumn[]).map((c) => [c.key, c.format]))
-      for (const c of op.to as FullColumn[]) if (formats.has(c.key) && formats.get(c.key) !== c.format) keys.add(c.key)
+      const before = new Map((op.from as FullColumn[]).map((c) => [c.key, c]))
+      for (const c of op.to as FullColumn[]) if (before.has(c.key) && !sameText(before.get(c.key)!, c)) keys.add(c.key)
     }
     const jobs = [...keys].flatMap((key) => {
       const values = this.filters.get(key)?.values
@@ -4285,9 +4362,9 @@ export class Grid {
         continue
       }
       if (op.type === 'columns') {
-        const before = new Map(this.cols.map((c) => [c.key, c.format]))
+        const before = new Map(this.cols.map((c) => [c.key, c]))
         this.cols = op.to as FullColumn[]
-        if (this.grouped && this.groupKeys.some((k) => before.has(k) && before.get(k) !== this.cols[this.colIndex(k)]?.format)) stale = true
+        if (this.grouped && this.groupKeys.some((k) => before.has(k) && !sameText(before.get(k)!, this.cols[this.colIndex(k)]))) stale = true
         this.indexComputed()
         this.opts.fixedCols = op.toFixed
         events.push(() => this.emit('columnsChange', this.getColumnState()))
@@ -4421,12 +4498,15 @@ export class Grid {
   private startRename(col: number): void {
     if (this.opts.readOnly || !this.opts.allowRenameColumn || this.cols[col].readOnly) return
     const { key } = this.cols[col]
-    const g = this.geometry()
-    const v = this.view.getBoundingClientRect()
-    const x = v.left + this.screenX(col, g)
     const popup = this.openPopup()
     fillPrompt(popup, this.t.rename, this.titleOf(col), (title) => this.renameColumn(key, title))
-    popup.show(Math.max(v.left, x), v.top + g.headH + 2)
+    this.showUnderHead(popup, col)
+  }
+
+  private showUnderHead(popup: Popup, col: number): void {
+    const g = this.geometry()
+    const v = this.view.getBoundingClientRect()
+    popup.show(Math.max(v.left, v.left + this.screenX(col, g)), v.top + g.headH + 2)
   }
 
   private selectedRows(): number[] {
@@ -5856,6 +5936,8 @@ export class Grid {
         items.push({ id: 'removeColumns', label: t.removeCols, hint: kind === 'cols' ? `${key}-` : '', disabled: !this.canRemoveCols, run: () => this.dropColumns(this.selectedCols(), 'edit') })
       }
     }
+    const types = !locked && kind === 'cols' ? this.typeChoices(this.selectedCols().map((c) => this.cols[c].key)) : null
+    if (types) items.push(null, types)
     if (!locked && !none && o.allowMerge) {
       const r = this.rangeOf(this.selections[this.selections.length - 1])
       const off = !!this.model.view || this.selections.length > 1
@@ -6005,6 +6087,62 @@ export class Grid {
     }
   }
 
+  private typeName(type: ColumnType): string {
+    const { t } = this
+    return type === 'numeric' || type === 'date' || type === 'time' ? t[type] : type === 'datetime' ? t.dateTime : t.types[type]
+  }
+
+  /** Types that the user can choose for a column. Empty if the type cannot be changed */
+  private typesFor(c: FullColumn): ColumnType[] {
+    const { allowColumnType: allowed, readOnly, remoteData, rowId, tree } = this.opts
+    if (readOnly || remoteData || c.readOnly || c.compute || c.renderer || c.editor || c.type === 'password') return []
+    // Other rows and the app refer to these values
+    if (c.key === rowId || (tree && (c.key === tree.id || c.key === tree.parent))) return []
+    const offered = typeof allowed === 'function' ? allowed(c.key) : allowed
+    if (!offered) return []
+    const list = offered === true ? USER_TYPES : offered
+    // The types in use now and at the start are always there, so that the user can go back
+    return [...new Set([...list, ...(list.length ? [typeOf(c), typeOf(c.own ?? c)] : [])])]
+  }
+
+  /** Menu of types for columns. null if none of them can be changed */
+  private typeChoices(keys: Key[]): MenuItem | null {
+    const { t } = this
+    const cols = this.cols.filter((c) => keys.includes(c.key) && this.typesFor(c).length)
+    if (!cols.length) return null
+    const at = this.active && cols.includes(this.cols[this.active.col]) ? this.cols[this.active.col] : cols[0]
+    const now = typeOf(at)
+    const listed = cols.filter((c) => typeOf(c) === now)
+    return {
+      id: 'columnType', label: t.columnType, items: [
+        ...this.typesFor(at).map((type) => ({ id: `type${type[0].toUpperCase()}${type.slice(1)}`, label: this.typeName(type), checked: type === now, run: () => this.pickType(cols.filter((c) => this.typesFor(c).includes(type)), type) })),
+        ...(hasChoices(now) && typeof at.options !== 'function' ? [null, { id: 'editChoices', label: t.editChoices, run: () => this.askChoices(listed, now) }] : []),
+      ],
+    }
+  }
+
+  private pickType(cols: FullColumn[], type: ColumnType): void {
+    const changed = cols.filter((c) => typeOf(c) !== type)
+    // Types with choices ask for them, unless the column already has some
+    const ready = (c: FullColumn) => (type === 'select' && typeof c.options === 'function') || staticOptions(c).length > 0
+    if (hasChoices(type) && !changed.every(ready)) this.askChoices(changed, type)
+    else this.retype(new Set(changed.map((c) => c.key)), type, undefined, 'edit')
+  }
+
+  /** Opens the box with one choice per line, filled with the choices or values of the columns */
+  private askChoices(cols: FullColumn[], type: ColumnType): void {
+    if (!cols.length) return
+    const known = cols.flatMap((c): (string | Option)[] => (Array.isArray(c.options) && c.options.length ? c.options : choicesFrom(this.rawValues(c.key), c, type, this.lang.decimal)))
+    const text = [...new Set(known.map((o) => toOption(o).label))].join('\n')
+    const popup = this.openPopup()
+    popup.el.classList.add('rg-note')
+    fillNote(popup, this.t.editChoices, this.t.save, text, (lines) => {
+      const options = readChoices(lines, known)
+      if (options.length) this.retype(new Set(cols.map((c) => c.key)), type, options, 'edit')
+    }, this.t.choicesHint)
+    this.showUnderHead(popup, this.colIndex(cols[0].key))
+  }
+
   private formatItems(): MenuItem[] {
     const { t } = this
     const key = isMac ? '⌘' : 'Ctrl+'
@@ -6073,6 +6211,7 @@ export class Grid {
     const selected = this.cols.slice(span.left, span.right + 1).map((c) => c.key)
     const popup = this.openPopup()
     popup.el.classList.add('rg-filter')
+    const types = this.typeChoices(selected)
     const items: (MenuItem | null)[] = [
       { id: 'sortAsc', label: t.sortAsc, checked: order === 'asc', run: () => this.askSort({ key, order: 'asc' }) },
       { id: 'sortDesc', label: t.sortDesc, checked: order === 'desc', run: () => this.askSort({ key, order: 'desc' }) },
@@ -6082,6 +6221,7 @@ export class Grid {
       ] : []),
       { id: 'sortNone', label: t.sortNone, disabled: !order, run: () => this.askSort(others.length ? others : null) },
       null,
+      ...(types ? [types, null] : []),
       ...(this.opts.allowColumnLayout ? [
         ...(this.opts.readOnly || column.readOnly || !this.opts.allowRenameColumn ? [] : [{ id: 'rename', label: t.rename, run: () => this.startRename(col) }]),
         { id: 'fitColumn', label: t.fitColumn, run: () => this.fitOrReset(selected) },
@@ -6187,6 +6327,9 @@ function applyHeader(el: HTMLElement, { background, color, bold, italic, align, 
 function newStats(): SelectionStats {
   return { cells: 0, count: 0, numbers: 0, sum: 0, avg: null, min: null, max: null }
 }
+
+/** Whether two settings of a column show values with the same text */
+const sameText = (a: Column, b: Column | undefined): boolean => a.format === b?.format && a.type === b?.type && a.options === b?.options
 
 function stripUndefined<T extends object>(o: T): T {
   return Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined)) as T

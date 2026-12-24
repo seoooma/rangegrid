@@ -83,6 +83,9 @@ export interface Column {
   renderer?: (el: HTMLElement, value: any, ctx: CellContext) => string | void
 }
 
+/** Names of the column types */
+export type ColumnType = NonNullable<Column['type']>
+
 /** Three icons each, listed from high to low: up, side and down for arrows and triangles, green, yellow and red for lights, and check, exclamation and cross for marks */
 export type IconSet = 'arrows' | 'triangles' | 'lights' | 'marks'
 
@@ -292,6 +295,13 @@ export interface ColumnLook {
   icons?: IconSet | IconOptions | false | null
 }
 
+/** A column type that setColumnType or the user chose */
+export interface ColumnTypeState {
+  type: ColumnType
+  /** Choices for 'select' and 'multiselect', if they are not the ones of the columns option */
+  options?: (string | Option)[]
+}
+
 /** Column layout changed by the user. Save it as JSON and restore it with setColumnState */
 export interface ColumnState {
   order: Key[]
@@ -301,6 +311,8 @@ export interface ColumnState {
   fixedCols: number
   /** What setColumnLook or the user changed in the look of columns */
   looks?: [Key, ColumnLook][]
+  /** Types that setColumnType or the user chose. Values are saved in the data, so save both */
+  types?: [Key, ColumnTypeState][]
   /** Folded header groups, as names from the top level down */
   folded?: string[][]
 }
@@ -373,7 +385,7 @@ export interface GroupInfo {
 export type StatusItem = 'rows' | 'checked' | 'count' | 'sum' | 'avg' | 'min' | 'max'
 
 /** A button in the toolbar */
-export type ToolbarItem = 'undo' | 'redo' | 'numberFormat' | 'percent' | 'comma' | 'decimalLess' | 'decimalMore' | 'visuals' | 'fontSize' | 'bold' | 'italic' | 'underline' | 'color' | 'background' | 'border' | 'align' | 'merge' | 'clearFormat'
+export type ToolbarItem = 'undo' | 'redo' | 'columnType' | 'numberFormat' | 'percent' | 'comma' | 'decimalLess' | 'decimalMore' | 'visuals' | 'fontSize' | 'bold' | 'italic' | 'underline' | 'color' | 'background' | 'border' | 'align' | 'merge' | 'clearFormat'
 
 /** Totals of the selection. Group headings and subtotals are not counted */
 export interface SelectionStats {
@@ -485,7 +497,7 @@ export interface GridEvents {
   rowResize: [sourceRow: number, height: number | null]
   /** Columns were added or removed. Use getColumns for the current ones */
   fieldsChange: [change: FieldChange]
-  /** Order, visibility, width, freezing, look or title of columns changed */
+  /** Order, visibility, width, freezing, look, type or title of columns changed */
   columnsChange: [state: ColumnState]
   /** Merged cells changed. Receives all of them */
   mergesChange: [merges: Range[], source: ChangeSource]
@@ -596,6 +608,8 @@ export interface GridOptions extends EventOptions {
   allowRemoveColumn?: boolean
   /** Renaming columns. Users can never rename read-only columns */
   allowRenameColumn?: boolean
+  /** Changing the type of columns by the user, from the toolbar and the menus. An array chooses the types to offer, and a function decides for each column. Users can never change read-only, calculated and password columns, or ones with their own renderer or editor. Off with remoteData and dataSource */
+  allowColumnType?: boolean | ColumnType[] | ((key: Key) => boolean | ColumnType[])
   /** Merged cells to start with, as source row numbers and column positions. Applied again on every setData */
   merges?: Range[]
   /** Merging by the user, from the toolbar, the context menu and with Ctrl+M */

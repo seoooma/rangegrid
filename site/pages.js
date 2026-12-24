@@ -353,7 +353,7 @@ A width dragged by the user stays until they double-click the border, or choose 
 
 ## Remember the layout
 
-\`getState()\` returns the sorting, filters, column order, widths set by hand, and the formats and colors users chose for columns. Save it and pass it back as \`initialState\`.
+\`getState()\` returns the sorting, filters, column order, widths set by hand, and the types, formats and colors users chose for columns. Save it and pass it back as \`initialState\`.
 
 \`\`\`ts
 const saved = localStorage.getItem('orders-view')
@@ -386,7 +386,7 @@ See [Column options](#column-options) for everything a column accepts.
 
 ## 見た目を覚えておく
 
-\`getState()\` は、並べ替え、絞り込み、列の順番、手で変えた幅、利用者が列に付けた表示形式や色分けを返します。保存しておき、\`initialState\` で戻します。
+\`getState()\` は、並べ替え、絞り込み、列の順番、手で変えた幅、利用者が選んだ列の型、表示形式、色分けを返します。保存しておき、\`initialState\` で戻します。
 
 \`\`\`ts
 const saved = localStorage.getItem('orders-view')
@@ -422,6 +422,29 @@ grid.on('filter', save)
 | \`password\` | string | Shown as dots and never copied |
 
 Text that cannot be read as the type is kept and marked as an error, so users can see and fix it. Set \`allowInvalid: false\` to reject it instead.
+
+## Let users change the type
+
+Users change the type of a column from the toolbar, or from the menu of its header. The values are converted, and one undo brings back both the type and the values.
+
+- Values that do not fit the new type, such as \`abc\` as a number, stay as they are and are marked. Numbers that would lose digits, such as \`007\`, stay too. With \`allowInvalid: false\`, the type does not change if any value does not fit
+- Dropdowns and multiple choice ask for the choices. The list starts with the values of the column
+- \`change\` reports the converted values, and \`beforeChange\` can stop them. \`columnsChange\` reports the type
+
+\`allowColumnType\` limits this. Read-only, calculated and password columns never change, nor do columns with their own \`renderer\` or \`editor\`.
+
+\`\`\`ts
+allowColumnType: false // nobody changes types
+allowColumnType: ['text', 'numeric', 'date'] // only these
+allowColumnType: (key) => String(key).startsWith('custom') // only some columns
+\`\`\`
+
+\`setColumnType\` does the same from code. \`getState()\` includes the types and choices. Save the data together with it, since restoring a state does not convert values.
+
+\`\`\`ts
+grid.setColumnType('size', 'select', ['S', 'M', 'L'])
+grid.setColumnType('size', null) // back to the settings of the column
+\`\`\`
 `, `
 \`type\` で、値の編集のしかた、確認、見せ方が決まります。
 
@@ -441,6 +464,29 @@ Text that cannot be read as the type is kept and marked as an error, so users ca
 | \`password\` | 文字列 | 伏せ字で表示し、コピーされない |
 
 その種類として読めない入力は、残したままエラーの印を付けるので、利用者が見て直せます。受け付けないようにするには \`allowInvalid: false\` を指定します。
+
+## 利用者が型を変える
+
+利用者は、ツールバーか見出しのメニューから、列の型を変えられます。値も変換され、1回の「元に戻す」で型と値の両方が戻ります。
+
+- 数値にするときの \`abc\` のように、新しい型に合わない値は、そのまま残って印が付きます。\`007\` のように、数値にすると桁が消える値も残します。\`allowInvalid: false\` では、合わない値が1つでもあれば型を変えません
+- 選択リストと複数選択では、選択肢を聞きます。最初は、列に入っている値が並びます
+- 変換した値は \`change\` で届き、\`beforeChange\` で止められます。型は \`columnsChange\` で届きます
+
+\`allowColumnType\` で制限できます。読み取り専用、計算、パスワードの列と、独自の \`renderer\` や \`editor\` がある列は、いつも変えられません。
+
+\`\`\`ts
+allowColumnType: false // 型を変えさせない
+allowColumnType: ['text', 'numeric', 'date'] // この型だけ
+allowColumnType: (key) => String(key).startsWith('custom') // 一部の列だけ
+\`\`\`
+
+コードからは \`setColumnType\` で同じことができます。\`getState()\` には型と選択肢が入ります。状態を戻しても値は変換しないので、データも一緒に保存してください。
+
+\`\`\`ts
+grid.setColumnType('size', 'select', ['S', 'M', 'L'])
+grid.setColumnType('size', null) // 列の設定に戻す
+\`\`\`
 `],
   },
   'number-formats': {

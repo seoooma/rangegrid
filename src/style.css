@@ -317,6 +317,7 @@
 .rg-secret { -webkit-text-security: disc; }
 .rg-tip { position: fixed; z-index: 1001; max-width: 260px; padding: 8px 10px; background: var(--rg-bg); color: var(--rg-ink); border: 1px solid var(--rg-line); border-radius: 6px; box-shadow: var(--rg-shadow); white-space: pre-wrap; overflow-wrap: anywhere; pointer-events: none; }
 .rg-note { width: 250px; }
+.rg-note .rg-hint { margin: 0; padding: 4px 6px 6px; font-size: 0.9em; color: var(--rg-head-ink); }
 .rg-note textarea { resize: vertical; display: block; }
 .rg-search[hidden], .rg-sub[hidden] { display: none; }
 .rg-sub { margin-left: 10px; border-left: 2px solid var(--rg-line); }
@@ -409,8 +410,10 @@
 .rg-toolbar button[aria-disabled='true'] > * { opacity: 0.35; }
 .rg-toolbar button:focus-visible { outline: 2px solid var(--rg-accent); outline-offset: -3px; }
 .rg-toolbar [data-item='fontSize'] { width: 46px; padding-right: 10px; font-size: 13px; font-variant-numeric: tabular-nums; }
-.rg-toolbar [data-item='fontSize']::after, .rg-toolbar [data-item='numberFormat']::after { content: ''; position: absolute; right: 9px; top: calc(50% - 4px); width: 5px; height: 5px; border: solid currentColor; border-width: 0 1.4px 1.4px 0; transform: rotate(45deg); }
+.rg-toolbar [data-item='fontSize']::after, .rg-toolbar [data-item='numberFormat']::after, .rg-toolbar [data-item='columnType']::after { content: ''; position: absolute; right: 9px; top: calc(50% - 4px); width: 5px; height: 5px; border: solid currentColor; border-width: 0 1.4px 1.4px 0; transform: rotate(45deg); }
 .rg-toolbar [data-item='numberFormat'] { width: 46px; padding-right: 10px; font-size: 13px; }
+.rg-toolbar [data-item='columnType'] { width: 104px; padding: 0 20px 0 9px; justify-items: start; font-size: 13px; }
+.rg-toolbar [data-item='columnType'] span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; line-height: 1.4; }
 .rg-toolbar [data-item='percent'], .rg-toolbar [data-item='decimalLess'], .rg-toolbar [data-item='decimalMore'] { font-size: 13px; }
 .rg-toolbar [data-item='comma'] { font-size: 20px; font-weight: 700; }
 .rg-toolbar [data-item='comma'] span { margin-top: -10px; }
