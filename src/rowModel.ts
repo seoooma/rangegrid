@@ -41,6 +41,16 @@ export function readCell(row: Row, key: Key): unknown {
 
 const UNSAFE = new Set(['__proto__', 'constructor', 'prototype'])
 
+/** Whether a value can be put at the key. Text on the way that cannot be opened, because it is cut short or would lose digits, has to stay as it is */
+export function canWrite(row: Row, key: Key): boolean {
+  if (!isPath(row, key)) return true
+  let at: unknown = row
+  return key.split('.').slice(0, -1).every((k) => {
+    at = openJson(Object.hasOwn(Object(at), k) ? (at as Bag)[k] : undefined)
+    return typeof at !== 'string' || !/^\s*[[{]/.test(at)
+  })
+}
+
 /** Copies the objects on the way to a nested value, so that the given data is not changed. Text that holds JSON stays text */
 export function writeCell(row: Row, key: Key, value: unknown): void {
   if (!isPath(row, key)) {
@@ -48,7 +58,7 @@ export function writeCell(row: Row, key: Key, value: unknown): void {
     return
   }
   const path = key.split('.')
-  if (path.some((k) => UNSAFE.has(k))) return
+  if (path.some((k) => UNSAFE.has(k)) || !canWrite(row, key)) return
   const put = (at: Bag, i: number): void => {
     const k = path[i]
     if (i === path.length - 1) {
@@ -56,8 +66,6 @@ export function writeCell(row: Row, key: Key, value: unknown): void {
       return
     }
     const inner = openJson(at[k])
-    // Text that cannot be opened, because it is cut short or would lose digits, stays as it is
-    if (typeof inner === 'string' && /^\s*[[{]/.test(inner)) return
     const copy = (Array.isArray(inner) ? inner.slice() : inner && typeof inner === 'object' ? { ...inner } : {}) as Bag
     put(copy, i + 1)
     at[k] = typeof at[k] === 'string' && inner !== at[k] ? JSON.stringify(copy) : copy

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { cellTypes, valueToText } from '../src/cellTypes'
-import { columnsFrom, listOf, openJson } from '../src/json'
-import { readCell, writeCell } from '../src/rowModel'
+import { columnsFrom, listColumns, listOf, openJson } from '../src/json'
+import { canWrite, readCell, writeCell } from '../src/rowModel'
 
 describe('columns made from data', () => {
   it('spreads objects, and keeps lists in cells', () => {
@@ -13,6 +13,11 @@ describe('columns made from data', () => {
   })
   it('reads text that holds JSON', () => {
     expect(columnsFrom([{ p: '{"a":1,"l":[{"b":2}]}' }], ['p.l'])).toEqual([{ key: 'p.a', title: 'a', group: 'p', type: 'numeric' }])
+  })
+  it('keeps a column for a list that the detail cannot show', () => {
+    expect(columnsFrom([{ l: '[{"id":12345678901234567890}]' }, { l: [{ id: 1 }] }], ['l'])).toEqual([{ key: 'l', type: 'json' }])
+    expect(columnsFrom([{ l: '[{"id":1' }], ['l'])).toEqual([{ key: 'l' }])
+    expect(columnsFrom([{ l: [] }, { l: null }], ['l'])).toEqual([])
   })
   it('keeps what a key cannot reach, and lists by id, in one cell', () => {
     const byId = Object.fromEntries(Array.from({ length: 101 }, (_, i) => [`k${i}`, i]))
@@ -42,6 +47,7 @@ it('leaves text alone if a number in it would lose digits', () => {
   const p = '{"id":12345678901234567890,"n":1}'
   const row = { p }
   expect([openJson(p), readCell(row, 'p.n'), cellTypes.json.parse(p, {}), cellTypes.json.validate(p, {})]).toEqual([p, undefined, p, true])
+  expect([canWrite(row, 'p.n'), canWrite(row, 'p'), canWrite({ p: '{"n":1}' }, 'p.n'), canWrite({ p: null }, 'p.n'), canWrite({}, 'p.q.n')]).toEqual([false, true, true, true, true])
   writeCell(row, 'p.n', 2)
   expect(row.p).toBe(p)
   expect(columnsFrom([row])).toEqual([{ key: 'p' }])
@@ -55,6 +61,13 @@ it('turns lists into rows and back', () => {
   expect(back('[{"a":1}]')).toEqual([[{ a: 1 }], '[{"a":1}]'])
   expect(back({ a: 1 })).toEqual([[{ a: 1 }], { a: 1 }])
   expect([listOf(null), listOf('x'), listOf(3)]).toEqual([null, null, null])
+})
+
+it('gives lists of arrays and plain values columns that keep their types', () => {
+  const columns = (v: unknown) => listColumns(listOf(v), 'l')
+  expect(columns([['a', 1], ['b', 2, true]])).toEqual([{ key: 0 }, { key: 1, type: 'numeric' }, { key: 2, type: 'checkbox' }])
+  expect(columns([1, null, 2])).toEqual([{ key: 0, title: 'l', type: 'numeric' }])
+  expect([columns([{ a: 1 }]), columns([]), columns(null)]).toEqual([undefined, undefined, undefined])
 })
 
 it('type json', () => {

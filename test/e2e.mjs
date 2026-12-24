@@ -944,6 +944,18 @@ await test('JSON: edit a cell as JSON, keep text as text, and refuse edits of a 
   await run(() => { grid.toggleDetail(0) }); await settle(); await settle(); const two = page.locator('.rg-rows .rg-pane-main .rg-cell', { hasText: /^2$/ }); await two.click(); await page.keyboard.type('7'); await press('Enter'); assert.equal(await run(() => grid.getData()[0].l), '[1,7]')
   await run(() => { refuse = true }); await page.locator('.rg-rows .rg-pane-main .rg-cell', { hasText: /^7$/ }).click(); await page.keyboard.type('8'); await press('Enter'); assert.equal(await run(() => grid.getData()[0].l), '[1,7]'); assert.match(await page.locator('.rg-rows').textContent(), /7/)
 })
+await test('JSON: an open list takes over new options, locks and values of another shape', async () => {
+  await mount(() => { window.lock = false; return { data: [{ id: 1, l: [['a', 1], ['b', 2]] }], columns: [{ key: 'id' }, { key: 'l', type: 'json', readOnly: () => lock }], detail: { rows: 'l' } } })
+  const inner = page.locator('.rg-rows'); const cell = (text) => inner.locator('.rg-pane-main .rg-cell', { hasText: text }); const list = () => run(() => grid.getData()[0].l)
+  await run(() => grid.toggleDetail(0)); await settle(); await settle(); await cell(/^2$/).click(); await page.keyboard.type('5'); await press('Enter'); assert.deepEqual(await list(), [['a', 1], ['b', 5]])
+  await cell(/^b$/).click(); await page.keyboard.type('typed'); await run(() => grid.updateOptions({ readOnly: true, theme: 'dark' })); await settle(); await settle(); assert.deepEqual([await list(), await inner.getAttribute('data-theme')], [[['a', 1], ['typed', 5]], 'dark'])
+  await cell(/^typed$/).click(); await page.keyboard.type('x'); await press('Enter'); assert.equal((await list())[1][0], 'typed')
+  await run(() => { grid.updateOptions({ readOnly: false }); lock = true; grid.refresh() }); await settle(); await settle(); await cell(/^typed$/).click(); await page.keyboard.type('x'); await press('Enter'); assert.equal((await list())[1][0], 'typed')
+  await run(() => { lock = false; grid.setValue(0, 'l', ['p', 'q']) }); await settle(); await settle(); assert.deepEqual(await inner.locator('.rg-pane-main .rg-cell').allTextContents(), ['p', 'q']); await cell(/^q$/).click(); await page.keyboard.type('r'); await press('Enter'); assert.deepEqual(await list(), ['p', 'r'])
+  await cell(/^p$/).click(); await page.keyboard.type('late'); await run(() => grid.setValue(0, 'l', [{ x: 1 }, { x: 2 }])); await settle(); await settle(); assert.deepEqual([await list(), await inner.locator('.rg-pane-main .rg-cell').allTextContents()], [[{ x: 1 }, { x: 2 }], ['1', '2']])
+  await run(() => { grid.updateOptions({ beforeChange: () => false }) }); await cell(/^2$/).click(); await page.keyboard.type('9'); await press('Enter'); assert.deepEqual(await list(), [{ x: 1 }, { x: 2 }])
+  await run(() => grid.undo()); await settle(); await settle(); assert.deepEqual(await inner.locator('.rg-pane-main .rg-cell').allTextContents(), ['p', 'r'])
+})
 const served = (extra = '') => page.evaluate(async (extra) => {
   const { Grid } = await import('./index.js'); grid.destroy(); window.calls = []; window.fail = 0
   window.grid = new Grid(document.getElementById('grid'), {

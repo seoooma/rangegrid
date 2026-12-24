@@ -76,8 +76,9 @@ export function columnsFrom(rows: readonly Row[], skip: readonly Key[] = []): Co
   const walk = (objects: Record<string, unknown>[], path: string[]) => {
     for (const name of new Set(objects.flatMap((o) => Object.keys(o)))) {
       const key = [...path, name].join('.')
-      if (skip.includes(key)) continue
       const values = objects.map((o) => openJson(o[name])).filter((v) => v !== null && v !== undefined && v !== '')
+      // A value that cannot be shown as a list needs a column, or nobody would see it
+      if (skip.includes(key) && values.every((v) => typeof v === 'object')) continue
       const add = (type?: Column['type']) => columns.push({ key, ...(path.length && { title: name, group: path.join('.') }), ...(type && { type }) })
       if (!values.length) add()
       else if (values.every(isPlain)) {
@@ -92,7 +93,7 @@ export function columnsFrom(rows: readonly Row[], skip: readonly Key[] = []): Co
 }
 
 /** The rows to show for a list in a cell, and how to turn them back into the value. An object is shown as one row. null if there is nothing to show */
-export function listOf(value: unknown): { rows: Row[]; single: boolean; type?: Column['type']; plain?: boolean; back: (rows: Row[]) => unknown } | null {
+export function listOf(value: unknown): { rows: Row[]; single: boolean; plain?: boolean; back: (rows: Row[]) => unknown } | null {
   const open = openJson(value)
   const text = typeof value === 'string'
   const pack = (v: unknown) => (text ? JSON.stringify(v) : v)
@@ -100,5 +101,15 @@ export function listOf(value: unknown): { rows: Row[]; single: boolean; type?: C
   if (!Array.isArray(open)) return null
   if (open.every((x) => Array.isArray(x) || isPlain(x))) return { rows: open as Row[], single: false, back: pack }
   // Plain values, such as names, become rows with one column
-  return { rows: open.map((x) => [x]), single: false, plain: true, type: typeFor(open.filter((x) => x !== null)), back: (rows) => pack(rows.map((r) => (r as unknown[])[0] ?? null)) }
+  return { rows: open.map((x) => [x]), single: false, plain: true, back: (rows) => pack(rows.map((r) => (r as unknown[])[0] ?? null)) }
+}
+
+/** Columns for a list whose rows are arrays, with types so that numbers stay numbers when edited. title names the column of a list of plain values. undefined for objects, which name their own columns */
+export function listColumns(list: ReturnType<typeof listOf>, title: string): Column[] | undefined {
+  if (!list?.rows.length || !list.rows.every((r) => Array.isArray(r))) return undefined
+  const rows = list.rows as unknown[][]
+  return Array.from({ length: rows.reduce((n, r) => Math.max(n, r.length), 0) }, (_, key) => {
+    const type = typeFor(rows.map((r) => r[key]).filter((v) => v !== null && v !== undefined))
+    return { key, ...(list.plain && { title }), ...(type && { type }) }
+  })
 }
