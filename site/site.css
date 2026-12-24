@@ -122,9 +122,18 @@ output:empty{display:none}
 .view[hidden],.problem[hidden],.used[hidden],.setting[hidden]{display:none}
 .view>.hint{margin:0;padding-bottom:10px;font-size:13px}
 .view>.bar{margin-bottom:8px}.view>.bar button{min-height:36px;font-size:14px}
-#view-code:not([hidden]),#view-data:not([hidden]){display:flex;flex-direction:column}
+.settings{flex:1;min-height:0;display:flex;flex-direction:column}.settings[hidden]{display:none}
+.kinds{flex:none;display:flex;gap:4px;padding:6px 10px;background:var(--code);border-bottom:1px solid var(--line)}
+.kinds button{min-height:34px;padding:0 14px;border:0;background:none;font-size:14px}
+.kinds button[aria-selected=true]{background:var(--bg);box-shadow:0 0 0 1px var(--line);color:var(--blue);font-weight:700}
+#view-code:not([hidden]){display:flex;flex-direction:column}
+.view .data-box{flex:none;max-height:50%;overflow:auto;border:0;border-bottom:1px solid var(--line)}
+.data-box summary{position:sticky;top:0;z-index:2;background:var(--bg);padding-inline:12px 14px}.data-box summary code{min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;background:none;padding:0;font-size:13px;font-weight:400;color:var(--sub)}
+.data-box summary b,.view .data-box summary span{flex:none}
+.data-box .editor{border-top:1px solid var(--line)}.data-box .cm-editor{height:auto}
+.data-box .bar{margin:0;padding:0 8px 8px;gap:2px 4px}.data-box .hint{margin:0;padding:0 10px;font-size:13px}
 #view-code{padding:0}
-.editor{flex:1;overflow:hidden}#view-data .editor{margin:0 -14px -12px;border-top:1px solid var(--line)}
+.editor{flex:1;overflow:hidden}
 .cm-editor{height:100%;background:var(--code);color:var(--ink);font-size:13.5px}
 .cm-editor.cm-focused{outline:2px solid var(--blue);outline-offset:-2px}
 .cm-editor .cm-scroller{font-family:ui-monospace,Menlo,Consolas,monospace;line-height:1.6}
@@ -200,15 +209,16 @@ input[type=color]{width:46px;height:36px;padding:2px;background:var(--bg);border
   .panel .row{padding-inline:0;position:sticky;top:0;background:var(--bg);z-index:5;border-top:1px solid var(--line);margin-top:0;overflow-x:auto;scrollbar-width:none}
   .problem{position:relative}
   .view{overflow:visible}
-  .cm-editor{height:auto}.editor{min-height:200px;overflow:visible}
+  .cm-editor{height:auto}.editor{min-height:200px;overflow:visible}.data-box .editor{min-height:0}.view .data-box{max-height:50vh}
+  .settings{display:block}.kinds{position:sticky;top:48px;z-index:4}.kinds button{min-height:44px;padding:0 18px}
   .top:has(~#page .demo){position:static}
 }
 /* While the lists scroll, the grid stays in view. Not while typing, where the keyboard needs the room.
    Relative and not static, because the grid places its parts from this box */
 @media(max-width:1100px) and (min-height:560px){
   .show .stage{position:sticky;top:0;z-index:10}
-  .panel .row{top:max(300px,44vh)}
-  .demo:has(.cm-focused,input[type=number]:focus,input[type=text]:focus,input[type=search]:focus):not(:has(.stage :focus)) :is(.stage,.panel .row){position:relative;top:auto}
+  .panel .row{top:max(300px,44vh)}.kinds{top:calc(max(300px,44vh) + 48px)}
+  .demo:has(.cm-focused,input[type=number]:focus,input[type=text]:focus,input[type=search]:focus):not(:has(.stage :focus)) :is(.stage,.panel .row,.kinds){position:relative;top:auto}
 }
 @media(pointer:coarse){.cm-editor,.find input[type=search],.setting select,.setting input[type=number],.setting input[type=text]{font-size:16px}.tools>*,.small,.chip,.foot-heads button,.view>.bar button{min-height:44px}.inspector select{min-height:44px;font-size:16px}}
 
