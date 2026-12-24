@@ -101,9 +101,11 @@ export function Orders() {
 }
 \`\`\`
 
-## Keep data and columns stable
+## Keep data stable
 
-The grid reloads when the reference of \`data\` or \`columns\` changes, which clears the selection and undo history. Define them outside the component, or with \`useState\` or \`useMemo\`. Do not put every edit back into \`data\`: read the content with \`getData()\` or \`getChanges()\` when you save. Event handlers can change on every render.
+The grid reloads when the reference of \`data\` changes, which clears the selection and undo history. Define it outside the component, or with \`useState\` or \`useMemo\`. Do not put every edit back into \`data\`: read the content with \`getData()\` or \`getChanges()\` when you save.
+
+Other props are compared by content, so \`columns\` and event handlers can be written inside the component. Columns whose content did change are loaded again, which clears the selection, sorting and undo history.
 
 ## Next.js
 
@@ -132,9 +134,11 @@ export function Orders() {
 }
 \`\`\`
 
-## data と columns は作り直さない
+## data は作り直さない
 
-\`data\` か \`columns\` の参照が変わると読み込み直すので、選択と「元に戻す」の履歴が消えます。部品の外に書くか、\`useState\` や \`useMemo\` で持ってください。編集のたびに \`data\` へ書き戻す必要はありません。保存するときに \`getData()\` か \`getChanges()\` で読み出します。イベントの関数は、描画のたびに変わっても構いません。
+\`data\` の参照が変わると読み込み直すので、選択と「元に戻す」の履歴が消えます。部品の外に書くか、\`useState\` や \`useMemo\` で持ってください。編集のたびに \`data\` へ書き戻す必要はありません。保存するときに \`getData()\` か \`getChanges()\` で読み出します。
+
+ほかの props は中身で比べるので、\`columns\` やイベントの関数は部品の中に書いても構いません。\`columns\` の中身が変わったときは読み込み直し、選択、並べ替え、「元に戻す」の履歴が消えます。
 
 ## Next.js
 
@@ -165,7 +169,7 @@ const columns: Column[] = [{ key: 'name', title: 'Item' }, { key: 'qty', title: 
 </template>
 \`\`\`
 
-The grid reloads when \`data\` or \`columns\` is replaced with a new array. Changing an item inside the array has no effect: use \`setValue\` or \`syncRows\` for that.
+The grid reloads when \`data\` is replaced with a new array, or when the content of \`columns\` changes. Changing an item inside the array has no effect: use \`setValue\` or \`syncRows\` for that.
 `, `
 \`rangegrid/vue\` の \`DataGrid\` を使います。設定は props で、イベントは \`@\` で受け取り、[メソッド](#methods)は \`ref.value.grid\` から呼びます。Vue 3.3 以上が必要です。
 
@@ -188,7 +192,7 @@ const columns: Column[] = [{ key: 'name', title: '品名' }, { key: 'qty', title
 </template>
 \`\`\`
 
-\`data\` か \`columns\` を新しい配列に差し替えると読み込み直します。配列の中身を書き換えても反映しないので、\`setValue\` か \`syncRows\` を使ってください。
+\`data\` を新しい配列に差し替えるか、\`columns\` の中身が変わると読み込み直します。配列の中身を書き換えても反映しないので、\`setValue\` か \`syncRows\` を使ってください。
 `],
   },
   angular: {

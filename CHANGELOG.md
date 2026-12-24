@@ -13,6 +13,12 @@
 - `maxWidth` of a column, `getColumnWidth`, and `setColumnWidth(key, null)` to return to the settings
 - Items of the context menu are lower with a mouse, and stay 44 pixels high on touch screens
 - Fixed `updateOptions` ignoring changes of `minSpareRows`, `minRows` and `sidePanel`
+- React and Vue: settings other than `data` are compared by content. `columns` written inside a component no longer clear the selection, sorting, widths and typing on every render
+- Fixed "ResizeObserver loop completed with undelivered notifications", and the horizontal scroll bar that appeared for a moment, when columns fill the width (`stretchCols`) and a vertical scroll bar comes or goes
+- Resizing the grid draws only the cells that come into view, unless the columns fill the width
+- Rows in view stay in place when a new width wraps their text differently, and the cell being edited stays in view when the grid gets lower
+- Hiding and showing the grid, as in tabs and dialogs, keeps the toolbar. Automatic widths of a grid created while hidden are right once it is shown
+- Lists, calendars and menus follow the grid when the page scrolls or the window changes size
 
 ## 0.9.0
 

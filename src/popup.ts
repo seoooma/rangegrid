@@ -15,8 +15,17 @@ export class Popup {
   private outside = (e: Event) => {
     if (!this.el.contains(e.target as Node)) this.close()
   }
+  /** Where show placed it, measured from the corner of the grid */
+  private place: { x: number; y: number; flip: number } | null = null
 
-  constructor(host: HTMLElement, private onClose: (byKeyboard: boolean) => void) {
+  /** Moves along with the grid when the page scrolls or changes size */
+  follow = (): void => {
+    if (!this.place) return
+    const { left, top } = this.host.getBoundingClientRect()
+    this.show(left + this.place.x, top + this.place.y, this.place.flip)
+  }
+
+  constructor(private host: HTMLElement, private onClose: (byKeyboard: boolean) => void) {
     host.append(this.el)
     this.el.addEventListener('mousedown', (e) => {
       if (!(e.target instanceof HTMLInputElement)) e.preventDefault()
@@ -26,10 +35,19 @@ export class Popup {
       if (e.key === 'Escape') this.close(true)
     })
     document.addEventListener('pointerdown', this.outside, true)
+    document.addEventListener('scroll', this.onScroll, true)
+    addEventListener('resize', this.follow)
+  }
+
+  private onScroll = (e: Event) => {
+    // Scrolling inside the popup or the grid does not move the grid
+    if (!this.host.contains(e.target as Node)) this.follow()
   }
 
   /** Places it below (x, y), or above y - flip if it does not fit below */
   show(x: number, y: number, flip = 0): void {
+    const host = this.host.getBoundingClientRect()
+    this.place = { x: x - host.left, y: y - host.top, flip }
     const { offsetWidth: w, offsetHeight: ht } = this.el
     const left = Math.max(4, Math.min(x, innerWidth - w - 4))
     const top = y + ht + 4 <= innerHeight ? y : Math.max(4, y - flip - ht)
@@ -46,6 +64,8 @@ export class Popup {
   close(byKeyboard = false): void {
     if (!this.el.isConnected) return
     document.removeEventListener('pointerdown', this.outside, true)
+    document.removeEventListener('scroll', this.onScroll, true)
+    removeEventListener('resize', this.follow)
     this.el.remove()
     this.onClose(byKeyboard)
   }

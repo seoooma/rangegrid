@@ -85,8 +85,9 @@ export class RowModel {
   }
 
   /** Forgets the heights found from the content */
-  unfit(): void {
-    this.fitted.clear()
+  /** keep leaves the old heights as estimates until each row is measured again, so that the rows in view stay in place */
+  unfit(keep = false): void {
+    if (!keep) this.fitted.clear()
     this.measured = new WeakSet()
   }
 
