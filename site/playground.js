@@ -401,7 +401,7 @@ export function playground(kit) {
         amount.oninput = () => { if (amount.value !== '' && amount.validity.valid) put(String(Number(amount.value))) }
         extra.push(amount)
       }
-      const own = new Option(t('Written in the code', 'コードに書いた値'), 'own')
+      const own = new Option(t('In the code', 'コードに書いた値'), 'own')
       const flat = (s) => s?.replace(/\s+/g, ' ')
       input.onchange = () => {
         if (input.value === 'number') { amount.hidden = false; amount.focus() } else if (input.value !== 'own') put(input.value || null)
