@@ -304,7 +304,7 @@ function home() {
   ]
 }
 
-const demo = () => playground({ t, lang, el, logger, download, theme, source: sourceOf, copy: copyButton, cleanup: (fn) => cleanup.push(fn) })
+const demo = () => playground({ t, lang, el, logger, download, theme, source: sourceOf, store, copy: copyButton, cleanup: (fn) => cleanup.push(fn) })
 
 // ---------------------------------------------------------------- Switching pages
 
