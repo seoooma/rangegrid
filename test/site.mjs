@@ -119,7 +119,8 @@ async function tryPlayground(page, at) {
   await wait()
   assert.match(await code(), /heatmap: \{ min: 0, max: 2000 \}/, at)
 }
-const browser = await chromium.launch({ executablePath: process.env.CHROME })
+// Scroll bars that take up space, as on most desktops
+const browser = await chromium.launch({ executablePath: process.env.CHROME, ignoreDefaultArgs: ['--hide-scrollbars'] })
 const ids = ['home', 'demo', ...groups.flatMap((g) => g.pages)]
 await Promise.all([['en', 1280], ['ja', 1280], ['en', 360], ['ja', 390]].map(async ([lang, width]) => {
   const context = await browser.newContext({ viewport: { width, height: 800 }, locale: lang, hasTouch: width < 500, permissions: ['clipboard-read', 'clipboard-write'] })
@@ -127,6 +128,9 @@ await Promise.all([['en', 1280], ['ja', 1280], ['en', 360], ['ja', 390]].map(asy
   page.setDefaultTimeout(8000)
   const errors = []
   page.on('pageerror', (e) => errors.push(String(e)))
+  // The browser reports this one only to the page itself
+  await page.exposeFunction('reportLoop', (message) => errors.push(message))
+  await page.addInitScript(() => addEventListener('error', (e) => { if (/ResizeObserver/.test(e.message)) reportLoop(e.message) }))
   // The site starts in English, whatever the language of the browser
   await page.goto(`http://localhost:${server.address().port}/`)
   assert.equal(await page.locator('#lang').inputValue(), 'en')

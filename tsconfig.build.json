@@ -1,5 +1,5 @@
 {
   "extends": "./tsconfig.json",
-  "compilerOptions": { "declaration": true, "emitDeclarationOnly": true, "rootDir": "src", "outDir": "dist" },
+  "compilerOptions": { "declaration": true, "stripInternal": true, "emitDeclarationOnly": true, "rootDir": "src", "outDir": "dist" },
   "include": ["src"]
 }

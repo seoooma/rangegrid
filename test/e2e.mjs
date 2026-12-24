@@ -1187,6 +1187,85 @@ await test('API: spare rows and the side panel can be turned on later', async ()
   await mount(() => ({ data: [{ a: 1 }] })); await run(() => grid.updateOptions({ minSpareRows: 2, sidePanel: 'filters' })); assert.equal(await run(() => grid.rowCount), 3); assert.ok(await page.locator('.rg-sidebody').isVisible())
   await run(() => grid.updateOptions({ sidePanel: 'columns' })); assert.equal(await page.locator('.rg-sidetabs [aria-expanded=true]').textContent(), '列')
 })
+await test('React: columns written inside the component keep the selection, widths, sorting and typing on every render', async () => {
+  await page.goto(base + '/react.html#inline'); await page.reload(); await page.waitForSelector('.rg-cell'); await settle()
+  await run(() => { api.setColumnWidth('a', 133); api.setSort([{ key: 'a', order: 'desc' }]); api.select({ top: 1, left: 0 }); api.focus() })
+  await page.keyboard.type('typing'); await run(() => setN(5)); await settle()
+  assert.deepEqual(await run(() => [api.isEditing, document.activeElement.value, api.getColumnWidth('a'), api.getSort().length, api.getSelection()[0]?.top, api.getText(0, 'a')]), [true, 'typing', 133, 1, 1, 'y5'])
+  // A real change is still applied
+  await run(() => setN(10)); await settle(); assert.equal(await run(() => api.getColumnTitle('a')), 'B')
+})
+// Headless browsers hide scroll bars unless told otherwise, and these problems only show with bars that take up space
+const withBars = async (fn) => {
+  const own = await chromium.launch({ executablePath: process.env.CHROME, ignoreDefaultArgs: ['--hide-scrollbars'] })
+  try {
+    const p = await own.newPage({ viewport: { width: 1000, height: 700 } })
+    await p.addInitScript(() => { window.loops = 0; addEventListener('error', (e) => { if (/ResizeObserver/.test(e.message)) loops++ }) })
+    await p.goto(base); await p.waitForFunction(() => window.grid)
+    await p.evaluate(async () => {
+      window.frames2 = async (n = 3) => { for (let i = 0; i < n; i++) await new Promise(requestAnimationFrame) }
+      window.make = async (options) => { const { Grid } = await import('./index.js'); grid.destroy(); window.host = document.getElementById('grid'); host.style.cssText = 'width:900px;height:500px;max-width:none'; window.grid = new Grid(host, options); window.box = host.querySelector('.rg-scroll') }
+      await frames2(); loops = 0
+    })
+    await fn(p); assert.equal(await p.evaluate(() => loops), 0, 'ResizeObserver loop')
+  } finally { await own.close() }
+}
+await test('size: columns that fill the width leave room for the scroll bar at once, without a ResizeObserver loop', async () => withBars(async (p) => {
+  const r = await p.evaluate(async () => {
+    const rows = (n) => Array.from({ length: n }, (_, i) => ({ a: i, b: 'some words that wrap in a narrow cell '.repeat(3) }))
+    const out = []; const over = () => out.push(box.scrollWidth - box.clientWidth)
+    for (const stretchCols of ['all', 'last']) {
+      await make({ data: rows(300), stretchCols, columns: [{ key: 'a' }, { key: 'b', wrap: true }] }); over(); await frames2(); over()
+      grid.setData(rows(2)); over(); await frames2(); over()
+      for (let i = 0; i < 40; i++) { host.style.width = `${900 - i * 11}px`; host.style.height = `${500 - i * 9}px`; await frames2(1) }
+      await frames2(); over()
+    }
+    // Rows that only turn out to be tall when drawn bring the scroll bar
+    await make({ data: rows(9), stretchCols: 'all', columns: [{ key: 'a' }, { key: 'b', wrap: true, maxWidth: 200 }] })
+    for (let w = 350; w < 900; w += 7) { host.style.width = `${w}px`; await frames2(2); over() }
+    return out
+  })
+  assert.deepEqual([...new Set(r)], [0])
+}))
+await test('size: resizing draws only the cells that come into view', async () => withBars(async (p) => {
+  const r = await p.evaluate(async () => {
+    let painted = 0; await make({ data: Array.from({ length: 300 }, (_, i) => ({ a: i, b: 'b' })), cells: () => { painted++; return {} } }); await frames2(); painted = 0
+    host.style.height = '400px'; await frames2(); const less = painted; host.style.height = '456px'; await frames2(); return [less, painted > 0 && painted < 20]
+  })
+  assert.deepEqual(r, [0, true])
+}))
+await test('size: hiding and showing keeps the position and the toolbar, and a grid made while hidden measures its columns', async () => withBars(async (p) => {
+  const r = await p.evaluate(async () => {
+    const options = { data: Array.from({ length: 500 }, (_, i) => ({ a: 1234567890 + i, b: `b${i}` })), columns: [{ key: 'a', type: 'numeric' }, { key: 'b' }] }
+    await make(options); await frames2(); const width = grid.getColumnWidth('a'); const bar = host.querySelector('.rg-toolbar'); box.scrollTop = 3000; await frames2(); const seen = grid.getVisibleRows().first
+    host.style.display = 'none'; await frames2(); grid.setValues([{ row: 0, key: 'b', value: 'x' }]); await frames2(); host.style.display = ''; await frames2()
+    const kept = [grid.getVisibleRows().first === seen, box.scrollTop, bar === host.querySelector('.rg-toolbar')]
+    grid.destroy(); host.style.display = 'none'; const { Grid } = await import('./index.js'); window.grid = new Grid(host, options); await frames2(); host.style.display = ''; await frames2()
+    // Shown again within the same frame, which the browser does not report
+    const late = grid.getColumnWidth('a') === width; host.style.display = 'none'; grid.setData(options.data); host.style.display = ''; await frames2()
+    return [...kept, late, host.querySelectorAll('.rg-cell').length > 10]
+  })
+  assert.deepEqual(r, [true, 3000, true, true, true])
+}))
+await test('size: rows in view stay when text wraps differently, and the cell being edited stays visible', async () => withBars(async (p) => {
+  const r = await p.evaluate(async () => {
+    await make({ data: Array.from({ length: 2000 }, (_, i) => ({ a: i, b: 'some words to wrap in this cell '.repeat(i % 5 + 2) })), columns: [{ key: 'a', width: 60 }, { key: 'b', wrap: true }], stretchCols: 'all' }); await frames2()
+    for (let y = 0; y < 9000; y += 400) { box.scrollTop = y; await frames2(1) }
+    const first = grid.getVisibleRows().first; host.style.width = '420px'; await frames2(); const narrow = grid.getVisibleRows().first; host.style.width = '900px'; await frames2()
+    return [first > 100, narrow - first, grid.getVisibleRows().first - first]
+  })
+  assert.deepEqual(r, [true, 0, 0])
+  await p.evaluate(async () => { await make({ data: Array.from({ length: 300 }, (_, i) => ({ a: i })) }); grid.select({ top: 12, left: 0 }); grid.focus() })
+  await p.keyboard.type('77'); await p.evaluate(async () => { host.style.height = '260px'; await frames2() })
+  assert.ok(await p.evaluate(() => { const i = document.activeElement.getBoundingClientRect(); const v = box.getBoundingClientRect(); return grid.isEditing && i.top >= v.top && i.bottom <= v.bottom + 2 }))
+}))
+await test('size: choices and menus follow the grid when the page scrolls or changes size', async () => withBars(async (p) => {
+  await p.evaluate(async () => { document.body.style.minHeight = '3000px'; await make({ data: Array.from({ length: 50 }, () => ({ a: 'x' })), columns: [{ key: 'a', type: 'select', options: ['x', 'y'] }] }); grid.select({ top: 2, left: 0 }); grid.focus() })
+  const gap = () => p.evaluate(async () => { await frames2(); const a = host.querySelector('.rg-popup').getBoundingClientRect(); const b = grid.getCellRect(2, 'a'); return [Math.round(a.left - b.x), Math.round(a.top - b.y)] })
+  await p.keyboard.press('Enter'); const first = await gap()
+  await p.evaluate(() => scrollBy(0, 60)); assert.deepEqual(await gap(), first)
+  await p.evaluate(() => { document.body.style.paddingLeft = '40px' }); await p.setViewportSize({ width: 960, height: 690 }); assert.deepEqual(await gap(), first)
+}))
 await test('demo: added samples', async () => {
   for (const k of ['sales', 'server', 'live']) { await page.locator(`[data-sample=${k}]`).click(); await wait(900); await page.screenshot({ path: `test/shots/demo-${k}.png` }) }
   assert.ok(await run(() => grid.rowCount) === 200); await page.locator('[data-sample=server]').click(); await wait(600); assert.equal(await run(() => grid.rowCount), 1000000); await page.locator('#save').click(); await wait(200); assert.match(await page.locator('#log').textContent(), /書き出せません|大きすぎる/)

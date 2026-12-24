@@ -35,14 +35,22 @@ export class Pane {
     this.el.append(this.layer)
   }
 
+  private placed = ''
+  private shifted = ''
+
   place(r: Band, c: Band): void {
+    // Most panes stay where they are while scrolling, and setting a style costs time even when it is the same
+    const shift = `translate(${c.shift}px, ${r.shift}px)`
+    if (shift !== this.shifted) this.layer.style.transform = this.shifted = shift
+    const box = `${c.at},${r.at},${c.size},${r.size}`
+    if (box === this.placed) return
+    this.placed = box
     const s = this.el.style
     s.display = c.size > 0 && r.size > 0 ? '' : 'none'
     s.left = `${c.at}px`
     s.top = `${r.at}px`
     s.width = `${c.size}px`
     s.height = `${r.size}px`
-    this.layer.style.transform = `translate(${c.shift}px, ${r.shift}px)`
   }
 
   draw({ span: rows, axis: rowAxis, origin: originY, size: height }: Band, { span: cols, axis: colAxis, origin: originX, size: width }: Band, repaint: boolean, merges: Range[]): void {

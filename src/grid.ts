@@ -16,6 +16,7 @@ import { Pane, type Band, type Span } from './pane'
 import { fillChecks, fillFilter, fillMenu, fillNote, fillPrompt, Popup } from './popup'
 import { BlockLoader } from './remote'
 import { invert, movedTo, PENDING, readCell, writeCell, RowModel, type Op, type RowItem } from './rowModel'
+import { same } from './same'
 import { SidePanel, type PanelName } from './sidePanel'
 import { StatusBar } from './statusBar'
 import { summarize } from './summary'
@@ -205,9 +206,13 @@ export class Grid {
   private scrollX = 0
   private scrollY = 0
   private expectedTop = -1
+  private expectedLeft = 0
   private originX = 0
   private originY = 0
+  /** Size of the area that scrolls, without its scroll bars */
   private size = { w: 0, h: 0 }
+  /** Size of the whole grid. 0 while it is hidden */
+  private box = { w: 0, h: 0 }
   private frame = 0
   private dirty = { cells: false, heads: false }
 
@@ -286,8 +291,11 @@ export class Grid {
     this.clearHistory()
     this.quiet = false
     this.listen()
-    this.observer = new ResizeObserver(() => this.layout())
-    this.observer.observe(this.scroller)
+    this.box = { w: root.clientWidth, h: root.clientHeight }
+    // Watch the outer element, whose size the grid never changes. The area that scrolls also changes with its scroll bars
+    // and the toolbar, and changing it from its own notification is reported as an error by the browser
+    this.observer = new ResizeObserver(() => this.resized())
+    this.observer.observe(root)
     document.fonts?.addEventListener('loadingdone', (e) => {
       // Text was measured with another font until now
       if (!(e as FontFaceSetLoadEvent).fontfaces?.some((f) => this.font.includes(f.family.replace(/["']/g, '')))) return
@@ -760,6 +768,24 @@ export class Grid {
       if (!data) this.setData([])
       this.connect()
     }
+  }
+
+  /**
+   * Takes over only the functions of columns and rowHeaders, and keeps everything else as it is.
+   * For the React and Vue wrappers, where functions written inside a component are new on every render.
+   * @internal
+   */
+  swapFunctions(options: Pick<GridOptions, 'columns' | 'rowHeaders'>): void {
+    Object.assign(this.opts, options)
+    if (options.columns) {
+      const given = new Map(options.columns.map((c, i) => [c.key ?? i, c as unknown as Record<string, unknown>]))
+      for (const c of this.cols as unknown as Record<string, unknown>[]) {
+        const next = given.get(c.key as Key)
+        if (next) for (const k of Object.keys(next)) if (k in c && !same(c[k], next[k]) && same(c[k], next[k], true)) c[k] = next[k]
+      }
+      this.indexComputed()
+    }
+    this.refresh()
   }
 
   /** Current column settings in screen order, including hidden columns */
@@ -2097,6 +2123,8 @@ export class Grid {
     this.updateStats()
   }
 
+  /** Whether there is room for the toolbar and formula bar */
+  private tall = false
   private toolbar: Toolbar | null = null
   private toolbarFor = ''
   private bar: FormulaBar | null = null
@@ -2104,7 +2132,9 @@ export class Grid {
   /** Adds or removes the toolbar and formula bar to match the options, and moves the grid down to make room */
   private updateBars(): void {
     const { toolbar, formulaBar, readOnly, allowFormat, allowMerge } = this.opts
-    const tall = this.root.clientHeight >= BARS_MIN
+    // While hidden, keep what was there before
+    if (this.root.clientHeight) this.tall = this.root.clientHeight >= BARS_MIN
+    const { tall } = this
     const given = !tall || !toolbar || readOnly ? [] : toolbar === true ? TOOLBAR_ITEMS : toolbar
     const items = given.filter((x) => !x || x === 'undo' || x === 'redo' || (x === 'merge' ? allowMerge : allowFormat))
       .filter((x, i, all) => x || (i > 0 && all[i - 1] && all.slice(i).some(Boolean)))
@@ -2800,6 +2830,52 @@ export class Grid {
     }
   }
 
+  /** Called when the grid itself was resized, shown or hidden */
+  private resized(): void {
+    const was = this.box
+    this.box = { w: this.root.clientWidth, h: this.root.clientHeight }
+    const { w, h } = this.box
+    // Nothing to draw while hidden. Leaving everything as it is also keeps the scroll position and the text being typed
+    if (!w || !h || (w === was.w && h === was.h)) return
+    const { editing } = this
+    const seen = editing && this.isInView(editing)
+    // Text cannot be measured while hidden
+    if (!was.w || !was.h) this.layout()
+    else this.fitView()
+    // For example, when the on-screen keyboard leaves less room
+    if (editing && seen && editing === this.editing) this.scrollTo(editing.row, editing.col)
+    this.popup?.follow()
+  }
+
+  /** Fits the grid to a new size. Cells that stay in view are not drawn again, unless the columns fill the width */
+  private fitView(): void {
+    this.updateBars()
+    if (this.panel) this.scroller.style.right = `${this.panel.el.offsetWidth}px`
+    this.fitSizer()
+    const changed = this.restretch()
+    this.moveX(this.scrollX)
+    this.moveY(this.scrollY)
+    this.render(changed || this.dirty.cells, changed || this.dirty.heads)
+  }
+
+  /** Fits the columns again if the width they filled has changed. Returns true if it had */
+  private restretch(): boolean {
+    let changed = false
+    for (let i = 0; i < 3 && this.isUnstretched(); i++) {
+      this.fitCols()
+      this.checkWraps()
+      this.fitSizer()
+      changed = true
+    }
+    return changed
+  }
+
+  private isInView(p: Pos): boolean {
+    const g = this.geometry()
+    const y = this.screenY(p.row, g)
+    return y + this.rowAxis.size(p.row) > g.headH && y < g.headH + g.bodyH
+  }
+
   /** Called when the number or size of rows or columns changes */
   private layout(): void {
     const o = this.opts
@@ -2808,13 +2884,8 @@ export class Grid {
     this.sideAxis = new Axis(1, o.rowHeaders ? (o.rowHeaderWidth ?? Math.max(46, String(this.model.rows.length).length * 9 + 18)) + (o.rowCheck ? 24 : 0) : o.rowCheck ? 34 : 0)
     this.setupHeads()
     this.measureCols()
-    this.colAxis = new Axis(0, o.colWidth === 'auto' ? COL_WIDTH : o.colWidth)
-    this.colAxis.reset(this.colCount, new Map(this.cols.map((c, i) => [i, this.hidden.has(c.key) || this.foldedKeys.has(c.key) ? 0 : this.widthOf(c)] as const).filter(([, w]) => w !== this.colAxis.base)))
-    this.stretch()
-    // Widths affect how text wraps, so heights come after them
-    this.rowAxis = new Axis(0, this.rowBase)
-    this.rowAxis.reset(this.rowCount, this.heightsNow())
-    this.gaps = o.stripes && this.model.hidden.size ? Array.from({ length: this.rowCount }, (_, r) => r).filter((r) => !this.rowAxis.size(r)) : []
+    this.fitCols()
+    this.fitRows()
     this.footAxis = new Axis(1, this.rowBase)
 
     this.selections = this.rowCount && this.colCount
@@ -2830,15 +2901,39 @@ export class Grid {
     this.updatePager()
     this.updateCover()
     this.fitSizer()
-    this.size = { w: this.scroller.clientWidth, h: this.scroller.clientHeight }
-    this.view.style.width = `${this.size.w}px`
-    this.view.style.height = `${this.size.h}px`
+    // A scroll bar that appeared or went away leaves another width to fill. Settle it here, not in a later notification
+    this.restretch()
     this.moveX(this.scrollX)
     this.moveY(this.scrollY)
     // The caller updates the selection and then draws
     if (this.keepSelections) return
     this.syncInput()
     this.render(true, true)
+    // If it is shown again before the browser reports the change, there will be no notification
+    if (!this.size.w || !this.size.h) this.schedule()
+  }
+
+  private fitCols(): void {
+    const o = this.opts
+    this.colAxis = new Axis(0, o.colWidth === 'auto' ? COL_WIDTH : o.colWidth)
+    this.colAxis.reset(this.colCount, new Map(this.cols.map((c, i) => [i, this.hidden.has(c.key) || this.foldedKeys.has(c.key) ? 0 : this.widthOf(c)] as const).filter(([, w]) => w !== this.colAxis.base)))
+    this.stretch()
+  }
+
+  /** Widths affect how text wraps, so this comes after fitCols */
+  private fitRows(): void {
+    const o = this.opts
+    this.rowAxis = new Axis(0, this.rowBase)
+    this.rowAxis.reset(this.rowCount, this.heightsNow())
+    this.gaps = o.stripes && this.model.hidden.size ? Array.from({ length: this.rowCount }, (_, r) => r).filter((r) => !this.rowAxis.size(r)) : []
+  }
+
+  /** Width that stretch filled */
+  private filled = 0
+
+  /** Whether columns that fill the width were fitted to a width that is no longer right */
+  private isUnstretched(): boolean {
+    return !!this.opts.stretchCols && this.filled !== this.size.w
   }
 
   /** Fills the space at the side by widening columns */
@@ -2848,27 +2943,43 @@ export class Grid {
     const shown = this.cols.map((_, i) => i).filter((i) => this.colAxis.size(i) > 0)
     const targets = mode === 'last' ? shown.slice(-1) : shown.filter((i) => !this.widths.has(this.cols[i].key))
     // With a vertical scroll bar, this is the clientWidth without its width
-    const room = this.scroller.clientWidth - this.sideAxis.total - this.colAxis.total
+    this.filled = this.scroller.clientWidth
+    const room = this.filled - this.sideAxis.total - this.colAxis.total
     if (room <= 0 || !targets.length) return
     const each = Math.floor(room / targets.length)
     this.colAxis.resize(new Map(targets.map((i, n) => [i, this.colAxis.size(i) + each + (n === 0 ? room - each * targets.length : 0)])))
   }
 
+  /** Sets the distance that can be scrolled, and reads the size left by the scroll bars */
   private fitSizer(): void {
     const g = this.geometry()
     this.sizer.style.width = `${g.sideW + this.colAxis.total}px`
     this.sizer.style.height = `${Math.min(g.headH + this.rowAxis.total + g.footH, MAX_SCROLL)}px`
+    // The view still has its old size, which can itself cause a scroll bar, so repeat until nothing changes
+    for (let i = 0; i < 4; i++) {
+      const { clientWidth: w, clientHeight: h } = this.scroller
+      if (w === this.size.w && h === this.size.h) return
+      this.size = { w, h }
+      this.view.style.width = `${w}px`
+      this.view.style.height = `${h}px`
+    }
   }
 
   private wrapWidths = ''
+  private wrapShape = ''
+
+  /** The width of columns that wrap affects the height, so rows are measured again after it changes */
+  private checkWraps(): void {
+    if (!this.opts.autoRowHeight) return
+    const widths = this.cols.map((c, i) => (c.wrap ? this.colAxis.size(i) : this.colAxis.size(i) ? 'x' : 0)).join()
+    const shape = this.cols.map((c, i) => (this.colAxis.size(i) ? (c.wrap ? 'w' : 'x') : 0)).join()
+    if (widths !== this.wrapWidths) this.model.unfit(shape === this.wrapShape)
+    this.wrapWidths = widths
+    this.wrapShape = shape
+  }
 
   private heightsNow(): Map<number, number> {
-    if (this.opts.autoRowHeight) {
-      // The width of columns that wrap affects the height, so measure again
-      const widths = this.cols.map((c, i) => (c.wrap ? this.colAxis.size(i) : this.colAxis.size(i) ? 'x' : 0)).join()
-      if (widths !== this.wrapWidths) this.model.unfit()
-      this.wrapWidths = widths
-    }
+    this.checkWraps()
     const out = this.model.visualHeights(this.opts.autoRowHeight, this.model.hasSizes ? this.sizedHeights() : undefined)
     if (this.details.size) {
       this.model.view?.forEach((s, v) => {
@@ -2913,6 +3024,8 @@ export class Grid {
   private pen: CanvasRenderingContext2D | null = null
   private font = ''
   private penFont = ''
+  /** Widths of text without its digits */
+  private measured = new Map<string, number>()
 
   /** Width of a digit in normal and bold text. Cells use digits of equal width, which a canvas cannot measure */
   private digit: [number, number] = [0, 0]
@@ -2923,7 +3036,15 @@ export class Grid {
     const font = `${bold ? '700 ' : ''}${this.font}`
     if (this.penFont !== font) this.pen.font = this.penFont = font
     const rest = text.replace(/\d/g, '')
-    return (rest ? this.pen.measureText(rest).width : 0) + (text.length - rest.length) * (this.digit[Number(bold)] || this.pen.measureText('0').width)
+    // Numbers and dates of a column mostly differ only in their digits
+    const id = `${Number(bold)}${rest}`
+    let width = rest ? this.measured.get(id) : 0
+    if (width === undefined) {
+      width = this.pen.measureText(rest).width
+      if (this.measured.size > 2000) this.measured.clear()
+      this.measured.set(id, width)
+    }
+    return width + (text.length - rest.length) * (this.digit[Number(bold)] || this.pen.measureText('0').width)
   }
 
   /** Applies the options for lines, padding and fonts */
@@ -2942,7 +3063,8 @@ export class Grid {
     const css = getComputedStyle(this.view)
     // A grid that is not on the page yet has no font, and is measured again once it is
     const font = `${css.fontSize || '13px'} ${css.fontFamily || 'sans-serif'}`
-    if (font !== this.font) {
+    // The same goes for a grid that was hidden, where a digit has no width
+    if (font !== this.font || (!this.digit[0] && this.root.clientWidth)) {
       this.font = font
       this.digit = [400, 700].map((weight) => {
         const el = document.createElement('span')
@@ -2953,6 +3075,7 @@ export class Grid {
         el.remove()
         return width / 10
       }) as [number, number]
+      this.measured.clear()
       this.autoWidths.clear()
       this.model.unfit()
     }
@@ -3292,6 +3415,7 @@ export class Grid {
     const max = Math.max(0, this.colAxis.total + this.sideAxis.base - this.size.w)
     this.scrollX = clamp(x, 0, max)
     this.scroller.scrollLeft = this.scrollX
+    this.expectedLeft = this.scroller.scrollLeft
   }
 
   private moveY(y: number): void {
@@ -3303,8 +3427,11 @@ export class Grid {
 
   private onScroll(): void {
     this.showTip(null)
-    const { scrollTop, scrollLeft, scrollHeight, clientHeight } = this.scroller
-    this.scrollX = scrollLeft
+    const { scrollTop, scrollLeft, scrollHeight, clientWidth, clientHeight } = this.scroller
+    const resized = clientWidth !== this.size.w || clientHeight !== this.size.h
+    // Moves made by the grid itself are drawn already
+    if (!clientHeight || (!resized && scrollTop === this.expectedTop && scrollLeft === this.expectedLeft)) return
+    if (scrollLeft !== this.expectedLeft) this.scrollX = this.expectedLeft = scrollLeft
     if (scrollTop !== this.expectedTop) {
       const range = scrollHeight - clientHeight
       const scaled = this.rowAxis.total + this.geometry().headH > MAX_SCROLL
@@ -3317,7 +3444,9 @@ export class Grid {
       }
       this.expectedTop = scrollTop
     }
-    this.render()
+    // The height of the toolbar and other parts can change by CSS alone
+    if (resized) this.fitView()
+    else this.render()
   }
 
   // ---------------------------------------------------------------- Drawing
@@ -3333,7 +3462,10 @@ export class Grid {
     this.frame = 0
     this.dirty = { cells: false, heads: false }
     const { w, h } = this.size
-    if (!w || !h) return
+    if (!w || !h) {
+      if (this.scroller.clientWidth && this.scroller.clientHeight) this.layout()
+      return
+    }
     const g = this.geometry()
     const ox = Math.floor(this.scrollX / ORIGIN_STEP) * ORIGIN_STEP
     const oy = Math.floor(this.scrollY / ORIGIN_STEP) * ORIGIN_STEP
@@ -3355,6 +3487,14 @@ export class Grid {
         // Keep the rows in view in place, even if rows that appear when scrolling up become taller
         const drift = first > rows.from && first <= rows.to ? this.rowAxis.offset(first) - before : 0
         this.fitSizer()
+        if (this.isUnstretched() && this.depth < 3) {
+          // Taller rows brought a scroll bar, which narrows the columns
+          this.scrollY += drift
+          this.depth++
+          this.fitView()
+          this.depth--
+          return
+        }
         this.moveY(this.scrollY + drift)
         return this.render(true, true)
       }
@@ -3404,6 +3544,7 @@ export class Grid {
     this.placeDetails(g)
   }
 
+  private depth = 0
   private seenRows = { first: 0, last: -1 }
 
   /** Rows visible on screen, without frozen rows */
