@@ -140,6 +140,20 @@ async function tryPlayground(page, at) {
   // A long line stays split, which changes only spaces and the last comma
   const bare = (text) => text.replace(/\s/g, '').replace(/,\}/g, '}')
   assert.equal(bare(await code()), bare(plain), at)
+  await page.locator('#demo-grid [data-item=columnType]').click()
+  await page.locator('.rg-popup .rg-item').first().click()
+  assert.match(await code(), /key: 'jan',[^}]*type: 'text'/, at)
+  await page.locator('#demo-grid [data-item=undo]').click()
+  assert.equal(bare(await code()), bare(plain), at)
+  // Choosing a list without choices offers to add them
+  await tab('columns')
+  await set('columns-type').selectOption(`'select'`)
+  await wait()
+  assert.ok(await page.locator('.inspector .bad').count() > 0, at)
+  await page.locator('[data-name=type] .note button').click()
+  await wait()
+  assert.equal(await page.locator('.inspector .bad').count(), 0, at)
+  assert.match(await code(), /key: 'jan',[^}]*options: \[/, at)
 
   // Typing code. Mistakes keep the last grid, and say where they are
   await type('data', `const data = [{ a: 'typed by hand', b: 2 }]`)

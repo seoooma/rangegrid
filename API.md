@@ -249,7 +249,7 @@ A width dragged by the user stays until they double-click the border, or choose 
 
 ### Remember the layout
 
-`getState()` returns the sorting, filters, column order, widths set by hand, and the formats and colors users chose for columns. Save it and pass it back as `initialState`.
+`getState()` returns the sorting, filters, column order, widths set by hand, and the types, formats and colors users chose for columns. Save it and pass it back as `initialState`.
 
 ```ts
 const saved = localStorage.getItem('orders-view')
@@ -301,6 +301,29 @@ const grid = new Grid(element, {
 | `password` | string | Shown as dots and never copied |
 
 Text that cannot be read as the type is kept and marked as an error, so users can see and fix it. Set `allowInvalid: false` to reject it instead.
+
+### Let users change the type
+
+Users change the type of a column from the toolbar, or from the menu of its header. The values are converted, and one undo brings back both the type and the values.
+
+- Values that do not fit the new type, such as `abc` as a number, stay as they are and are marked. Numbers that would lose digits, such as `007`, stay too. With `allowInvalid: false`, the type does not change if any value does not fit
+- Dropdowns and multiple choice ask for the choices. The list starts with the values of the column
+- `change` reports the converted values, and `beforeChange` can stop them. `columnsChange` reports the type
+
+`allowColumnType` limits this. Read-only, calculated and password columns never change, nor do columns with their own `renderer` or `editor`.
+
+```ts
+allowColumnType: false // nobody changes types
+allowColumnType: ['text', 'numeric', 'date'] // only these
+allowColumnType: (key) => String(key).startsWith('custom') // only some columns
+```
+
+`setColumnType` does the same from code. `getState()` includes the types and choices. Save the data together with it, since restoring a state does not convert values.
+
+```ts
+grid.setColumnType('size', 'select', ['S', 'M', 'L'])
+grid.setColumnType('size', null) // back to the settings of the column
+```
 
 ## Number and date formats
 
@@ -1278,6 +1301,7 @@ Pass these to `new Grid(element, options)` or as props. Change them later with `
 | `allowInsertColumn` | `boolean` | Adding columns (default: `true`) |
 | `allowRemoveColumn` | `boolean` | Removing columns. Users can never remove read-only columns (default: `true`) |
 | `allowRenameColumn` | `boolean` | Renaming columns. Users can never rename read-only columns (default: `true`) |
+| `allowColumnType` | `boolean \| ColumnType[] \| ((key: Key) => boolean \| ColumnType[])` | Changing the type of columns by the user, from the toolbar and the menus. An array chooses the types to offer, and a function decides for each column. Users can never change read-only, calculated and password columns, or ones with their own renderer or editor. Off with remoteData and dataSource (default: `true`) |
 | `merges` | `Range[]` | Merged cells to start with, as source row numbers and column positions. Applied again on every setData |
 | `allowMerge` | `boolean` | Merging by the user, from the toolbar, the context menu and with Ctrl+M (default: `true`) |
 | `enterKey` | `'edit' \| 'move'` | What Enter does on a selected cell. 'move' goes down, as in Excel (default: `'edit'`) |
@@ -1417,8 +1441,9 @@ Methods and properties of `Grid`. `row` is the row number on screen, starting at
 | `showColumns()` | `(keys?: Key[]): void` | Shows hidden columns, or all of them |
 | `freezeColumns()` | `(count: number): void` | Freezes columns at the left |
 | `getColumnState()` | `(): ColumnState` | Order, visibility, widths and freezing of columns |
-| `setColumnState()` | `(state: Partial<ColumnState>): void` | Restores the result of getColumnState. New columns go to the end, and missing ones are ignored |
+| `setColumnState()` | `(state: Partial<ColumnState>): void` | Restores the result of getColumnState. New columns go to the end, and missing ones are ignored. Types are restored without converting values |
 | `setColumnLook()` | `(key: Key, look: ColumnLook): void` | Changes the number format, heatmap, bars or icons of a column. Only the given ones change, and null returns to the settings of the column. A format also replaces those set on single cells of the column. Can be undone, and is part of getColumnState |
+| `setColumnType()` | `(key: Key, type: ColumnType \| null, options?: (string \| Option)[]): boolean` | Changes the type of a column and converts its values, as one undo step. Values that cannot be read as the new type stay as they are and are marked as errors. null returns to the type in the settings. Without options, 'select' and 'multiselect' use those of the column, or else its values. Returns false if nothing changed. Is part of getColumnState |
 | `search()` | `(query: string): void` | Finds text in the grid and marks the cells. An empty string clears it |
 | `findNext()` | `(dir?: 1 \| -1): boolean` | Goes to the next match, or the previous one with -1 |
 | `openSearch()` |  | Opens the search box |
@@ -1505,7 +1530,7 @@ Use `grid.on('change', …)` or the option `onChange`. Nothing fires while the g
 | `checkedRowsChange` | `sourceRows: number[]` | Checked rows changed. Receives all of them as source row numbers |
 | `rowResize` | `sourceRow: number, height: number \| null` | A row height changed. null means back to the default |
 | `fieldsChange` | `change: FieldChange` | Columns were added or removed. Use getColumns for the current ones |
-| `columnsChange` | `state: ColumnState` | Order, visibility, width, freezing, look or title of columns changed |
+| `columnsChange` | `state: ColumnState` | Order, visibility, width, freezing, look, type or title of columns changed |
 | `mergesChange` | `merges: Range[], source: ChangeSource` | Merged cells changed. Receives all of them |
 | `formatChange` | `cells: FormattedCell[], source: ChangeSource` | Formats or comments changed |
 | `select` | `ranges: Range[]` | The selection changed |
@@ -1576,6 +1601,14 @@ type ChangeSource = 'edit' | 'paste' | 'cut' | 'clear' | 'fill' | 'merge' | 'mov
 | `col` | `number` |  |
 | `column` | `Column` |  |
 | `rowData` | `any` |  |
+
+### ColumnType
+
+Names of the column types
+
+```ts
+type ColumnType = NonNullable<Column['type']>
+```
 
 ### IconSet
 
@@ -1798,6 +1831,15 @@ Settings of a column that users can change from the toolbar. null returns to wha
 | `bar` | `boolean \| BarOptions \| null` |  |
 | `icons` | `IconSet \| IconOptions \| false \| null` | false removes the icons |
 
+### ColumnTypeState
+
+A column type that setColumnType or the user chose
+
+| Name | Type | Description |
+|---|---|---|
+| `type` | `ColumnType` |  |
+| `options` | `(string \| Option)[]` | Choices for 'select' and 'multiselect', if they are not the ones of the columns option |
+
 ### ColumnState
 
 Column layout changed by the user. Save it as JSON and restore it with setColumnState
@@ -1809,6 +1851,7 @@ Column layout changed by the user. Save it as JSON and restore it with setColumn
 | `widths` | `[Key, number][]` | Widths set by hand. Other columns follow their settings |
 | `fixedCols` | `number` |  |
 | `looks` | `[Key, ColumnLook][]` | What setColumnLook or the user changed in the look of columns |
+| `types` | `[Key, ColumnTypeState][]` | Types that setColumnType or the user chose. Values are saved in the data, so save both |
 | `folded` | `string[][]` | Folded header groups, as names from the top level down |
 
 ### InvalidCell
@@ -1895,7 +1938,7 @@ type StatusItem = 'rows' | 'checked' | 'count' | 'sum' | 'avg' | 'min' | 'max'
 A button in the toolbar
 
 ```ts
-type ToolbarItem = 'undo' | 'redo' | 'numberFormat' | 'percent' | 'comma' | 'decimalLess' | 'decimalMore' | 'visuals' | 'fontSize' | 'bold' | 'italic' | 'underline' | 'color' | 'background' | 'border' | 'align' | 'merge' | 'clearFormat'
+type ToolbarItem = 'undo' | 'redo' | 'columnType' | 'numberFormat' | 'percent' | 'comma' | 'decimalLess' | 'decimalMore' | 'visuals' | 'fontSize' | 'bold' | 'italic' | 'underline' | 'color' | 'background' | 'border' | 'align' | 'merge' | 'clearFormat'
 ```
 
 ### SelectionStats

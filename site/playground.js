@@ -265,14 +265,21 @@ export function playground(kit) {
 
   /** What the code said before the toolbar changed it, by column and setting */
   const replaced = new Map()
-  /** Number formats, heatmaps, bars and icons picked in the toolbar also go into the code. The grid already shows them, so nothing runs again */
-  function writeLooks({ looks = [] }) {
+  /** Types, number formats, heatmaps, bars and icons picked in the grid also go into the code. The grid already shows them, so nothing runs again */
+  function writeLooks({ looks = [], types = [] }) {
     if (!ran || ran.code !== codeEditor.text || !read.columns) return
     const picked = new Map()
     for (const [key, look] of looks) {
       for (const [name, value] of Object.entries(look)) picked.set(`${key} ${name}`, { key, name, value })
       // A formatter would come before the format
       if (look.format) picked.set(`${key} formatter`, { key, name: 'formatter', value: false })
+    }
+    for (const [key, { type, options }] of types) {
+      picked.set(`${key} type`, { key, name: 'type', value: type })
+      if (options) picked.set(`${key} options`, { key, name: 'options', value: options })
+      // The grid puts these aside when they do not suit the new type
+      const now = grid.getColumns().find((c) => c.key === key)
+      for (const name of ['format', 'formatter', 'parser']) if (!now?.[name] && !picked.has(`${key} ${name}`)) picked.set(`${key} ${name}`, { key, name, value: false })
     }
     const put = (key, name, value) => {
       const object = read.columns.find((c, i) => c && keyOf(c, i) === String(key))
@@ -426,11 +433,20 @@ export function playground(kit) {
         if (v !== undefined) chip.textContent = `${item.name}: ${short(v)}`
         for (const p of parts) p.sync()
         if (swatches && !swatches.contains(document.activeElement)) drawSwatches(swatches, v, put)
-        if (note) { const about = typeNotes[(v ?? `'text'`).slice(1, -1)]; note.textContent = about ? pick(about) : '' }
+        if (note) { const about = typeNotes[(v ?? `'text'`).slice(1, -1)]; note.textContent = about ? pick(about) : ''
+          // Without choices every value would be an error
+          if (/^'(multi)?select'$/.test(v ?? '') && lib.valueText(read.text, scopes[kind]() ?? undefined, 'options') === undefined) note.append(' ', button(t('Add choices', '選択肢を足す'), () => { writeOne(kind, 'options', lib.toCode(choicesOf(columnKey))); drawSettings(kind) }, { className: 'small' }))
+        }
       },
     }
   }
 
+  /** The values of a column, to start a list of choices from */
+  const choicesOf = (key) => {
+    const found = new Set()
+    for (let i = 0; i < grid.getSourceRowCount() && found.size < 20; i++) for (const v of [grid.getSourceCell(i, key)?.value].flat()) if (v !== null && v !== undefined && v !== '') found.add(typeof v === 'number' ? v : String(v))
+    return [...found].map((v) => (typeof v === 'number' ? { value: v, label: String(v) } : v))
+  }
   const canvas = document.createElement('canvas').getContext('2d')
   /** Any CSS color as #rrggbb, which color inputs need */
   const hex = (color) => { canvas.fillStyle = '#888888'; canvas.fillStyle = color; return /^#/.test(canvas.fillStyle) ? canvas.fillStyle : '#888888' }
