@@ -220,7 +220,7 @@ const grid = new Grid(element, {
 | In the data | On screen |
 |---|---|
 | Object | One column for each property, below a shared header |
-| List of objects | Rows in the [detail](#row-detail), opened with the arrow. Only the first such list of a row |
+| List of objects | Rows in the [detail](#row-detail), opened with the arrow. Several lists are shown one below the other, each with its name |
 | Other lists, and values of mixed shapes | In the cell (`type: 'json'`). Lists of plain values are separated by commas, and the rest is JSON |
 | Number, true / false | A column of that type |
 
@@ -228,7 +228,7 @@ The first 1,000 rows decide the columns, so properties may be missing in some of
 
 ### Choose what goes where
 
-Set `detail: false` to keep lists in cells. With your own `columns`, a key with dots takes one value out, and `detail.rows` chooses the list to open.
+Set `detail: false` to keep lists in cells. With your own `columns`, a key with dots takes one value out, and `detail.rows` chooses the lists to open.
 
 ```ts
 const grid = new Grid(element, {
@@ -914,7 +914,7 @@ Alt+Right and Alt+Left open and close a row. Removing a parent also removes its 
 
 ## Row detail
 
-Open a row to show more below it. `rows` names a property with a list, and shows the list as a grid. Edits go back into the row, so undo, `change` and `getChanges()` work as for a cell.
+Open a row to show more below it. `rows` names a property with a list, and shows the list as a grid. An array, such as `rows: ['lines', { key: 'payments', title: 'Payments' }]`, shows several lists one below the other. Edits go back into the row, so undo, `change` and `getChanges()` work as for a cell.
 
 ```ts
 const grid = new Grid(element, {
@@ -925,8 +925,10 @@ const grid = new Grid(element, {
   ],
   columns: [{ key: 'order', title: 'Order', width: 160 }, { key: 'total', title: 'Total', type: 'numeric' }],
   detail: {
-    rows: 'lines',
-    columns: [{ key: 'item', title: 'Item', width: 160 }, { key: 'amount', title: 'Amount', type: 'numeric' }],
+    rows: {
+      key: 'lines',
+      columns: [{ key: 'item', title: 'Item', width: 160 }, { key: 'amount', title: 'Amount', type: 'numeric' }],
+    },
   },
 })
 ```
@@ -1360,7 +1362,7 @@ Pass these to `new Grid(element, options)` or as props. Change them later with `
 | Name | Type | Description |
 |---|---|---|
 | `data` | `Row[]` | Rows, as objects or arrays. The array you pass is not modified |
-| `columns` | `Column[]` | Column settings. Made from the data if left out: nested objects are spread over several columns, and a list of objects goes into the detail |
+| `columns` | `Column[]` | Column settings. Made from the data if left out: nested objects are spread over several columns, and lists of objects go into the detail |
 | `colHeaders` | `boolean` | Column headers (default: `true`) |
 | `rowHeaders` | `boolean \| ((row: { row: number; sourceRow: number; rowData: any }) => string)` | Row numbers. A function can return other text (default: `true`) |
 | `rowHeaderWidth` | `number` | Width of the row numbers |
@@ -2087,16 +2089,25 @@ Loads only the rows needed for the current scroll position
 | `rowData` | `any` |  |
 | `close` | `() => void` | Closes the detail |
 
+### DetailRows
+
+A list shown as a grid in the detail
+
+| Name | Type | Description |
+|---|---|---|
+| `key` | `Key` | Property with the list, such as 'lines' or 'order.lines'. Takes objects, arrays, plain values, or text with JSON |
+| `title` | `string` | Heading, shown when there are several lists. Defaults to the key |
+| `columns` | `Column[]` | Columns of the list. Made from its content if left out |
+
 ### DetailOptions
 
 Detail shown right below an opened row
 
 | Name | Type | Description |
 |---|---|---|
-| `rows` | `Key` | Property with a list to show as a grid, such as 'lines' or 'order.lines'. Takes objects, arrays, plain values, or text with JSON. Edits go back into the row |
-| `columns` | `Column[]` | Columns for rows. Made from the list if left out |
+| `rows` | `Key \| DetailRows \| (Key \| DetailRows)[]` | Lists in the row to show as grids, one below the other. Either keys, such as 'lines', or objects with a title and columns. Edits go back into the row |
 | `render` | `(host: HTMLElement, ctx: DetailContext) => (() => void) \| void` | Puts content in host, instead of rows. The returned function runs when it closes |
-| `height` | `number \| ((rowData: any) => number)` | Defaults to 200, or with rows to the height of the list |
+| `height` | `number \| ((rowData: any) => number)` | Defaults to 200, or with rows to the height of the lists |
 | `canOpen` | `(rowData: any) => boolean` | Return false to leave out the arrow for a row. With rows, empty lists have no arrow by default |
 
 ### PageState

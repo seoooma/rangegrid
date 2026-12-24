@@ -58,19 +58,19 @@ function typeFor(values: unknown[]): Column['type'] {
 
 /**
  * Makes columns from rows. Nested objects become one column for each of their properties, below a shared header.
- * With lists, the first property that holds lists of objects gets no column, and is returned as rows, to be shown in the detail. skip is left out in the same way.
+ * With lists, properties that hold lists of objects get no column, and are returned as rows, to be shown in the detail. skip is left out in the same way.
  */
-export function columnsFrom(rows: readonly Row[], { lists = false, skip }: { lists?: boolean; skip?: Key } = {}): { columns: Column[]; rows?: Key } {
+export function columnsFrom(rows: readonly Row[], { lists = false, skip }: { lists?: boolean; skip?: Key[] } = {}): { columns: Column[]; rows: Key[] } {
   const first = rows.find((r) => Object.keys(r).length)
-  if (!first) return { columns: [] }
-  if (Array.isArray(first)) return { columns: Object.keys(first).map((k) => ({ key: Number(k) })) }
+  if (!first) return { columns: [], rows: [] }
+  if (Array.isArray(first)) return { columns: Object.keys(first).map((k) => ({ key: Number(k) })), rows: [] }
   const columns: Column[] = []
-  let found: Key | undefined
+  const found: Key[] = []
 
   const walk = (objects: Record<string, unknown>[], path: string[]) => {
     for (const name of new Set(objects.flatMap((o) => Object.keys(o)))) {
       const key = [...path, name].join('.')
-      if (key === skip) continue
+      if (skip?.includes(key)) continue
       const values = objects.map((o) => openJson(o[name])).filter((v) => v !== null && v !== undefined && v !== '')
       const add = (type?: Column['type']) => columns.push({ key, ...(path.length && { title: name, group: path.join('.') }), ...(type && { type }) })
       if (!values.length) add()
@@ -78,7 +78,7 @@ export function columnsFrom(rows: readonly Row[], { lists = false, skip }: { lis
         const names = new Set(values.flatMap((v) => Object.keys(v)))
         if (names.size && names.size <= MAX_FIELDS && path.length < MAX_DEPTH && canJoin(name) && [...names].every(canJoin)) walk(values, [...path, name])
         else add('json')
-      } else if (lists && found === undefined && (canJoin(name) || !path.length) && values.every((v) => Array.isArray(v) && v.every(isPlain)) && values.some((v) => (v as unknown[]).length)) found = key
+      } else if (lists && (canJoin(name) || !path.length) && values.every((v) => Array.isArray(v) && v.every(isPlain)) && values.some((v) => (v as unknown[]).length)) found.push(key)
       else add(typeFor(values))
     }
   }

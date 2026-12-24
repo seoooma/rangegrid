@@ -341,7 +341,7 @@ Pass JSON as it is, and leave out \`columns\`. The grid makes them from the data
 | In the data | On screen |
 |---|---|
 | Object | One column for each property, below a shared header |
-| List of objects | Rows in the [detail](#row-detail), opened with the arrow. Only the first such list of a row |
+| List of objects | Rows in the [detail](#row-detail), opened with the arrow. Several lists are shown one below the other, each with its name |
 | Other lists, and values of mixed shapes | In the cell (\`type: 'json'\`). Lists of plain values are separated by commas, and the rest is JSON |
 | Number, true / false | A column of that type |
 
@@ -349,7 +349,7 @@ The first 1,000 rows decide the columns, so properties may be missing in some of
 
 ## Choose what goes where
 
-Set \`detail: false\` to keep lists in cells. With your own \`columns\`, a key with dots takes one value out, and \`detail.rows\` chooses the list to open.
+Set \`detail: false\` to keep lists in cells. With your own \`columns\`, a key with dots takes one value out, and \`detail.rows\` chooses the lists to open.
 
 \`\`\`ts
 const grid = new Grid(element, {
@@ -373,7 +373,7 @@ JSON をそのまま渡し、\`columns\` を省略します。列はデータか
 | データの中身 | 画面での出方 |
 |---|---|
 | オブジェクト | 項目ごとの列に分かれ、共通の見出しが付く |
-| オブジェクトの配列 | [行の明細](#row-detail)に行として出る。矢印で開く。1行の中で最初の1つだけ |
+| オブジェクトの配列 | [行の明細](#row-detail)に行として出る。矢印で開く。複数あれば、名前を付けて縦に並べる |
 | そのほかの配列、形がまちまちな値 | セルに出る（\`type: 'json'\`）。文字や数値だけの配列はカンマ区切り、ほかは JSON のまま |
 | 数値、true / false | その型の列 |
 
@@ -1155,7 +1155,7 @@ Alt+→ と Alt+← で開け閉めできます。親を削除すると、子も
   'row-detail': {
     title: ['Row detail', '行の明細'],
     body: [`
-Open a row to show more below it. \`rows\` names a property with a list, and shows the list as a grid. Edits go back into the row, so undo, \`change\` and \`getChanges()\` work as for a cell.
+Open a row to show more below it. \`rows\` names a property with a list, and shows the list as a grid. An array, such as \`rows: ['lines', { key: 'payments', title: 'Payments' }]\`, shows several lists one below the other. Edits go back into the row, so undo, \`change\` and \`getChanges()\` work as for a cell.
 
 {{ex:lines}}
 
@@ -1163,7 +1163,7 @@ To show anything else, use \`render\`. It receives an element to fill, and can r
 
 {{ex:detail}}
 `, `
-行を開くと、すぐ下に続きを出せます。\`rows\` に配列の入った項目を書くと、その配列を表で出します。編集した値は行の中に戻るので、元に戻す操作、\`change\`、\`getChanges()\` は、セルの編集と同じように働きます。
+行を開くと、すぐ下に続きを出せます。\`rows\` に配列の入った項目を書くと、その配列を表で出します。\`rows: ['lines', { key: 'payments', title: '入金' }]\` のように並べて書くと、複数の配列を縦に並べて出します。編集した値は行の中に戻るので、元に戻す操作、\`change\`、\`getChanges()\` は、セルの編集と同じように働きます。
 
 {{ex:lines}}
 

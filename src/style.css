@@ -367,8 +367,11 @@
 .rg-detailrow { background: var(--rg-bg); border-right: 0; }
 .rg-details { position: absolute; z-index: 4; overflow: clip; pointer-events: none; }
 .rg-detail { position: absolute; left: 0; right: 0; overflow: auto; overscroll-behavior: auto; background: var(--rg-bg); border-bottom: 1px solid var(--rg-line); pointer-events: auto; cursor: auto; user-select: text; -webkit-user-select: text; }
-.rg-detail:has(> .rg-rows) { background: var(--rg-stripe); box-shadow: inset 3px 0 var(--rg-accent); }
-.rg-rows { position: absolute; inset: 10px 12px 12px 26px; background: none; }
+.rg-detail:has(> .rg-sublist) { box-sizing: border-box; padding-bottom: 12px; background: var(--rg-stripe); box-shadow: inset 3px 0 var(--rg-accent); }
+.rg-sublist { margin: 0 12px 0 26px; }
+.rg-sublist:not([hidden]) { padding-top: 10px; }
+.rg-listname { height: 24px; padding: 0 8px; line-height: 20px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rg-rows { background: none; }
 /* A grid inside another one must not take over its measures or its lack of focus */
 .rg .rg { --rg-top: initial; --rg-row-line: initial; --rg-col-line: initial; --rg-pad: initial; --rg-pad-y: initial; --rg-stripe-now: initial; }
 .rg .rg-focus .rg-grip:not([hidden]) { display: block; }

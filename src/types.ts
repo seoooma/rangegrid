@@ -441,15 +441,23 @@ export interface DetailContext {
   close: () => void
 }
 
+/** A list shown as a grid in the detail */
+export interface DetailRows {
+  /** Property with the list, such as 'lines' or 'order.lines'. Takes objects, arrays, plain values, or text with JSON */
+  key: Key
+  /** Heading, shown when there are several lists. Defaults to the key */
+  title?: string
+  /** Columns of the list. Made from its content if left out */
+  columns?: Column[]
+}
+
 /** Detail shown right below an opened row */
 export interface DetailOptions {
-  /** Property with a list to show as a grid, such as 'lines' or 'order.lines'. Takes objects, arrays, plain values, or text with JSON. Edits go back into the row */
-  rows?: Key
-  /** Columns for rows. Made from the list if left out */
-  columns?: Column[]
+  /** Lists in the row to show as grids, one below the other. Either keys, such as 'lines', or objects with a title and columns. Edits go back into the row */
+  rows?: Key | DetailRows | (Key | DetailRows)[]
   /** Puts content in host, instead of rows. The returned function runs when it closes */
   render?: (host: HTMLElement, ctx: DetailContext) => (() => void) | void
-  /** Defaults to 200, or with rows to the height of the list */
+  /** Defaults to 200, or with rows to the height of the lists */
   height?: number | ((rowData: any) => number)
   /** Return false to leave out the arrow for a row. With rows, empty lists have no arrow by default */
   canOpen?: (rowData: any) => boolean
@@ -552,7 +560,7 @@ type EventOptions = { [K in keyof GridEvents as `on${Capitalize<K>}`]?: (...args
 export interface GridOptions extends EventOptions {
   /** Rows, as objects or arrays. The array you pass is not modified */
   data?: Row[]
-  /** Column settings. Made from the data if left out: nested objects are spread over several columns, and a list of objects goes into the detail */
+  /** Column settings. Made from the data if left out: nested objects are spread over several columns, and lists of objects go into the detail */
   columns?: Column[]
   /** Column headers */
   colHeaders?: boolean

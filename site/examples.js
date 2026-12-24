@@ -414,8 +414,10 @@ export const examples = {
       ],
       columns: [{ key: 'order', title: t('Order', '注文'), width: 160 }, { key: 'total', title: t('Total', '合計'), type: 'numeric' }],
       detail: {
-        rows: 'lines',
-        columns: [{ key: 'item', title: t('Item', '品名'), width: 160 }, { key: 'amount', title: t('Amount', '金額'), type: 'numeric' }],
+        rows: {
+          key: 'lines',
+          columns: [{ key: 'item', title: t('Item', '品名'), width: 160 }, { key: 'amount', title: t('Amount', '金額'), type: 'numeric' }],
+        },
       },
     }),
     after: (grid) => grid.toggleDetail(0),
