@@ -75,6 +75,18 @@ async function tryPlayground(page, at) {
   await wait()
   assert.match(await code(), /key: 'jan',[^}]*bar: true/, at)
 
+  // What is picked in the toolbar goes into the code, and undoing it takes it out again
+  const plain = await code()
+  await page.locator('#demo-grid [data-item=visuals]').click()
+  await page.locator('.rg-popup button').first().click()
+  await page.locator('.rg-popup .rg-color:visible').nth(2).click()
+  assert.match(await code(), /key: 'jan',[^}]*heatmap: \{ colors: \[/, at)
+  assert.equal(await page.locator('.inspector select').inputValue(), 'many', at)
+  await page.locator('#demo-grid [data-item=undo]').click()
+  // A long line stays split, which changes only spaces and the last comma
+  const bare = (text) => text.replace(/\s/g, '').replace(/,\}/g, '}')
+  assert.equal(bare(await code()), bare(plain), at)
+
   // Typing code. Mistakes keep the last grid, and say where they are
   await type('data', `const data = [{ a: 'typed by hand', b: 2 }]`)
   assert.ok(await problem.isHidden(), at)

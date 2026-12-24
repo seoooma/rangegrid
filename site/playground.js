@@ -129,6 +129,7 @@ export function playground(kit) {
       if (heard('filter')) grid.on('filter', (x) => log('filter', x.map(([k]) => k)))
       grid.on('select', inspect)
       grid.on('change', inspect)
+      grid.on('columnsChange', writeLooks)
       return grid
     }
     try {
@@ -141,6 +142,7 @@ export function playground(kit) {
       if (made && !same) ran = null
       return say(codeEditor, code, e, 'code')
     }
+    if (!same || names.includes('columns')) replaced.clear()
     timers = pending
     rows = next
     const fresh = !ran
@@ -176,6 +178,34 @@ export function playground(kit) {
     const tree = lib.parse(text)
     const options = lib.findOptions(text, tree)
     read = { text, options, columns: lib.findColumns(text, options, tree) }
+  }
+
+  /** What the code said before the toolbar changed it, by column and setting */
+  const replaced = new Map()
+  /** Number formats, heatmaps, bars and icons picked in the toolbar also go into the code. The grid already shows them, so nothing runs again */
+  function writeLooks({ looks = [] }) {
+    if (!ran || ran.code !== codeEditor.text || !read.columns) return
+    const picked = new Map()
+    for (const [key, look] of looks) {
+      for (const [name, value] of Object.entries(look)) picked.set(`${key} ${name}`, { key, name, value })
+      // A formatter would come before the format
+      if (look.format) picked.set(`${key} formatter`, { key, name: 'formatter', value: false })
+    }
+    const put = (key, name, value) => {
+      const object = read.columns.find((c, i) => c && keyOf(c, i) === String(key))
+      if (!object || lib.valueText(read.text, object, name) === value) return
+      codeEditor.edit(value === undefined ? lib.removeProp(read.text, object, name) : lib.setProp(read.text, object, name, value))
+      readCode()
+    }
+    // Undone in the grid, so the code goes back too
+    for (const [id, { key, name, before }] of replaced) if (!picked.has(id)) { put(key, name, before); replaced.delete(id) }
+    for (const [id, { key, name, value }] of picked) {
+      if (!replaced.has(id)) replaced.set(id, { key, name, before: lib.valueText(read.text, read.columns.find((c, i) => c && keyOf(c, i) === String(key)) ?? undefined, name) })
+      put(key, name, value ? lib.toCode(value) : undefined)
+    }
+    ran.code = codeEditor.text
+    changed(true)
+    inspect()
   }
 
   // ---------------------------------------------------------------- Lists of settings
