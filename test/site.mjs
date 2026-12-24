@@ -67,6 +67,8 @@ async function tryPlayground(page, at) {
   const splitter = page.locator('.splitter')
   assert.equal(await splitter.isVisible(), wide, at)
   if (wide) {
+    // The frame fills the window, without a scrollbar of the page
+    assert.ok(await page.evaluate(() => document.documentElement.scrollHeight <= innerHeight), `${at}: the page scrolls`)
     const drag = async (by) => {
       const box = await splitter.boundingBox()
       await page.mouse.move(box.x + 4, 500)

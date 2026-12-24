@@ -77,7 +77,8 @@ output:empty{display:none}
 .chips button[aria-pressed=true]{background:var(--blue);border-color:var(--blue);color:light-dark(#fff,#111)}
 .file{display:inline-flex;align-items:center;position:relative}.file input{position:absolute;inset:0;opacity:0;cursor:pointer}.file:focus-within{outline:2px solid var(--blue)}
 .try{display:inline-block;padding:10px 0}
-.demo{display:grid;grid-template-columns:224px minmax(0,1fr) clamp(420px,var(--side,max(420px,36%)),calc(100% - 664px));grid-template-rows:minmax(0,1fr);height:calc(100vh - 61px);min-height:560px;font-size:14px}
+.demo{display:grid;grid-template-columns:224px minmax(0,1fr) clamp(420px,var(--side,max(420px,36%)),calc(100% - 664px));grid-template-rows:minmax(0,1fr);height:100%;min-height:560px;font-size:14px}
+@media(min-width:1101px){body:has(.demo){display:flex;flex-direction:column;height:100vh}body>#page:has(.demo){flex:1;min-height:0}}
 .demo>*+*{border-inline-start:1px solid var(--line)}
 .show,.panel,.view,.editor{min-height:0}
 .show,.panel{display:flex;flex-direction:column}
