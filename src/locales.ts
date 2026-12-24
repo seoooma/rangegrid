@@ -24,7 +24,7 @@ const ja: Labels = {
   comment: 'コメントを追加', editComment: 'コメントを編集', removeComment: 'コメントを削除', save: '保存', loading: '読み込み中…',
   format: '書式', bold: '太字', italic: '斜体', underline: '下線', fontSize: '文字サイズ', align: '配置', left: '左揃え', center: '中央揃え', right: '右揃え',
   top: '上揃え', middle: '上下中央', bottom: '下揃え', color: '文字の色', background: '背景の色', none: 'なし',
-  border: '罫線', borderOuter: '外枠', borderAll: '格子', borderBottom: '下線だけ', clearFormat: '書式をクリア',
+  border: '罫線', borderOuter: '外枠', borderAll: '格子', borderBottom: '下', clearFormat: '書式をクリア',
   lockCells: '編集を禁止', required: '入力してください', condition: '条件',
   colors: { red: '赤', orange: 'オレンジ', yellow: '黄', green: '緑', blue: '青', purple: '紫', gray: '灰' },
   ops: { empty: '空白', notEmpty: '空白でない', eq: '等しい', neq: '等しくない', contains: '含む', notContains: '含まない', startsWith: 'で始まる', endsWith: 'で終わる', gt: 'より大きい', gte: '以上', lt: 'より小さい', lte: '以下', between: '範囲内' },
@@ -33,6 +33,10 @@ const ja: Labels = {
   search: '値を検索', all: 'すべて選択', blank: '（空白）', apply: '適用', clearFilter: '絞り込みを解除',
   more: (n: string) => `ほか ${n} 件は検索で表示`,
   columnMenu: '並べ替えと絞り込み', invalid: '入力値が正しくありません', cell: 'セル',
+  numberFormat: '表示形式', automatic: '自動', numeric: '数値', currency: '通貨', percent: 'パーセント', date: '日付', time: '時刻', dateTime: '日時', comma: '桁区切り', decimalLess: '小数の桁を減らす', decimalMore: '小数の桁を増やす',
+  borderTop: '上', borderLeft: '左', borderRight: '右', borderInside: '内側', lineStyle: '線の種類', lineColor: '線の色', lines: { thin: '細い線', medium: '中くらいの線', thick: '太い線', dashed: '破線', dotted: '点線', double: '二重線' },
+  fitColumn: '列幅を内容に合わせる', fitRow: '行の高さを内容に合わせる',
+  visuals: '値で色分け・棒・アイコン', heatmap: '色分け（ヒートマップ）', bar: '棒', icons: 'アイコン', iconSets: { arrows: '矢印', triangles: '三角', lights: '信号', marks: '記号' }, reverse: '順序を逆にする',
   toolbar: 'ツールバー', formulaBar: 'セルの内容', confirm: '確定', cancel: 'キャンセル',
 }
 const zhCN: Labels = {
@@ -57,7 +61,7 @@ const zhCN: Labels = {
   comment: '添加批注', editComment: '编辑批注', removeComment: '删除批注', save: '保存', loading: '加载中…',
   format: '格式', bold: '粗体', italic: '斜体', underline: '下划线', fontSize: '字号', align: '对齐', left: '左对齐', center: '居中', right: '右对齐',
   top: '顶端对齐', middle: '垂直居中', bottom: '底端对齐', color: '文字颜色', background: '填充颜色', none: '无',
-  border: '边框', borderOuter: '外侧框线', borderAll: '所有框线', borderBottom: '仅下框线', clearFormat: '清除格式',
+  border: '边框', borderOuter: '外侧框线', borderAll: '所有框线', borderBottom: '下', clearFormat: '清除格式',
   lockCells: '设为只读', required: '必填', condition: '条件',
   colors: { red: '红色', orange: '橙色', yellow: '黄色', green: '绿色', blue: '蓝色', purple: '紫色', gray: '灰色' },
   ops: { empty: '为空', notEmpty: '不为空', eq: '等于', neq: '不等于', contains: '包含', notContains: '不包含', startsWith: '开头是', endsWith: '结尾是', gt: '大于', gte: '大于等于', lt: '小于', lte: '小于等于', between: '介于' },
@@ -66,6 +70,10 @@ const zhCN: Labels = {
   search: '搜索值', all: '全选', blank: '（空白）', apply: '应用', clearFilter: '清除筛选',
   more: (n) => `还有 ${n} 项，请搜索`,
   columnMenu: '排序和筛选', invalid: '输入的值无效', cell: '单元格',
+  numberFormat: '数字格式', automatic: '自动', numeric: '数值', currency: '货币', percent: '百分比', date: '日期', time: '时间', dateTime: '日期和时间', comma: '千位分隔符', decimalLess: '减少小数位数', decimalMore: '增加小数位数',
+  borderTop: '上', borderLeft: '左', borderRight: '右', borderInside: '内部', lineStyle: '线条样式', lineColor: '线条颜色', lines: { thin: '细线', medium: '中等', thick: '粗线', dashed: '虚线', dotted: '点线', double: '双线' },
+  fitColumn: '列宽适应内容', fitRow: '行高适应内容',
+  visuals: '条件格式', heatmap: '色阶', bar: '数据条', icons: '图标', iconSets: { arrows: '箭头', triangles: '三角形', lights: '红绿灯', marks: '符号' }, reverse: '反转顺序',
   toolbar: '工具栏', formulaBar: '单元格内容', confirm: '确定', cancel: '取消',
 }
 
@@ -91,7 +99,7 @@ const zhTW: Labels = {
   comment: '新增註解', editComment: '編輯註解', removeComment: '刪除註解', save: '儲存', loading: '載入中…',
   format: '格式', bold: '粗體', italic: '斜體', underline: '底線', fontSize: '字型大小', align: '對齊', left: '靠左', center: '置中', right: '靠右',
   top: '靠上', middle: '垂直置中', bottom: '靠下', color: '文字色彩', background: '填滿色彩', none: '無',
-  border: '框線', borderOuter: '外框線', borderAll: '所有框線', borderBottom: '僅下框線', clearFormat: '清除格式',
+  border: '框線', borderOuter: '外框線', borderAll: '所有框線', borderBottom: '下', clearFormat: '清除格式',
   lockCells: '設為唯讀', required: '必填', condition: '條件',
   colors: { red: '紅色', orange: '橙色', yellow: '黃色', green: '綠色', blue: '藍色', purple: '紫色', gray: '灰色' },
   ops: { empty: '為空白', notEmpty: '不為空白', eq: '等於', neq: '不等於', contains: '包含', notContains: '不包含', startsWith: '開頭是', endsWith: '結尾是', gt: '大於', gte: '大於或等於', lt: '小於', lte: '小於或等於', between: '介於' },
@@ -100,6 +108,10 @@ const zhTW: Labels = {
   search: '搜尋值', all: '全選', blank: '（空白）', apply: '套用', clearFilter: '清除篩選',
   more: (n) => `還有 ${n} 項，請搜尋`,
   columnMenu: '排序與篩選', invalid: '輸入的值無效', cell: '儲存格',
+  numberFormat: '數字格式', automatic: '自動', numeric: '數值', currency: '貨幣', percent: '百分比', date: '日期', time: '時間', dateTime: '日期和時間', comma: '千分位符號', decimalLess: '減少小數位數', decimalMore: '增加小數位數',
+  borderTop: '上', borderLeft: '左', borderRight: '右', borderInside: '內部', lineStyle: '線條樣式', lineColor: '線條色彩', lines: { thin: '細線', medium: '中等', thick: '粗線', dashed: '虛線', dotted: '點線', double: '雙線' },
+  fitColumn: '欄寬符合內容', fitRow: '列高符合內容',
+  visuals: '條件式格式設定', heatmap: '色階', bar: '資料橫條', icons: '圖示', iconSets: { arrows: '箭頭', triangles: '三角形', lights: '紅綠燈', marks: '符號' }, reverse: '反轉順序',
   toolbar: '工具列', formulaBar: '儲存格內容', confirm: '確定', cancel: '取消',
 }
 
@@ -125,7 +137,7 @@ const ko: Labels = {
   comment: '메모 추가', editComment: '메모 편집', removeComment: '메모 삭제', save: '저장', loading: '불러오는 중…',
   format: '서식', bold: '굵게', italic: '기울임꼴', underline: '밑줄', fontSize: '글꼴 크기', align: '맞춤', left: '왼쪽', center: '가운데', right: '오른쪽',
   top: '위쪽', middle: '세로 가운데', bottom: '아래쪽', color: '글자 색', background: '배경 색', none: '없음',
-  border: '테두리', borderOuter: '바깥쪽', borderAll: '모든 테두리', borderBottom: '아래쪽만', clearFormat: '서식 지우기',
+  border: '테두리', borderOuter: '바깥쪽', borderAll: '모든 테두리', borderBottom: '아래쪽', clearFormat: '서식 지우기',
   lockCells: '읽기 전용으로 설정', required: '필수 입력', condition: '조건',
   colors: { red: '빨강', orange: '주황', yellow: '노랑', green: '초록', blue: '파랑', purple: '보라', gray: '회색' },
   ops: { empty: '비어 있음', notEmpty: '비어 있지 않음', eq: '같음', neq: '같지 않음', contains: '포함', notContains: '포함하지 않음', startsWith: '시작 문자', endsWith: '끝 문자', gt: '보다 큼', gte: '이상', lt: '보다 작음', lte: '이하', between: '사이' },
@@ -134,6 +146,10 @@ const ko: Labels = {
   search: '값 검색', all: '모두 선택', blank: '(비어 있음)', apply: '적용', clearFilter: '필터 해제',
   more: (n) => `외 ${n}개는 검색으로 표시`,
   columnMenu: '정렬 및 필터', invalid: '잘못된 값입니다', cell: '셀',
+  numberFormat: '표시 형식', automatic: '자동', numeric: '숫자', currency: '통화', percent: '백분율', date: '날짜', time: '시간', dateTime: '날짜 및 시간', comma: '천 단위 구분 기호', decimalLess: '소수 자릿수 줄임', decimalMore: '소수 자릿수 늘림',
+  borderTop: '위쪽', borderLeft: '왼쪽', borderRight: '오른쪽', borderInside: '안쪽', lineStyle: '선 스타일', lineColor: '선 색', lines: { thin: '가는 선', medium: '중간 선', thick: '굵은 선', dashed: '파선', dotted: '점선', double: '이중선' },
+  fitColumn: '열 너비를 내용에 맞춤', fitRow: '행 높이를 내용에 맞춤',
+  visuals: '조건부 서식', heatmap: '색조', bar: '데이터 막대', icons: '아이콘', iconSets: { arrows: '화살표', triangles: '삼각형', lights: '신호등', marks: '기호' }, reverse: '순서 반대로',
   toolbar: '도구 모음', formulaBar: '셀 내용', confirm: '확인', cancel: '취소',
 }
 
@@ -159,7 +175,7 @@ const de: Labels = {
   comment: 'Kommentar hinzufügen', editComment: 'Kommentar bearbeiten', removeComment: 'Kommentar löschen', save: 'Speichern', loading: 'Wird geladen…',
   format: 'Format', bold: 'Fett', italic: 'Kursiv', underline: 'Unterstrichen', fontSize: 'Schriftgröße', align: 'Ausrichtung', left: 'Links', center: 'Zentriert', right: 'Rechts',
   top: 'Oben', middle: 'Mitte', bottom: 'Unten', color: 'Textfarbe', background: 'Füllfarbe', none: 'Keine',
-  border: 'Rahmen', borderOuter: 'Außenrahmen', borderAll: 'Alle Rahmenlinien', borderBottom: 'Nur unten', clearFormat: 'Format löschen',
+  border: 'Rahmen', borderOuter: 'Außenrahmen', borderAll: 'Alle Rahmenlinien', borderBottom: 'Unten', clearFormat: 'Format löschen',
   lockCells: 'Schreibgeschützt', required: 'Pflichtfeld', condition: 'Bedingung',
   colors: { red: 'Rot', orange: 'Orange', yellow: 'Gelb', green: 'Grün', blue: 'Blau', purple: 'Violett', gray: 'Grau' },
   ops: { empty: 'Ist leer', notEmpty: 'Ist nicht leer', eq: 'Ist gleich', neq: 'Ist nicht gleich', contains: 'Enthält', notContains: 'Enthält nicht', startsWith: 'Beginnt mit', endsWith: 'Endet mit', gt: 'Größer als', gte: 'Mindestens', lt: 'Kleiner als', lte: 'Höchstens', between: 'Zwischen' },
@@ -168,6 +184,10 @@ const de: Labels = {
   search: 'Werte suchen', all: 'Alle auswählen', blank: '(leer)', apply: 'Anwenden', clearFilter: 'Filter löschen',
   more: (n) => `${n} weitere, bitte suchen`,
   columnMenu: 'Sortieren und filtern', invalid: 'Ungültiger Wert', cell: 'Zelle',
+  numberFormat: 'Zahlenformat', automatic: 'Automatisch', numeric: 'Zahl', currency: 'Währung', percent: 'Prozent', date: 'Datum', time: 'Uhrzeit', dateTime: 'Datum und Uhrzeit', comma: 'Tausendertrennzeichen', decimalLess: 'Weniger Dezimalstellen', decimalMore: 'Mehr Dezimalstellen',
+  borderTop: 'Oben', borderLeft: 'Links', borderRight: 'Rechts', borderInside: 'Innen', lineStyle: 'Linienart', lineColor: 'Linienfarbe', lines: { thin: 'Dünn', medium: 'Mittel', thick: 'Dick', dashed: 'Gestrichelt', dotted: 'Gepunktet', double: 'Doppelt' },
+  fitColumn: 'Spaltenbreite an Inhalt anpassen', fitRow: 'Zeilenhöhe an Inhalt anpassen',
+  visuals: 'Bedingte Formatierung', heatmap: 'Farbskala', bar: 'Datenbalken', icons: 'Symbole', iconSets: { arrows: 'Pfeile', triangles: 'Dreiecke', lights: 'Ampeln', marks: 'Zeichen' }, reverse: 'Reihenfolge umkehren',
   toolbar: 'Symbolleiste', formulaBar: 'Zellinhalt', confirm: 'Übernehmen', cancel: 'Abbrechen',
 }
 
@@ -193,7 +213,7 @@ const fr: Labels = {
   comment: 'Ajouter un commentaire', editComment: 'Modifier le commentaire', removeComment: 'Supprimer le commentaire', save: 'Enregistrer', loading: 'Chargement…',
   format: 'Format', bold: 'Gras', italic: 'Italique', underline: 'Souligné', fontSize: 'Taille de police', align: 'Alignement', left: 'Gauche', center: 'Centré', right: 'Droite',
   top: 'Haut', middle: 'Milieu', bottom: 'Bas', color: 'Couleur du texte', background: 'Couleur de fond', none: 'Aucune',
-  border: 'Bordures', borderOuter: 'Contour', borderAll: 'Toutes les bordures', borderBottom: 'Bas uniquement', clearFormat: 'Effacer la mise en forme',
+  border: 'Bordures', borderOuter: 'Contour', borderAll: 'Toutes les bordures', borderBottom: 'Bas', clearFormat: 'Effacer la mise en forme',
   lockCells: 'Lecture seule', required: 'Obligatoire', condition: 'Condition',
   colors: { red: 'Rouge', orange: 'Orange', yellow: 'Jaune', green: 'Vert', blue: 'Bleu', purple: 'Violet', gray: 'Gris' },
   ops: { empty: 'Est vide', notEmpty: 'N’est pas vide', eq: 'Égal à', neq: 'Différent de', contains: 'Contient', notContains: 'Ne contient pas', startsWith: 'Commence par', endsWith: 'Se termine par', gt: 'Supérieur à', gte: 'Au moins', lt: 'Inférieur à', lte: 'Au plus', between: 'Entre' },
@@ -202,6 +222,10 @@ const fr: Labels = {
   search: 'Rechercher des valeurs', all: 'Tout sélectionner', blank: '(vide)', apply: 'Appliquer', clearFilter: 'Effacer le filtre',
   more: (n) => `${n} de plus, utilisez la recherche`,
   columnMenu: 'Trier et filtrer', invalid: 'Valeur non valide', cell: 'Cellule',
+  numberFormat: 'Format de nombre', automatic: 'Automatique', numeric: 'Nombre', currency: 'Devise', percent: 'Pourcentage', date: 'Date', time: 'Heure', dateTime: 'Date et heure', comma: 'Séparateur de milliers', decimalLess: 'Moins de décimales', decimalMore: 'Plus de décimales',
+  borderTop: 'Haut', borderLeft: 'Gauche', borderRight: 'Droite', borderInside: 'Intérieur', lineStyle: 'Style de trait', lineColor: 'Couleur du trait', lines: { thin: 'Fin', medium: 'Moyen', thick: 'Épais', dashed: 'Tirets', dotted: 'Pointillés', double: 'Double' },
+  fitColumn: 'Ajuster la colonne au contenu', fitRow: 'Ajuster la ligne au contenu',
+  visuals: 'Mise en forme conditionnelle', heatmap: 'Nuances de couleurs', bar: 'Barres de données', icons: 'Icônes', iconSets: { arrows: 'Flèches', triangles: 'Triangles', lights: 'Feux', marks: 'Symboles' }, reverse: 'Inverser l’ordre',
   toolbar: 'Barre d’outils', formulaBar: 'Contenu de la cellule', confirm: 'Valider', cancel: 'Annuler',
 }
 
@@ -227,7 +251,7 @@ const es: Labels = {
   comment: 'Añadir comentario', editComment: 'Editar comentario', removeComment: 'Eliminar comentario', save: 'Guardar', loading: 'Cargando…',
   format: 'Formato', bold: 'Negrita', italic: 'Cursiva', underline: 'Subrayado', fontSize: 'Tamaño de fuente', align: 'Alineación', left: 'Izquierda', center: 'Centro', right: 'Derecha',
   top: 'Arriba', middle: 'Medio', bottom: 'Abajo', color: 'Color de texto', background: 'Color de relleno', none: 'Ninguno',
-  border: 'Bordes', borderOuter: 'Contorno', borderAll: 'Todos los bordes', borderBottom: 'Solo inferior', clearFormat: 'Borrar formato',
+  border: 'Bordes', borderOuter: 'Contorno', borderAll: 'Todos los bordes', borderBottom: 'Inferior', clearFormat: 'Borrar formato',
   lockCells: 'Solo lectura', required: 'Obligatorio', condition: 'Condición',
   colors: { red: 'Rojo', orange: 'Naranja', yellow: 'Amarillo', green: 'Verde', blue: 'Azul', purple: 'Morado', gray: 'Gris' },
   ops: { empty: 'Está vacío', notEmpty: 'No está vacío', eq: 'Es igual a', neq: 'No es igual a', contains: 'Contiene', notContains: 'No contiene', startsWith: 'Empieza por', endsWith: 'Termina en', gt: 'Mayor que', gte: 'Mayor o igual que', lt: 'Menor que', lte: 'Menor o igual que', between: 'Entre' },
@@ -236,6 +260,10 @@ const es: Labels = {
   search: 'Buscar valores', all: 'Seleccionar todo', blank: '(vacío)', apply: 'Aplicar', clearFilter: 'Quitar filtro',
   more: (n) => `${n} más, use la búsqueda`,
   columnMenu: 'Ordenar y filtrar', invalid: 'Valor no válido', cell: 'Celda',
+  numberFormat: 'Formato de número', automatic: 'Automático', numeric: 'Número', currency: 'Moneda', percent: 'Porcentaje', date: 'Fecha', time: 'Hora', dateTime: 'Fecha y hora', comma: 'Separador de miles', decimalLess: 'Menos decimales', decimalMore: 'Más decimales',
+  borderTop: 'Superior', borderLeft: 'Izquierdo', borderRight: 'Derecho', borderInside: 'Interiores', lineStyle: 'Estilo de línea', lineColor: 'Color de línea', lines: { thin: 'Fina', medium: 'Media', thick: 'Gruesa', dashed: 'Discontinua', dotted: 'De puntos', double: 'Doble' },
+  fitColumn: 'Ajustar la columna al contenido', fitRow: 'Ajustar la fila al contenido',
+  visuals: 'Formato condicional', heatmap: 'Escala de color', bar: 'Barras de datos', icons: 'Iconos', iconSets: { arrows: 'Flechas', triangles: 'Triángulos', lights: 'Semáforos', marks: 'Símbolos' }, reverse: 'Invertir el orden',
   toolbar: 'Barra de herramientas', formulaBar: 'Contenido de la celda', confirm: 'Aceptar', cancel: 'Cancelar',
 }
 
@@ -261,7 +289,7 @@ const ptBR: Labels = {
   comment: 'Adicionar comentário', editComment: 'Editar comentário', removeComment: 'Excluir comentário', save: 'Salvar', loading: 'Carregando…',
   format: 'Formato', bold: 'Negrito', italic: 'Itálico', underline: 'Sublinhado', fontSize: 'Tamanho da fonte', align: 'Alinhamento', left: 'Esquerda', center: 'Centro', right: 'Direita',
   top: 'Acima', middle: 'Meio', bottom: 'Abaixo', color: 'Cor do texto', background: 'Cor de preenchimento', none: 'Nenhuma',
-  border: 'Bordas', borderOuter: 'Contorno', borderAll: 'Todas as bordas', borderBottom: 'Somente inferior', clearFormat: 'Limpar formatação',
+  border: 'Bordas', borderOuter: 'Contorno', borderAll: 'Todas as bordas', borderBottom: 'Inferior', clearFormat: 'Limpar formatação',
   lockCells: 'Somente leitura', required: 'Obrigatório', condition: 'Condição',
   colors: { red: 'Vermelho', orange: 'Laranja', yellow: 'Amarelo', green: 'Verde', blue: 'Azul', purple: 'Roxo', gray: 'Cinza' },
   ops: { empty: 'Está vazio', notEmpty: 'Não está vazio', eq: 'Igual a', neq: 'Diferente de', contains: 'Contém', notContains: 'Não contém', startsWith: 'Começa com', endsWith: 'Termina com', gt: 'Maior que', gte: 'Maior ou igual a', lt: 'Menor que', lte: 'Menor ou igual a', between: 'Entre' },
@@ -270,6 +298,10 @@ const ptBR: Labels = {
   search: 'Buscar valores', all: 'Selecionar tudo', blank: '(vazio)', apply: 'Aplicar', clearFilter: 'Limpar filtro',
   more: (n) => `mais ${n}, use a busca`,
   columnMenu: 'Ordenar e filtrar', invalid: 'Valor inválido', cell: 'Célula',
+  numberFormat: 'Formato de número', automatic: 'Automático', numeric: 'Número', currency: 'Moeda', percent: 'Porcentagem', date: 'Data', time: 'Hora', dateTime: 'Data e hora', comma: 'Separador de milhares', decimalLess: 'Menos casas decimais', decimalMore: 'Mais casas decimais',
+  borderTop: 'Superior', borderLeft: 'Esquerda', borderRight: 'Direita', borderInside: 'Internas', lineStyle: 'Estilo da linha', lineColor: 'Cor da linha', lines: { thin: 'Fina', medium: 'Média', thick: 'Grossa', dashed: 'Tracejada', dotted: 'Pontilhada', double: 'Dupla' },
+  fitColumn: 'Ajustar coluna ao conteúdo', fitRow: 'Ajustar linha ao conteúdo',
+  visuals: 'Formatação condicional', heatmap: 'Escala de cor', bar: 'Barras de dados', icons: 'Ícones', iconSets: { arrows: 'Setas', triangles: 'Triângulos', lights: 'Semáforos', marks: 'Símbolos' }, reverse: 'Inverter a ordem',
   toolbar: 'Barra de ferramentas', formulaBar: 'Conteúdo da célula', confirm: 'Confirmar', cancel: 'Cancelar',
 }
 

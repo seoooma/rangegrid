@@ -1,3 +1,4 @@
+import { formatCode, isDateCode, toSerial, type Shown } from './numberFormat'
 import type { Column, Option } from './types'
 
 export interface CellType {
@@ -115,21 +116,72 @@ export function safeUrl(v: unknown): string | null {
   return /^www\.\S+$/i.test(s) ? `https://${s}` : null
 }
 
-const formatters = new WeakMap<Intl.NumberFormatOptions, Map<string, Intl.NumberFormat>>()
+type Formatter = { format: (v: number | Date) => string }
+const formatters = new WeakMap<object, Map<string, Formatter>>()
 
-function formatNumber(v: number, options: Intl.NumberFormatOptions, locale: string): string {
+/** The options object is the key, so that a formatter is made only once for each column */
+function formatterOf(options: object, key: string, make: () => Formatter): Formatter {
   let all = formatters.get(options)
   if (!all) formatters.set(options, (all = new Map()))
-  let f = all.get(locale)
-  if (!f) all.set(locale, (f = new Intl.NumberFormat(locale, options)))
-  return f.format(v)
+  let f = all.get(key)
+  if (!f) all.set(key, (f = make()))
+  return f
+}
+
+const formatNumber = (v: number, options: Intl.NumberFormatOptions, locale: string) =>
+  formatterOf(options, locale, () => new Intl.NumberFormat(locale, options) as Formatter).format(v)
+
+const formatDate = (v: unknown, c: Column, locale = 'en'): string => {
+  const text = valueToText(v)
+  if (typeof c.format !== 'object') return text
+  const serial = toSerial(text)
+  if (Number.isNaN(serial)) return text
+  const options = c.format as Intl.DateTimeFormatOptions
+  return formatterOf(options, `${c.type} ${locale}`, () => {
+    // Without a choice of parts, Intl shows only the date
+    const parts = Object.keys(options).some((k) => /^(year|month|day|weekday|hour|minute|second|dateStyle|timeStyle|dayPeriod|era)$/.test(k))
+    const rest: Intl.DateTimeFormatOptions = parts ? {} : c.type === 'time' ? { timeStyle: 'short' } : c.type === 'datetime' ? { dateStyle: 'medium', timeStyle: 'short' } : { dateStyle: 'medium' }
+    return new Intl.DateTimeFormat(locale, { ...rest, ...options, timeZone: 'UTC' }) as Formatter
+  }).format(new Date(Date.UTC(1899, 11, 30) + Math.round(serial * 86400) * 1000))
+}
+
+/** Types whose values can have a number format */
+const PLAIN = new Set<Column['type']>([undefined, 'text', 'numeric', 'date', 'time', 'datetime'])
+
+export const canFormat = (c: Column): boolean => PLAIN.has(c.type)
+
+/** Turns a value into the number that a format applies to. Dates become days (see toSerial). null if the format is for something else. In text columns, text that reads as a number or date counts as one */
+export function numberFor(value: unknown, code: string, column: Column, decimal: string): number | null {
+  if (typeof value === 'number') return value
+  if (typeof value !== 'string' || !value || !PLAIN.has(column.type)) return null
+  const loose = (column.type ?? 'text') === 'text'
+  if (!isDateCode(code)) {
+    const n = loose ? parseNumber(value, decimal) : null
+    return typeof n === 'number' ? n : null
+  }
+  let serial = toSerial(value)
+  for (const read of loose ? [parseDate, parseDateTime, parseTime] : []) {
+    if (!Number.isNaN(serial)) break
+    serial = toSerial(read(value) ?? '')
+  }
+  return Number.isNaN(serial) ? null : serial
+}
+
+/** Shows a value with a format as in Excel. null if the format does not apply, so that the value is shown as it is */
+export function formatValue(value: unknown, code: string, column: Column, locale: string, decimal: string): (Shown & { numeric?: boolean }) | null {
+  if (isEmpty(value) || !PLAIN.has(column.type)) return null
+  const n = numberFor(value, code, column, decimal)
+  const date = isDateCode(code)
+  if (n === null) return typeof value === 'string' && !date ? formatCode(value, code, locale) : null
+  const shown = formatCode(n, code, locale)
+  return shown && { ...shown, numeric: !date }
 }
 
 export const cellTypes: Record<NonNullable<Column['type']>, CellType> = {
   text: { parse: (t) => (t === '' ? null : t), format: valueToText, validate: () => true },
   numeric: {
     parse: (t, _, decimal) => parseNumber(t, decimal),
-    format: (v, c, locale = 'en') => (typeof v === 'number' && c.format ? formatNumber(v, c.format, locale) : valueToText(v)),
+    format: (v, c, locale = 'en') => (typeof v === 'number' && typeof c.format === 'object' ? formatNumber(v, c.format as Intl.NumberFormatOptions, locale) : valueToText(v)),
     validate: (v) => isEmpty(v) || (typeof v === 'number' && Number.isFinite(v)),
     align: 'right',
   },
@@ -157,14 +209,14 @@ export const cellTypes: Record<NonNullable<Column['type']>, CellType> = {
     format: (v, c) => (Array.isArray(v) ? v.map((x) => labelOf(x, c)).join(', ') : labelOf(v, c)),
     validate: (v, c) => isEmpty(v) || (Array.isArray(v) && (c.strict === false || v.every((x) => staticOptions(c).some((o) => o.value === x)))),
   },
-  time: { parse: parseTime, format: valueToText, validate: (v) => isEmpty(v) || isTime(v) },
+  time: { parse: parseTime, format: formatDate, validate: (v) => isEmpty(v) || isTime(v) },
   datetime: {
     parse: parseDateTime,
-    format: valueToText,
+    format: formatDate,
     validate: (v) => isEmpty(v) || (typeof v === 'string' && isIsoDate(v.slice(0, 10)) && v[10] === ' ' && isTime(v.slice(11))),
   },
   password: { parse: (t) => (t === '' ? null : t), format: (v) => (isEmpty(v) ? '' : '●●●●●●●●'), validate: () => true },
   sparkline: { parse: parseNumbers, format: valueToText, validate: (v) => isEmpty(v) || isNumbers(v) },
   link: { parse: (t) => (t === '' ? null : t), format: valueToText, validate: (v) => isEmpty(v) || !!safeUrl(v) },
-  date: { parse: (t) => parseDate(t), format: valueToText, validate: (v) => isEmpty(v) || isIsoDate(v) },
+  date: { parse: (t) => parseDate(t), format: formatDate, validate: (v) => isEmpty(v) || isIsoDate(v) },
 }

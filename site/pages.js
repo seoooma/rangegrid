@@ -2,11 +2,11 @@
 // <<...>> is text only for the site. {{ex:name}} is replaced with an example in examples.js, and {{api:name}} with a list made from the types.
 export const groups = [
   { title: ['Getting started', 'はじめに'], pages: ['quick-start', 'react', 'vue', 'angular'] },
-  { title: ['Data and columns', 'データと列'], pages: ['data', 'columns', 'cell-types', 'icons-and-bars', 'heatmap', 'validation', 'custom-cells', 'events'] },
+  { title: ['Data and columns', 'データと列'], pages: ['data', 'columns', 'cell-types', 'number-formats', 'icons-and-bars', 'heatmap', 'validation', 'custom-cells', 'events'] },
   { title: ['Editing', '編集'], pages: ['selection', 'merge-cells', 'formatting', 'formulas', 'rows-and-columns'] },
   { title: ['Viewing', '見せ方'], pages: ['sort-and-filter', 'grouping', 'tree', 'row-detail', 'panels-and-menus', 'pagination'] },
   { title: ['Large data and files', '大量データとファイル'], pages: ['server-data', 'live-updates', 'excel-and-csv'] },
-  { title: ['Look and language', '見た目と言語'], pages: ['theme', 'language', 'keyboard', 'limits'] },
+  { title: ['Look and language', '見た目と言語'], pages: ['theme', 'lines-and-spacing', 'language', 'keyboard', 'limits'] },
   { title: ['API reference', 'API 一覧'], pages: ['options', 'column-options', 'methods', 'event-list', 'types'] },
 ]
 
@@ -336,9 +336,20 @@ Each column has a \`key\` and usually a \`title\`. Columns with the same \`group
 
 Users can drag headers to move columns, drag borders to resize them, and hide or freeze them from the header menu. Set \`allowColumnLayout: false\` to stop that.
 
+## Widths
+
+Columns fit their header and values, up to \`maxWidth\`, and widen when a longer value is entered. Large grids measure a sample of the rows, so that they open fast. Set \`width\` to a number for a fixed width, or \`colWidth\` to give all columns the same.
+
+\`\`\`ts
+{ key: 'note', title: 'Note', width: 200 } // fixed
+{ key: 'name', title: 'Name', minWidth: 80, maxWidth: 240 } // automatic within limits
+\`\`\`
+
+A width dragged by the user stays until they double-click the border, or choose the automatic width from the header menu.
+
 ## Remember the layout
 
-\`getState()\` returns the sorting, filters, column order and widths. Save it and pass it back as \`initialState\`.
+\`getState()\` returns the sorting, filters, column order, widths set by hand, and the formats and colors users chose for columns. Save it and pass it back as \`initialState\`.
 
 \`\`\`ts
 const saved = localStorage.getItem('orders-view')
@@ -358,9 +369,20 @@ See [Column options](#column-options) for everything a column accepts.
 
 利用者は、見出しをつかんで列を動かし、境目をつかんで幅を変え、見出しのメニューから隠したり固定したりできます。\`allowColumnLayout: false\` で止められます。
 
+## 列の幅
+
+幅は、見出しと値に合わせて \`maxWidth\` まで自動で決まり、長い値を入れると広がります。行が多い表では、すぐ開けるように一部の行だけを測ります。幅を決めておくには \`width\` に数を、すべての列を同じ幅にするには \`colWidth\` に数を指定します。
+
+\`\`\`ts
+{ key: 'note', title: '備考', width: 200 } // 決めた幅
+{ key: 'name', title: '名前', minWidth: 80, maxWidth: 240 } // この範囲で自動
+\`\`\`
+
+利用者がドラッグで変えた幅は、境目をダブルクリックするか、見出しのメニューで自動に戻すまで変わりません。
+
 ## 見た目を覚えておく
 
-\`getState()\` は、並べ替え、絞り込み、列の順番や幅を返します。保存しておき、\`initialState\` で戻します。
+\`getState()\` は、並べ替え、絞り込み、列の順番、手で変えた幅、利用者が列に付けた表示形式や色分けを返します。保存しておき、\`initialState\` で戻します。
 
 \`\`\`ts
 const saved = localStorage.getItem('orders-view')
@@ -385,12 +407,12 @@ grid.on('filter', save)
 | Type | Stored value | Notes |
 |---|---|---|
 | \`text\` | string | Default |
-| \`numeric\` | number | \`format\` takes the options of \`Intl.NumberFormat\` |
+| \`numeric\` | number | Shown with [\`format\`](#number-formats) |
 | \`checkbox\` | true / false | Change the stored values with \`checkedValue\` and \`uncheckedValue\` |
 | \`select\` | string or number | \`strict: false\` also accepts free text. \`options\` can be a function that searches a server |
 | \`multiselect\` | array | |
 | \`sparkline\` | array of numbers | Drawn as a line. See [Icons, bars and sparklines](#icons-and-bars) |
-| \`date\` | \`'2027-01-05'\` | Accepts \`2027/1/5\` and \`1/5\` (month/day). Opens a calendar |
+| \`date\` | \`'2027-01-05'\` | Accepts \`2027/1/5\` and \`1/5\` (month/day). Opens a calendar. Also takes \`format\` |
 | \`time\` / \`datetime\` | \`'09:30'\` / \`'2027-01-05 09:30'\` | Accepts \`9:30 PM\` and similar |
 | \`link\` | string | Only http, https, mailto and tel become links |
 | \`password\` | string | Shown as dots and never copied |
@@ -404,17 +426,98 @@ Text that cannot be read as the type is kept and marked as an error, so users ca
 | 種類 | 保存される値 | 補足 |
 |---|---|---|
 | \`text\` | 文字列 | 既定 |
-| \`numeric\` | 数値 | \`format\` に \`Intl.NumberFormat\` の設定を渡せる |
+| \`numeric\` | 数値 | 見せ方は [\`format\`](#number-formats) で決める |
 | \`checkbox\` | true / false | \`checkedValue\` と \`uncheckedValue\` で、保存する値を変えられる |
 | \`select\` | 文字列か数値 | \`strict: false\` で自由入力も受け付ける。\`options\` を関数にすると、サーバーに候補を問い合わせられる |
 | \`multiselect\` | 配列 | |
 | \`sparkline\` | 数の配列 | 折れ線で描く。[アイコン、棒、折れ線](#icons-and-bars)を参照 |
-| \`date\` | \`'2027-01-05'\` | \`2027/1/5\`、\`2027年1月5日\`、\`1/5\` も受け付ける。カレンダーが開く |
+| \`date\` | \`'2027-01-05'\` | \`2027/1/5\`、\`2027年1月5日\`、\`1/5\` も受け付ける。カレンダーが開く。\`format\` も使える |
 | \`time\` / \`datetime\` | \`'09:30'\` / \`'2027-01-05 09:30'\` | \`午後9:30\` なども受け付ける |
 | \`link\` | 文字列 | http、https、mailto、tel だけがリンクになる |
 | \`password\` | 文字列 | 伏せ字で表示し、コピーされない |
 
 その種類として読めない入力は、残したままエラーの印を付けるので、利用者が見て直せます。受け付けないようにするには \`allowInvalid: false\` を指定します。
+`],
+  },
+  'number-formats': {
+    title: ['Number and date formats', '数と日付の表示形式'],
+    body: [`
+\`format\` of a column decides how numbers and dates are shown. The stored value does not change, and Excel files keep the format.
+
+{{ex:numbers}}
+
+Write a format as in Excel, or pass the options of \`Intl.NumberFormat\` or \`Intl.DateTimeFormat\`, which follow the language of the grid.
+
+| Format | Shown as |
+|---|---|
+| \`'#,##0'\` | 1,235 |
+| \`'0.00'\` | 1234.50 |
+| \`'"$"#,##0.00'\` | $1,234.50 |
+| \`'0.0%'\` | 12.5% for 0.125 |
+| \`'#,##0;[Red]-#,##0'\` | Negative numbers in red |
+| \`'yyyy/m/d'\` | 2027/1/5 |
+| \`'d mmm yyyy'\` | 5 Jan 2027 |
+| \`'h:mm AM/PM'\` | 9:30 AM |
+| \`{ style: 'currency', currency: 'EUR' }\` | €1,234.50, or 1.234,50 € in German |
+| \`{ dateStyle: 'medium' }\` | Jan 5, 2027 |
+
+Names of months and weekdays follow the language of the grid. A mark as in Excel fixes the language, such as \`[$-409]\` for English.
+
+## From the toolbar
+
+Users pick a format from the list, and change percent, thousands separators and decimals with buttons. With whole columns selected, the column gets the format, and otherwise only the selected cells. \`currency\` sets the currency that is offered first.
+
+## With methods
+
+\`\`\`ts
+grid.setColumnLook('price', { format: '"$"#,##0.00' }) // the whole column. null returns to the settings
+grid.setFormat({ numberFormat: '0.0%' }) // only the selected cells
+\`\`\`
+
+[Remember the layout](#columns) covers formats of columns, and \`getFormats()\` those of cells.
+
+## Percentages
+
+A percentage is stored as a fraction, as in Excel. In a cell with a percent format, typing \`7\` stores 0.07 and shows 7%.
+`, `
+列の \`format\` で、数と日付の見せ方を決めます。保存される値は変わらず、Excel ファイルにも残ります。
+
+{{ex:numbers}}
+
+Excel と同じ書き方で指定します。\`Intl.NumberFormat\` や \`Intl.DateTimeFormat\` の設定も渡せて、この場合は表の言語に合わせた形になります。
+
+| 表示形式 | 見え方 |
+|---|---|
+| \`'#,##0'\` | 1,235 |
+| \`'0.00'\` | 1234.50 |
+| \`'"¥"#,##0'\` | ¥1,235 |
+| \`'0.0%'\` | 0.125 なら 12.5% |
+| \`'#,##0;[Red]-#,##0'\` | 負の数を赤で |
+| \`'yyyy/m/d'\` | 2027/1/5 |
+| \`'yyyy"年"m"月"d"日"(aaa)'\` | 2027年1月5日(火) |
+| \`'[$-409]d mmm yyyy'\` | 5 Jan 2027 |
+| \`'h:mm'\` | 9:30 |
+| \`{ style: 'currency', currency: 'JPY' }\` | ￥1,235 |
+| \`{ dateStyle: 'medium' }\` | 2027/01/05 |
+
+月と曜日の名前は、表の言語に合わせます。\`[$-409]\`（英語）のように Excel と同じ印を付けると、その言語に決まります。
+
+## ツールバーから
+
+利用者は、一覧から表示形式を選び、パーセント、桁区切り、小数の桁数をボタンで変えられます。列全体を選んでいれば列に、そうでなければ選んだセルだけに付きます。最初に出す通貨は \`currency\` で決められます。
+
+## メソッドから
+
+\`\`\`ts
+grid.setColumnLook('price', { format: '"¥"#,##0' }) // 列全体。null で設定に戻す
+grid.setFormat({ numberFormat: '0.0%' }) // 選んだセルだけ
+\`\`\`
+
+列の表示形式は[見た目を覚えておく](#columns)方法で、セルの表示形式は \`getFormats()\` で保存できます。
+
+## パーセント
+
+Excel と同じく、割合は小数で保存します。パーセント表示のセルに \`7\` と入力すると、0.07 が保存され、7% と出ます。
 `],
   },
   'icons-and-bars': {
@@ -523,6 +626,14 @@ Pass two or three colors, from low to high. The text turns dark or light so that
 
 \`mid\` is the value of the middle color. Without \`colors\`, the color is the CSS variable \`--rg-heat\`, which also has a value for the dark theme.
 
+## From the toolbar
+
+Users add, change and remove heatmaps, bars and icons with one toolbar button. The choice applies to the whole column and can be undone. \`setColumnLook\` does the same, and \`getState()\` includes the choices so that you can save them.
+
+\`\`\`ts
+grid.setColumnLook('profit', { heatmap: true, bar: false }) // null returns to the settings of the column
+\`\`\`
+
 ## Compare columns
 
 Each column has its own scale. To compare columns, such as the hours of a day, give them the same \`min\` and \`max\`.
@@ -555,6 +666,14 @@ const hours = ['9:00', '10:00', '11:00'].map((key) => ({ key, title: key, type: 
 \`\`\`
 
 \`mid\` は、中の色にする値です。\`colors\` を省くと CSS 変数 \`--rg-heat\` の色になります。暗いテーマ用の色もあります。
+
+## ツールバーから
+
+利用者は、ツールバーのボタン1つで、ヒートマップ、棒、アイコンを付けたり、変えたり、外したりできます。選んだものは列全体に付き、元に戻せます。\`setColumnLook\` でも同じことができ、\`getState()\` に含まれるので保存できます。
+
+\`\`\`ts
+grid.setColumnLook('profit', { heatmap: true, bar: false }) // null で列の設定に戻す
+\`\`\`
 
 ## 列どうしを比べる
 
@@ -727,9 +846,9 @@ const saved = JSON.stringify(grid.getFormats())
 new Grid(element, { data, columns, formats: JSON.parse(saved) })
 \`\`\`
 
-A format can set \`bold\`, \`italic\`, \`underline\`, \`fontSize\`, \`color\`, \`background\`, \`align\`, \`valign\`, \`border\`, \`comment\`, \`readOnly\` and \`className\`. Use \`allowFormat: false\` and \`allowComment: false\` to remove these from the toolbar and the menu.
+A format can set \`bold\`, \`italic\`, \`underline\`, \`fontSize\`, \`color\`, \`background\`, \`align\`, \`valign\`, \`border\`, [\`numberFormat\`](#number-formats), \`comment\`, \`readOnly\` and \`className\`. Use \`allowFormat: false\` and \`allowComment: false\` to remove these from the toolbar and the menu.
 
-\`fontSize\` is in points, as in Excel. 11 is the normal size of the table, so 22 is twice as large. Rows grow to fit larger text, unless their height was set by hand. For sizes from \`cells\`, turn on \`autoRowHeight\`.
+\`fontSize\` is in points, as in Excel. 11 is the normal size of the table, so 22 is twice as large. Rows grow to fit larger text, unless their height was set by hand or \`autoRowHeight\` is off.
 
 \`\`\`ts
 grid.setFormat({ fontSize: 16, bold: true })
@@ -744,9 +863,9 @@ const saved = JSON.stringify(grid.getFormats())
 new Grid(element, { data, columns, formats: JSON.parse(saved) })
 \`\`\`
 
-書式に指定できるのは \`bold\`、\`italic\`、\`underline\`、\`fontSize\`、\`color\`、\`background\`、\`align\`、\`valign\`、\`border\`、\`comment\`、\`readOnly\`、\`className\` です。ツールバーとメニューから外すには、\`allowFormat: false\` と \`allowComment: false\` を指定します。
+書式に指定できるのは \`bold\`、\`italic\`、\`underline\`、\`fontSize\`、\`color\`、\`background\`、\`align\`、\`valign\`、\`border\`、[\`numberFormat\`](#number-formats)、\`comment\`、\`readOnly\`、\`className\` です。ツールバーとメニューから外すには、\`allowFormat: false\` と \`allowComment: false\` を指定します。
 
-\`fontSize\` の単位は、Excel と同じポイントです。11 が表のふつうの大きさなので、22 なら 2 倍になります。大きい文字に合わせて行の高さも広がりますが、手で変えた高さはそのままです。\`cells\` で文字サイズを変えるときは、\`autoRowHeight\` を有効にしてください。
+\`fontSize\` の単位は、Excel と同じポイントです。11 が表のふつうの大きさなので、22 なら 2 倍になります。大きい文字に合わせて行の高さも広がりますが、手で変えた高さや、\`autoRowHeight: false\` のときはそのままです。
 
 \`\`\`ts
 grid.setFormat({ fontSize: 16, bold: true })
@@ -796,6 +915,8 @@ Users add, remove, move, hide and freeze rows and columns from the context menu 
 | \`freezeRows\` | \`freezeColumns\` |
 | \`setRowHeight\` | \`setColumnWidth\` / \`fitColumns\` |
 
+Rows grow to fit wrapped text, line breaks and larger text. Double-click the border of a row header to return a height set by hand to automatic. \`autoRowHeight: false\` gives all rows the height of \`rowHeight\`.
+
 New rows get the \`defaultValue\` of each column. Use \`minSpareRows\` to keep empty rows at the end, and \`allowInsertRow\`, \`allowRemoveRow\` and similar options to take actions away from users.
 `, `
 利用者は、右クリックや見出しのドラッグで、行と列を追加、削除、移動、非表示、固定できます。それぞれにメソッドもあり、どれも元に戻せます。
@@ -809,6 +930,8 @@ New rows get the \`defaultValue\` of each column. Use \`minSpareRows\` to keep e
 | \`hideRows\` / \`showRows\` | \`hideColumns\` / \`showColumns\` |
 | \`freezeRows\` | \`freezeColumns\` |
 | \`setRowHeight\` | \`setColumnWidth\` / \`fitColumns\` |
+
+行の高さは、折り返した文字、改行、大きい文字に合わせて広がります。手で変えた高さは、行番号の境目をダブルクリックすると自動に戻ります。\`autoRowHeight: false\` にすると、どの行も \`rowHeight\` の高さになります。
 
 追加した行には、各列の \`defaultValue\` が入ります。末尾にいつも空の行を置くには \`minSpareRows\` を、利用者に操作させないには \`allowInsertRow\` や \`allowRemoveRow\` などを使います。
 `],
@@ -1026,7 +1149,7 @@ Reading and writing \`.xlsx\` is in a separate entry, \`rangegrid/xlsx\`, so it 
 
 {{ex:files}}
 
-Values, types, formats, merged cells, widths, frozen panes, formulas, [icons, bars and sparklines](#icons-and-bars), and [heatmaps](#heatmap) are written. Pass an array of \`{ grid, options }\` to make several sheets.
+Values, types, [number and date formats](#number-formats), formats, [lines, stripes and headers](#lines-and-spacing), merged cells, widths, frozen panes, formulas, [icons, bars and sparklines](#icons-and-bars), and [heatmaps](#heatmap) are written. Pass an array of \`{ grid, options }\` to make several sheets.
 
 ## Open a file
 
@@ -1047,7 +1170,7 @@ To load into columns you already have, pass \`columns\` to \`sheetToOptions\`: v
 
 {{ex:files}}
 
-値、種類、書式、結合、列幅、固定、数式、[アイコン、棒、折れ線](#icons-and-bars)、[ヒートマップ](#heatmap)を書き出します。\`{ grid, options }\` の配列を渡すと、複数のシートになります。
+値、種類、[表示形式](#number-formats)、書式、[線、しま模様、見出し](#lines-and-spacing)、結合、列幅、固定、数式、[アイコン、棒、折れ線](#icons-and-bars)、[ヒートマップ](#heatmap)を書き出します。\`{ grid, options }\` の配列を渡すと、複数のシートになります。
 
 ## ファイルを開く
 
@@ -1094,8 +1217,9 @@ Colors and the font are CSS variables. Set them on the container or any element 
 | \`--rg-good\` / \`--rg-fair\` / \`--rg-poor\` | High, middle and low icons |
 | \`--rg-bar\` / \`--rg-bar-negative\` | Bars |
 | \`--rg-heat\` | Heatmap color of the largest value |
+| \`--rg-stripe\` | Every other row with \`stripes: true\` |
 
-Row height and header height are the options \`rowHeight\` and \`headerHeight\`.
+[Lines, headers and spacing](#lines-and-spacing) are options.
 `, `
 \`theme\` に \`'light'\`、\`'dark'\`、\`'auto'\`（端末の設定に合わせる）を指定します。
 
@@ -1123,8 +1247,65 @@ Row height and header height are the options \`rowHeight\` and \`headerHeight\`.
 | \`--rg-good\` / \`--rg-fair\` / \`--rg-poor\` | 上・中・下のアイコン |
 | \`--rg-bar\` / \`--rg-bar-negative\` | 棒 |
 | \`--rg-heat\` | ヒートマップで最大の値に付く色 |
+| \`--rg-stripe\` | \`stripes: true\` の1行おきの色 |
 
-行と見出しの高さは、設定の \`rowHeight\` と \`headerHeight\` で変えます。
+[線、見出し、余白](#lines-and-spacing)は設定で変えます。
+`],
+  },
+  'lines-and-spacing': {
+    title: ['Lines, headers and spacing', '線、見出し、余白'],
+    body: [`
+Change the look of the whole grid with options. All of them can be changed later with \`updateOptions\`.
+
+{{ex:looks}}
+
+| Option | Examples |
+|---|---|
+| \`gridLines\` | \`false\`, \`'horizontal'\`, \`{ style: 'dotted', color: '#bbb' }\`, \`{ vertical: false, horizontal: { width: 2 } }\` |
+| \`stripes\` | \`true\`, \`'#f4f8ff'\` |
+| \`headerStyle\` | \`{ background: '#1f3a5f', color: '#fff', bold: false, align: 'center' }\` |
+| \`cellPadding\` | \`12\`, \`{ x: 12, y: 6 }\` |
+
+\`headerStyle\` of a column takes priority over that of the grid. The variable \`--rg-stripe\` sets the color of \`stripes: true\`, also for the dark theme.
+
+## Borders of cells
+
+Users draw borders from the toolbar: all sides, the outside, the inside or one side, with a line style and a color. \`setBorder\` does the same.
+
+\`\`\`ts
+grid.setBorder('outer', '2px solid #333')
+grid.setBorder('inside', '1px dashed #999', { top: 0, left: 0, bottom: 4, right: 2 })
+\`\`\`
+
+## In Excel files
+
+\`writeXlsx\` keeps lines, stripes, headers and borders. Excel has only a few thicknesses, so widths become the closest one. It has no setting for the space inside cells, so \`cellPadding\` is not kept.
+`, `
+表全体の見た目を設定で変えられます。どれも、あとから \`updateOptions\` で変えられます。
+
+{{ex:looks}}
+
+| 設定 | 例 |
+|---|---|
+| \`gridLines\` | \`false\`、\`'horizontal'\`、\`{ style: 'dotted', color: '#bbb' }\`、\`{ vertical: false, horizontal: { width: 2 } }\` |
+| \`stripes\` | \`true\`、\`'#f4f8ff'\` |
+| \`headerStyle\` | \`{ background: '#1f3a5f', color: '#fff', bold: false, align: 'center' }\` |
+| \`cellPadding\` | \`12\`、\`{ x: 12, y: 6 }\` |
+
+列の \`headerStyle\` は、表全体の \`headerStyle\` より優先します。\`stripes: true\` の色は CSS 変数 \`--rg-stripe\` で、暗いテーマ用にも変えられます。
+
+## セルの罫線
+
+利用者はツールバーから、すべて、外枠、内側、一辺だけの罫線を、線の種類と色を選んで引けます。\`setBorder\` でも同じことができます。
+
+\`\`\`ts
+grid.setBorder('outer', '2px solid #333')
+grid.setBorder('inside', '1px dashed #999', { top: 0, left: 0, bottom: 4, right: 2 })
+\`\`\`
+
+## Excel ファイル
+
+\`writeXlsx\` は、線、しま模様、見出し、罫線を残します。Excel の線の太さは数種類だけなので、近い太さになります。セルの中の余白は Excel に設定がないため、\`cellPadding\` は残りません。
 `],
   },
   language: {

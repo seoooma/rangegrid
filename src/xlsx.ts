@@ -1,8 +1,9 @@
-import { isEmpty, isNumbers, parseNumbers, safeUrl, toOption } from './cellTypes'
+import { canFormat, isEmpty, isNumbers, numberFor, parseNumbers, safeUrl, toOption, valueToText } from './cellTypes'
 import { columnName, isFormula, rewriteRefs, shiftFormula } from './formula'
 import type { Grid } from './grid'
-import type { CellFormat, Column, FormattedCell, GridOptions, Range } from './types'
-import { barOptions, FONT_SIZE, heatColor, heatOptions, iconOptions, rgbOf } from './visuals'
+import { dateCode, isDateCode, markLanguage, numberCode } from './numberFormat'
+import type { CellFormat, Column, FormattedCell, GridOptions, LineStyle, Range } from './types'
+import { barOptions, FONT_SIZE, heatColor, heatOptions, iconOptions, inkOn, rgbOf } from './visuals'
 import { unzip, zip } from './zip'
 
 export interface XlsxWriteOptions {
@@ -23,6 +24,8 @@ export interface XlsxSheet {
   widths: (number | undefined)[]
   fixedRows: number
   fixedCols: number
+  /** false if the sheet hides its lines */
+  gridLines: boolean
 }
 
 const MIME = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
@@ -64,25 +67,28 @@ function argb(css: string | undefined): string | null {
   const long = /^#([0-9a-f]{6})/i.exec(css)
   if (long) return `FF${long[1]}`.toUpperCase()
   const rgb = /^rgba?\(\s*(\d+)[,\s]+(\d+)[,\s]+(\d+)/.exec(css)
-  return rgb ? `FF${rgb.slice(1).map((n) => Number(n).toString(16).padStart(2, '0')).join('')}`.toUpperCase() : null
+  if (rgb) return `FF${rgb.slice(1).map((n) => Number(n).toString(16).padStart(2, '0')).join('')}`.toUpperCase()
+  // Names and other ways of writing colors. Excel has nothing like currentColor and variables
+  if (/current|var\(/i.test(css) || !CSS.supports('color', css)) return null
+  return argb(`rgb(${rgbOf(css)})`)
 }
 
-/** Turns a display format into an Excel number format */
-function numberFormat(c: Column, whole = false): string {
-  if (c.type === 'date') return 'yyyy/mm/dd'
-  if (c.type === 'time') return 'hh:mm'
-  if (c.type === 'datetime') return 'yyyy/mm/dd hh:mm'
-  const f = c.format
-  if (c.type !== 'numeric' || !f) return ''
-  const { minimumFractionDigits: min, maximumFractionDigits: max } = new Intl.NumberFormat('en', f).resolvedOptions()
-  // Excel shows an integer with #.### as "12.", so leave out optional digits
-  const digits = '0'.repeat(min ?? 0) + (whole ? '' : '#'.repeat(Math.max(0, (max ?? 0) - (min ?? 0))))
-  const body = `${f.useGrouping === false ? '0' : '#,##0'}${digits ? `.${digits}` : ''}`
-  if (f.style === 'percent') return `${body}%`
-  if (f.style !== 'currency') return body
-  const mark = new Intl.NumberFormat('en', { ...f, currencyDisplay: 'narrowSymbol' }).formatToParts(0).find((p) => p.type === 'currency')?.value ?? ''
-  return `"${mark}"${body}`
+/** Formats that show dates as the grid does without a setting. Left out when reading */
+const PLAIN_DATES = { date: 'yyyy-mm-dd', time: 'hh:mm', datetime: 'yyyy-mm-dd hh:mm' }
+
+/** Turns the display format of a column into an Excel number format */
+function numberFormat(c: Column, locale: string, whole = false): string {
+  const { type, format: f } = c
+  if (typeof f === 'string') return canFormat(c) ? codeFor(f, locale) : ''
+  if (type === 'date' || type === 'time' || type === 'datetime') {
+    // An empty object uses the default of the language
+    const o = f && !Object.keys(f).length ? (type === 'time' ? { timeStyle: 'short' } : type === 'datetime' ? { dateStyle: 'medium', timeStyle: 'short' } : { dateStyle: 'medium' }) : f
+    return o ? markLanguage(dateCode(o as Intl.DateTimeFormatOptions, locale), locale) : PLAIN_DATES[type]
+  }
+  return type === 'numeric' && f ? numberCode(f as Intl.NumberFormatOptions, locale, whole) : ''
 }
+
+const codeFor = (code: string, locale: string) => (code === 'General' ? '' : markLanguage(code, locale))
 
 function serial(value: string, type: Column['type']): number | null {
   if (type === 'time') {
@@ -125,7 +131,7 @@ class Styles {
       if (!css) return `<${name}/>`
       const px = Number(/(\d+(?:\.\d+)?)px/.exec(css)?.[1] ?? 1)
       const style = /double/.test(css) ? 'double' : /dashed/.test(css) ? 'dashed' : /dotted/.test(css) ? 'dotted' : px >= 3 ? 'thick' : px >= 2 ? 'medium' : 'thin'
-      const line = argb(/(#[0-9a-f]{3,8}|rgba?\([^)]*\))/i.exec(css)?.[1])
+      const line = argb(css.replace(/^\s*\S+\s+\S+\s*/, ''))
       return `<${name} style="${style}"><color ${line ? `rgb="${line}"` : 'indexed="64"'}/></${name}>`
     }
     const border = f.border ? this.put(this.borders, `<border>${side('left')}${side('right')}${side('top')}${side('bottom')}<diagonal/></border>`) : 0
@@ -181,7 +187,7 @@ function conditionalXml(columns: Column[], top: number, bottom: number, sheet: n
       priority++
       const { set, limits, reverse, showValue } = iconOptions(c.icons)
       const attrs = `iconSet="${ICON_SETS[set]}"${showValue === false ? ' showValue="0"' : ''}${reverse ? ' reverse="1"' : ''}`
-      const steps = [['percent', 0, ''], ['num', limits?.[0] ?? 0, ''], ['num', limits?.[1] ?? 0, limits ? '' : ' gte="0"']]
+      const steps = limits === 'auto' ? [['percent', 0, ''], ['percent', 33, ''], ['percent', 67, '']] : [['percent', 0, ''], ['num', limits?.[0] ?? 0, ''], ['num', limits?.[1] ?? 0, limits ? '' : ' gte="0"']]
       if (set === 'triangles') {
         putExt(`<x14:cfRule type="iconSet" priority="${priority}" id="${guid()}"><x14:iconSet ${attrs}>${steps.map(([type, v, gte]) => `<x14:cfvo type="${type}"${gte}><xm:f>${v}</xm:f></x14:cfvo>`).join('')}</x14:iconSet></x14:cfRule>`)
       } else put(`<cfRule type="iconSet" priority="${priority}"><iconSet ${attrs}>${steps.map(([type, v, gte]) => `<cfvo type="${type}" val="${v}"${gte}/>`).join('')}</iconSet></cfRule>`)
@@ -214,6 +220,10 @@ function conditionalXml(columns: Column[], top: number, bottom: number, sheet: n
   return { main: main.join(''), ext: ext.length ? `<ext xmlns:x14="${X14}" uri="{78C0D931-6437-407d-A8EE-F0AAD7539E65}"><x14:conditionalFormattings>${ext.join('')}</x14:conditionalFormattings></ext>` : '' }
 }
 
+/** Colors of lines and stripes in the light theme */
+const LINE = '#d8dbe0'
+const STRIPE = '#f7f8fa'
+
 /** Turns sparklines into one sparkline group per column */
 function sparklineXml(columns: Column[], cells: string[][]): string {
   const groups = columns.flatMap((c, x) => {
@@ -227,9 +237,8 @@ function sparklineXml(columns: Column[], cells: string[][]): string {
 
 function sheetXml(grid: Grid, o: XlsxWriteOptions, styles: Styles, lines: Lines, index: number): string {
   grid.assertLoaded()
-  const { hidden, widths, fixedCols } = grid.getColumnState()
+  const { hidden, fixedCols } = grid.getColumnState()
   const all = grid.getColumns()
-  const width = new Map(widths)
   const shown = all.flatMap((c, i) => (o.includeHidden || !hidden.includes(c.key!) ? [{ c, i }] : []))
   const hiddenRows = new Set(o.includeHidden ? [] : grid.getHiddenRows())
   const rows = grid.getRowOrder().filter((r) => !hiddenRows.has(r))
@@ -241,12 +250,16 @@ function sheetXml(grid: Grid, o: XlsxWriteOptions, styles: Styles, lines: Lines,
 
   const groups = shown.map(({ c }) => [c.group ?? []].flat())
   const depth = o.headers === false ? 0 : Math.max(0, ...groups.map((g) => g.length)) + 1
-  const head = styles.id({ bold: true, background: '#F2F3F5', border: { bottom: '1px solid #999999' } }, '', 'center', false)
+  const look = grid.getLook()
+  const headStyle = ({ background, color, bold, italic, align, fontSize } = look.headerStyle) =>
+    styles.id({ bold: bold !== false, italic, fontSize, color: color ?? (background && inkOn(rgbOf(background))), background: background ?? '#F2F3F5', border: { bottom: '1px solid #999999' } }, '', align ?? 'center', false)
+  const groupHead = headStyle()
+  const heads = shown.map(({ c }) => headStyle({ ...look.headerStyle, ...c.headerStyle }))
   for (let level = 0; level < depth; level++) {
     const cells = shown.map(({ i }, x) => {
       const g = groups[x]
       const text = level < g.length ? g[level] : level === g.length ? grid.getColumnTitle(all[i].key!) : ''
-      return textCell(refOf(level, x), head, text)
+      return textCell(refOf(level, x), level < g.length ? groupHead : heads[x], text)
     })
     out.push(`<row r="${level + 1}">${cells.join('')}</row>`)
     for (let x = 0; x < shown.length; x++) {
@@ -261,7 +274,13 @@ function sheetXml(grid: Grid, o: XlsxWriteOptions, styles: Styles, lines: Lines,
     }
   }
 
-  const codes = shown.map(({ c }) => [numberFormat(c), numberFormat(c, true)])
+  const codes = shown.map(({ c }) => [numberFormat(c, look.locale), numberFormat(c, look.locale, true)])
+  // Excel can only show or hide its own lines, and fills cover them, so other looks are written as borders of the cells
+  const drawn = !!look.rowLine || !!look.colLine || !!look.stripes
+  const lineOf = (l: LineStyle | null) => (l?.width === 0 ? undefined : `${l?.width ?? (l?.style === 'double' ? 3 : 1)}px ${l?.style ?? 'solid'} ${l?.color ?? LINE}`)
+  const edges = drawn ? { ...(lineOf(look.colLine) && { right: lineOf(look.colLine) }), ...(lineOf(look.rowLine) && { bottom: lineOf(look.rowLine) }) } : {}
+  const stripe = look.stripes === true ? STRIPE : look.stripes || undefined
+  const heights = new Map(grid.getState().rowHeights)
   // Leaving out rows or columns shifts references, so formulas are kept only when everything is written in the original order
   const exact = shown.length === all.length && rows.length === grid.getSourceRowCount() && rows.every((r, i) => r === i)
   const sparklines: string[][] = shown.map(() => [])
@@ -270,16 +289,20 @@ function sheetXml(grid: Grid, o: XlsxWriteOptions, styles: Styles, lines: Lines,
     const cells = shown.map(({ c, i }, x) => {
       const key = all[i].key!
       const cell = grid.getSourceCell(r, key)!
-      const f = cell.format
+      const own = cell.format
+      const f: CellFormat = !drawn ? own : { ...own, background: own.background ?? (y % 2 ? stripe : undefined), border: { ...edges, ...own.border } }
       const value = c.type === 'password' ? null : cell.value
       const line = c.type === 'sparkline' && !c.renderer && isNumbers(value) && value.length > 0
       if (line) sparklines[x].push(`<x14:sparkline><xm:f>${esc(lines.add(value))}</xm:f><xm:sqref>${refOf(row, x)}</xm:sqref></x14:sparkline>`)
+      const chosen = canFormat(c) ? (own.numberFormat ?? (typeof c.format === 'string' ? c.format : undefined)) : undefined
+      const code = own.numberFormat && canFormat(c) ? codeFor(own.numberFormat, look.locale) : codes[x][Number(Number.isInteger(value))]
+      const dated = (c.type === 'date' || c.type === 'time' || c.type === 'datetime') && (!chosen || isDateCode(chosen))
       // Under a sparkline, put the numbers as text so that they can be read back, and hide it with the format ;;;
-      const id = styles.id(f, line ? ';;;' : codes[x][Number(Number.isInteger(value))], f.align ?? c.align, !!c.wrap || (typeof value === 'string' && value.includes('\n')))
+      const id = styles.id(f, line ? ';;;' : code, f.align ?? c.align, !!c.wrap || (typeof value === 'string' && value.includes('\n')))
       const ref = refOf(row, x)
       if (cell.formula && exact) {
         const f = esc(rewriteRefs(cell.formula, (q) => ({ ...q, top: q.bottom === Infinity ? q.top : q.top + depth, bottom: q.bottom + depth })).slice(1))
-        const n = typeof value === 'string' && (c.type === 'date' || c.type === 'time' || c.type === 'datetime') ? serial(value, c.type) : null
+        const n = typeof value === 'string' && dated ? serial(value, c.type) : null
         if (typeof value === 'number' || n !== null) return `<c r="${ref}" s="${id}"><f>${f}</f><v>${n ?? value}</v></c>`
         if (typeof value === 'boolean') return `<c r="${ref}" s="${id}" t="b"><f>${f}</f><v>${Number(value)}</v></c>`
         return `<c r="${ref}" s="${id}" t="str"><f>${f}</f><v>${esc(String(value ?? ''))}</v></c>`
@@ -287,13 +310,19 @@ function sheetXml(grid: Grid, o: XlsxWriteOptions, styles: Styles, lines: Lines,
       if (isEmpty(value)) return id ? `<c r="${ref}" s="${id}"/>` : ''
       if (typeof value === 'number' && Number.isFinite(value) && c.type !== 'select') return `<c r="${ref}" s="${id}"><v>${value}</v></c>`
       if (typeof value === 'boolean') return `<c r="${ref}" s="${id}" t="b"><v>${Number(value)}</v></c>`
-      if (typeof value === 'string' && (c.type === 'date' || c.type === 'time' || c.type === 'datetime')) {
+      if (typeof value === 'string' && dated) {
         const n = serial(value, c.type)
         if (n !== null) return `<c r="${ref}" s="${id}"><v>${n}</v></c>`
+      } else if (typeof value === 'string' && chosen && chosen !== 'General') {
+        // Text that the format shows as a number or date
+        const n = numberFor(value, chosen, c, look.decimal)
+        if (n !== null && (!isDateCode(chosen) || n < 1 || n >= 61)) return `<c r="${ref}" s="${id}"><v>${n}</v></c>`
+        return textCell(ref, id, valueToText(value))
       }
       return textCell(ref, id, cell.text)
     })
-    out.push(`<row r="${row + 1}">${cells.join('')}</row>`)
+    const height = heights.get(r)
+    out.push(`<row r="${row + 1}"${height ? ` ht="${height * 0.75}" customHeight="1"` : ''}>${cells.join('')}</row>`)
   })
 
   if (!grid.getSort().length && !grid.getFilters().length) {
@@ -314,8 +343,8 @@ function sheetXml(grid: Grid, o: XlsxWriteOptions, styles: Styles, lines: Lines,
   const columns = shown.map(({ c }) => c)
   const conditional = rows.length ? conditionalXml(columns, depth, depth + rows.length - 1, index) : { main: '', ext: '' }
   const ext = conditional.ext + sparklineXml(columns, sparklines)
-  const cols = shown.map(({ c }, x) => `<col min="${x + 1}" max="${x + 1}" width="${(((width.get(c.key!) ?? c.width ?? 110) - 5) / 7).toFixed(2)}" customWidth="1"/>`)
-  return `${HEAD}<worksheet xmlns="${NS}"><sheetViews><sheetView workbookViewId="0">${pane}</sheetView></sheetViews>${cols.length ? `<cols>${cols.join('')}</cols>` : ''}<sheetData>${out.join('')}</sheetData>${merges.length ? `<mergeCells count="${merges.length}">${merges.join('')}</mergeCells>` : ''}${conditional.main}${ext ? `<extLst>${ext}</extLst>` : ''}</worksheet>`
+  const cols = shown.map(({ c }, x) => `<col min="${x + 1}" max="${x + 1}" width="${((grid.getColumnWidth(c.key!) - 5) / 7).toFixed(2)}" customWidth="1"/>`)
+  return `${HEAD}<worksheet xmlns="${NS}"><sheetViews><sheetView${drawn ? ' showGridLines="0"' : ''} workbookViewId="0">${pane}</sheetView></sheetViews>${cols.length ? `<cols>${cols.join('')}</cols>` : ''}<sheetData>${out.join('')}</sheetData>${merges.length ? `<mergeCells count="${merges.length}">${merges.join('')}</mergeCells>` : ''}${conditional.main}${ext ? `<extLst>${ext}</extLst>` : ''}</worksheet>`
 }
 
 /**
@@ -365,7 +394,7 @@ function richText(el: Element | undefined): string {
   return [...el.children].map((c) => (c.localName === 't' ? c.textContent : c.localName === 'r' ? (child(c, 't')?.textContent ?? '') : '')).join('')
 }
 
-const BUILT_IN: Record<number, string> = { 9: '0%', 10: '0.00%', 14: 'yyyy/m/d', 18: 'h:mm', 19: 'h:mm', 20: 'h:mm', 21: 'h:mm:ss', 22: 'yyyy/m/d h:mm', 45: 'mm:ss', 46: '[h]:mm:ss', 47: 'mm:ss' }
+const BUILT_IN: Record<number, string> = { 1: '0', 2: '0.00', 3: '#,##0', 4: '#,##0.00', 9: '0%', 10: '0.00%', 11: '0.00E+00', 37: '#,##0;-#,##0', 38: '#,##0;[Red]-#,##0', 39: '#,##0.00;-#,##0.00', 40: '#,##0.00;[Red]-#,##0.00', 14: 'yyyy/m/d', 18: 'h:mm', 19: 'h:mm', 20: 'h:mm', 21: 'h:mm:ss', 22: 'yyyy/m/d h:mm', 45: 'mm:ss', 46: '[h]:mm:ss', 47: 'mm:ss' }
 
 /** Decides from a number format whether to read the value as a date or time */
 function dateKind(id: number, code: string): 'date' | 'time' | 'datetime' | null {
@@ -430,16 +459,19 @@ function readStyles(doc: Document | null): ReadStyle[] {
     const a = child(xf, 'alignment')
     const align = a?.getAttribute('horizontal')
     const valign = a?.getAttribute('vertical')
+    const id = at('numFmtId')
+    const code = codes.get(id) ?? BUILT_IN[id] ?? ''
+    const kind = dateKind(id, code)
     const all: CellFormat = {
       ...fonts[at('fontId')],
       background: fills[at('fillId')],
       border: borders[at('borderId')],
       align: align === 'left' || align === 'center' || align === 'right' ? align : undefined,
       valign: valign === 'top' ? 'top' : undefined,
+      numberFormat: code && code !== '@' && code !== ';;;' && !/^general$/i.test(code) && !(kind && PLAIN_DATES[kind] === code) ? code : undefined,
     }
     const format = Object.fromEntries(Object.entries(all).filter(([, v]) => v)) as CellFormat
-    const id = at('numFmtId')
-    return { format: Object.keys(format).length ? format : null, kind: dateKind(id, codes.get(id) ?? BUILT_IN[id] ?? '') }
+    return { format: Object.keys(format).length ? format : null, kind }
   })
 }
 
@@ -536,6 +568,7 @@ export async function readXlsx(file: Blob | ArrayBuffer, { formulas = false }: {
       widths,
       fixedRows: Number(frozen?.getAttribute('ySplit') ?? 0),
       fixedCols: Number(frozen?.getAttribute('xSplit') ?? 0),
+      gridLines: !['0', 'false'].includes(child(child(sheet, 'sheetViews'), 'sheetView')?.getAttribute('showGridLines') ?? ''),
     })
   }
   return out
@@ -582,14 +615,25 @@ export function sheetToOptions(sheet: XlsxSheet, { header = false, columns }: { 
       }))),
     }
   }
+  // A format shared by every value of a column goes to the column, so that new rows and totals get it too
+  const shared = Array.from({ length: width }, (_, key) => {
+    const found = new Map(sheet.formats.filter((f) => f.col === key && f.row >= skip).map((f) => [f.row - skip, f.format.numberFormat]))
+    const used = new Set(body.flatMap((l, i) => (isEmpty(l[key]) ? [] : [found.get(i)])))
+    return used.size === 1 ? [...used][0] : undefined
+  })
   return {
     columns: Array.from({ length: width }, (_, key): Column => {
       const type = guessType(body.map((l) => l[key]))
-      return { key, ...(titles[key] && { title: titles[key] }), ...(names[key].length > 1 && { group: names[key].slice(0, -1) }), ...(type && { type }), ...(sheet.widths[key] && { width: sheet.widths[key] }) }
+      return { key, ...(titles[key] && { title: titles[key] }), ...(names[key].length > 1 && { group: names[key].slice(0, -1) }), ...(type && { type }), ...(shared[key] && { format: shared[key] }), ...(sheet.widths[key] && { width: sheet.widths[key] }) }
     }),
     data: body,
     merges: sheet.merges.filter((m) => m.top >= skip).map((m) => ({ ...m, top: m.top - skip, bottom: m.bottom - skip })),
-    formats: sheet.formats.filter((f) => f.row >= skip).map((f): FormattedCell => ({ sourceRow: f.row - skip, key: f.col, format: f.format })),
+    formats: sheet.formats.filter((f) => f.row >= skip).flatMap((f): FormattedCell[] => {
+      const { numberFormat, ...rest } = f.format
+      const format = numberFormat && numberFormat !== shared[f.col] ? f.format : rest
+      return Object.keys(format).length ? [{ sourceRow: f.row - skip, key: f.col, format }] : []
+    }),
+    ...(!sheet.gridLines && { gridLines: false }),
     fixedRows: Math.max(0, sheet.fixedRows - skip),
     fixedCols: sheet.fixedCols,
     ...(body.some((l) => l.some(isFormula)) && { formulas: true }),

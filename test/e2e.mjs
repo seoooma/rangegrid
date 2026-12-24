@@ -1073,6 +1073,120 @@ await test('toolbar and formula bar: phone width', async () => {
   await p.getByRole('button', { name: '確定' }).tap(); await p.waitForTimeout(60); assert.equal(await p.evaluate(() => grid.getValue(1, 'customer')), 'スマホ'); assert.equal(await p.evaluate(() => document.activeElement.inputMode), 'none')
   await p.locator('.rg-toolbar').evaluate((e) => { e.scrollLeft = 999 }); await p.waitForTimeout(60); assert.equal(await p.locator('.rg-toolbar.rg-more').count(), 0); await phone.close()
 })
+const width = (key) => page.evaluate((k) => grid.getCellRect(0, k)?.width, key)
+const textAt = (row, key) => page.evaluate(([r, k]) => grid.getText(r, k), [row, key])
+const choose = async (...labels) => { for (const l of labels) await page.locator('.rg-popup').getByRole('menuitem', { name: l }).or(page.locator('.rg-popup').getByRole('menuitemradio', { name: l })).or(page.locator('.rg-popup .rg-color').and(page.getByLabel(l))).first().click(); await settle() }
+await test('automatic widths: fit the content, stay where set by hand, and grow for new values', async () => {
+  await mount(() => ({
+    data: Array.from({ length: 3000 }, (_, i) => ({ s: i % 9, name: i === 3 ? 'A customer with quite a long name' : 'x', long: 'word '.repeat(200), n: i === 2500 ? 123456789012 : 1, fix: 1, max: 'wide text here '.repeat(3), e: null })),
+    columns: [{ key: 's', type: 'numeric' }, { key: 'name' }, { key: 'long' }, { key: 'n', type: 'numeric', format: '#,##0' }, { key: 'fix', width: 77 }, { key: 'max', maxWidth: 120 }, { key: 'e' }],
+  }))
+  const [s, name, long, n, fix, max, e] = await run(() => grid.getColumns().map((c) => grid.getColumnWidth(c.key)))
+  assert.ok(s < 90 && name > 180 && name < 300, `${s} ${name}`); assert.deepEqual([long, fix, max, e], [400, 77, 120, 110])
+  const cut = () => run(() => [...document.querySelectorAll('.rg-pane-main .rg-cell.rg-right')].filter((x) => x.scrollWidth > x.clientWidth).map((x) => [x.textContent, x.scrollWidth, x.clientWidth]))
+  // A number that was not in the sample widens the column when it comes into view
+  await run(() => { grid.setColumnWidth('long', 60); grid.scrollTo(2500, 3) }); await settle(); assert.deepEqual(await cut(), []); assert.ok(await run(() => grid.getColumnWidth('n')) > n); assert.ok(await page.getByText('123,456,789,012').isVisible())
+  await run(() => grid.scrollTo(0, 0)); await settle(); await run(() => grid.setValues([{ row: 0, key: 'e', value: 'typed text that is long' }])); assert.ok(await width('e') > 130)
+  // Widths set by hand are part of the state, automatic ones are not
+  assert.deepEqual(await run(() => grid.getColumnState().widths), [['long', 60]]); await run(() => grid.setColumnWidth('name', 50)); assert.equal(await width('name'), 50); await run(() => grid.setColumnWidth('name', null)); assert.equal(await width('name'), name); assert.deepEqual(await run(() => grid.getColumnState().widths), [['long', 60]])
+  await run(() => grid.setColumnWidth('name', 60)); await settle()
+  const head = await page.locator('.rg-colname', { hasText: 'name' }).boundingBox(); await page.mouse.dblclick(head.x + head.width - 1, head.y + 10); await settle(); assert.equal(await width('name'), name)
+  await run(() => grid.updateOptions({ colWidth: 90 })); assert.deepEqual([await width('s'), await width('name'), await width('fix')], [90, 90, 77])
+})
+await test('automatic heights: on by default, follow edits, undo and widths, and stay with their rows', async () => {
+  await mount(() => ({ data: [{ a: 'x', b: 'y' }, { a: 'two\nlines', b: 'y' }, { a: 'x', b: 'word '.repeat(40) }, { a: 'x', b: 'y' }], columns: [{ key: 'a' }, { key: 'b', wrap: true, width: 200 }] }))
+  const h = () => run(() => [0, 1, 2, 3].map((r) => grid.getCellRect(r, 'a')?.height)); const first = await h()
+  assert.deepEqual([first[0], first[3]], [28, 28]); assert.ok(first[1] > 40 && first[2] > first[1])
+  await run(() => grid.setValues([{ row: 0, key: 'a', value: '1\n2\n3' }])); await settle(); assert.ok((await h())[0] > first[1]); await run(() => grid.undo()); await settle(); assert.deepEqual(await h(), first)
+  await run(() => grid.insertRows(0)); await settle(); assert.deepEqual((await h()).slice(1), first.slice(0, 3)); await run(() => grid.undo()); await settle(); assert.deepEqual(await h(), first)
+  await run(() => grid.removeRows(1)); await settle(); assert.deepEqual((await h()).slice(0, 2), [28, first[2]]); await run(() => grid.undo()); await settle(); assert.deepEqual(await h(), first)
+  await run(() => grid.setColumnWidth('b', 400)); await settle(); assert.ok((await h())[2] < first[2]); await run(() => grid.setRowHeight(2, 30)); await settle(); assert.equal((await h())[2], 30)
+  await run(() => { grid.selectRows(2, 2); grid.focus() }); await page.locator('.rg-rownum').nth(3).click({ button: 'right' }); await choose('行の高さを内容に合わせる'); assert.ok((await h())[2] > 40)
+  await run(() => grid.updateOptions({ autoRowHeight: false })); await settle(); assert.deepEqual(await h(), [28, 28, 28, 28])
+})
+await test('lines, stripes, headers and padding', async () => {
+  await mount(() => ({ data: Array.from({ length: 6 }, (_, i) => ({ a: i, b: 'x' })), columns: [{ key: 'a', type: 'numeric' }, { key: 'b', headerStyle: { background: 'gold', align: 'right' } }], gridLines: { color: 'rgb(1, 2, 3)', vertical: false, horizontal: { style: 'double' } }, stripes: true, headerStyle: { background: '#22405f', fontSize: 16 }, cellPadding: { x: 20, y: 10 } }))
+  const css = (q, ...names) => page.locator(q).first().evaluate((e, names) => names.map((n) => getComputedStyle(e)[n]), names)
+  assert.deepEqual(await css('.rg-pane-main .rg-cell', 'borderBottomStyle', 'borderBottomWidth', 'borderBottomColor', 'borderRightWidth', 'paddingLeft'), ['double', '3px', 'rgb(1, 2, 3)', '0px', '20px'])
+  assert.ok(await run(() => grid.getCellRect(0, 'a').height) >= 38)
+  assert.deepEqual(await css('.rg-colname', 'backgroundColor', 'color'), ['rgb(34, 64, 95)', 'rgb(255, 255, 255)']); assert.deepEqual(await css('.rg-colname:nth-child(2)', 'backgroundColor', 'textAlign'), ['rgb(255, 215, 0)', 'right'])
+  const striped = () => run(() => [0, 1, 2, 3, 4, 5].map((r) => { const b = grid.getCellRect(r, 'b'); return b.height ? Number(document.elementsFromPoint(b.x + 5, b.y + 5).some((e) => e.classList.contains('rg-stripe'))) : '-' }).join(''))
+  assert.equal(await striped(), '010101'); await run(() => grid.hideRows([1])); await settle(); assert.equal(await striped(), '0-1010')
+  await page.locator('.rg-colname').first().click(); await settle(); assert.notEqual((await css('.rg-colname', 'backgroundColor'))[0], 'rgb(34, 64, 95)')
+  for (const [gridLines, want] of [[false, ['0px', '0px']], ['horizontal', ['1px', '0px']], ['vertical', ['0px', '1px']], [true, ['1px', '1px']]]) { await page.evaluate((gridLines) => grid.updateOptions({ gridLines }), gridLines); assert.deepEqual(await css('.rg-pane-main .rg-cell', 'borderBottomWidth', 'borderRightWidth'), want) }
+})
+await test('borders: sides, inside, and the line and color from the menu', async () => {
+  await mount(() => ({ data: Array.from({ length: 4 }, () => ({ a: 1, b: 2, c: 3 })) }))
+  const border = (r, k) => page.evaluate(([r, k]) => grid.getFormat(r, k).border, [r, k])
+  await run(() => grid.setBorder('inside', '1px solid red', { top: 0, left: 0, bottom: 1, right: 1 })); assert.deepEqual([await border(0, 'a'), await border(0, 'b'), await border(1, 'b')], [undefined, { left: '1px solid red' }, { top: '1px solid red', left: '1px solid red' }]); await run(() => grid.undo())
+  await pick(1, 1, 2, 2); await tool('border').click(); await choose('左'); assert.deepEqual([await border(1, 'b'), await border(1, 'c')], [{ left: '2px solid currentColor' }, undefined])
+  await tool('border').click(); await choose('線の種類', '破線'); assert.deepEqual(await border(1, 'b'), { left: '1px dashed currentColor' })
+  await tool('border').click(); await choose('線の色', '線の色 赤'); assert.deepEqual(await border(1, 'b'), { left: '1px dashed #d32f2f' })
+  await tool('border').click(); await choose('格子'); assert.equal((await border(2, 'c')).right, '1px dashed #d32f2f')
+})
+await test('number formats: settings of columns and cells', async () => {
+  await mount(() => ({
+    data: [{ n: 1234.5, d: '2026-01-05', t: '15:04', dt: '2026-01-05 15:04', x: '1234', u: 0.5, f: 2 }, { n: -5, d: null, t: null, dt: null, x: 'abc', u: null, f: 3 }],
+    columns: [{ key: 'n', type: 'numeric', format: '#,##0.00;[Red]-#,##0.00', summary: 'sum' }, { key: 'd', type: 'date', format: 'yyyy"年"m"月"d"日"(aaa)' }, { key: 't', type: 'time', format: { timeStyle: 'short', hour12: true } }, { key: 'dt', type: 'datetime', format: 'm/d h:mm' }, { key: 'x' }, { key: 'u' }, { key: 'f', type: 'numeric', formatter: (v) => `<${v}>` }],
+    formats: [{ sourceRow: 0, key: 'x', format: { numberFormat: '"¥"#,##0' } }, { sourceRow: 1, key: 'x', format: { numberFormat: '0.0' } }, { sourceRow: 0, key: 'f', format: { numberFormat: '0.0' } }], cells: ({ column }) => (column.key === 'u' ? { format: { numberFormat: '0%' } } : undefined),
+  }))
+  const line = (r) => page.evaluate((r) => grid.getColumns().map((c) => grid.getText(r, c.key)), r)
+  assert.deepEqual(await line(0), ['1,234.50', '2026年1月5日(月)', '午後3:04', '1/5 15:04', '¥1,234', '50%', '2.0']); assert.deepEqual(await line(1), ['-5.00', '', '', '', 'abc', '', '<3>'])
+  assert.equal(await page.locator('.rg-total').first().textContent(), '1,229.50'); const red = page.getByText('-5.00', { exact: true }); assert.equal(await red.evaluate((e) => getComputedStyle(e).color), 'rgb(210, 59, 44)')
+  assert.equal(await val(0, 'x'), '1234'); await pick(0, 0); await press('Control+c'); assert.equal((await clip()).trim(), '1234.5')
+})
+await test('number formats: toolbar, typing percentages, whole columns, undo, state and filters', async () => {
+  await mount(() => ({ data: [{ a: 1234.5, b: 0.25, d: '2026-01-05' }, { a: 2, b: 0.5, d: null }, { a: 3.25, b: 1, d: null }], columns: [{ key: 'a', type: 'numeric', summary: 'sum' }, { key: 'b', type: 'numeric', format: { style: 'percent' } }, { key: 'd', type: 'date' }] }))
+  await pick(0, 0); await tool('comma').click(); await settle(); assert.equal(await textAt(0, 'a'), '1,234.5'); assert.equal(await tool('comma').getAttribute('aria-pressed'), 'true')
+  await tool('decimalMore').click(); assert.equal(await textAt(0, 'a'), '1,234.50'); await tool('decimalLess').click(); await tool('decimalLess').click(); assert.equal(await textAt(0, 'a'), '1,235'); await tool('comma').click(); assert.equal(await textAt(0, 'a'), '1235')
+  await tool('numberFormat').click(); await page.screenshot({ path: 'test/shots/number-format.png' }); await choose('通貨', /USD/); assert.equal(await textAt(0, 'a'), '$1,234.50'); await tool('numberFormat').click(); await choose('自動'); assert.equal(await textAt(0, 'a'), '1234.5')
+  await pick(0, 2); assert.equal(await tool('percent').getAttribute('aria-disabled'), 'true'); await tool('numberFormat').click(); await choose('日付', '2026年1月5日月曜日'); assert.equal(await textAt(0, 'd'), '2026年1月5日月曜日'); assert.equal(await val(0, 'd'), '2026-01-05')
+  await pick(0, 1); await press('F2'); assert.equal(await page.locator('.rg-input').inputValue(), '25%'); await press('Escape'); await page.keyboard.type('7'); await press('Enter'); assert.equal(await val(0, 'b'), 0.07); await page.keyboard.type('0.5'); await press('Enter'); assert.equal(await val(1, 'b'), 0.5)
+  // Typing the same percentage that is shown changes nothing
+  await pick(0, 1); await tool('percent').click(); assert.equal(await textAt(0, 'b'), '0.07'); await tool('percent').click(); assert.equal(await textAt(0, 'b'), '7%')
+  // A whole column, with a filter on the text shown before
+  await pick(1, 0); await tool('comma').click(); await run(() => grid.setFilter('a', { values: ['2', '3.25'] })); assert.equal(await run(() => grid.rowCount), 2)
+  await page.locator('.rg-colname').first().click(); await tool('numberFormat').click(); await choose('数値', '1,235'); await page.screenshot({ path: 'test/shots/whole-column.png' }); assert.deepEqual([await run(() => grid.rowCount), await textAt(0, 'a'), await textAt(1, 'a')], [2, '2', '3']); assert.deepEqual(await run(() => grid.getFormats().filter((f) => f.key === 'a' && f.format.numberFormat)), [])
+  await run(() => grid.setSort([{ key: 'a', order: 'desc' }])); assert.equal(await run(() => grid.rowCount), 2); await run(() => grid.setSort(null))
+  const state = await run(() => JSON.stringify(grid.getState())); assert.deepEqual(JSON.parse(state).columns.looks, [['a', { format: '#,##0' }]])
+  await run(() => grid.undo()); assert.deepEqual([await run(() => grid.rowCount), await run(() => grid.getColumnState().looks), await textAt(1, 'a')], [2, undefined, '3.25']); await run(() => grid.setFilter('a', null))
+  await page.evaluate((s) => grid.setState({ columns: JSON.parse(s).columns }), state); assert.deepEqual([await textAt(0, 'a'), await page.locator('.rg-total').first().textContent()], ['1,235', '1,240']); await run(() => grid.setColumnLook('a', { format: null })); assert.equal(await textAt(0, 'a'), '1234.5')
+})
+await test('heatmaps, bars and icons from the toolbar', async () => {
+  await mount(() => ({ data: [{ a: 1, b: 10, t: 'x' }, { a: 5, b: 20, t: 'y' }, { a: 9, b: 60, t: 'z' }], columns: [{ key: 'a', type: 'numeric' }, { key: 'b', type: 'numeric', bar: { max: 100 } }, { key: 't' }] }))
+  const count = (q) => page.locator(`.rg-pane-main ${q}`).count(); const bg = (r, c) => page.locator('.rg-pane-main .rg-cell').nth(r * 3 + c).evaluate((e) => getComputedStyle(e).backgroundColor)
+  await pick(0, 2); assert.equal(await tool('visuals').getAttribute('aria-disabled'), 'true')
+  await pick(0, 0, 0, 2); await tool('visuals').click(); await choose('色分け（ヒートマップ）', '色分け（ヒートマップ） 緑 → 黄 → 赤'); assert.equal(await count('.rg-heat'), 6); assert.deepEqual([await bg(0, 0), await bg(1, 0), await bg(2, 0)], ['rgb(99, 190, 123)', 'rgb(255, 235, 132)', 'rgb(248, 105, 107)'])
+  await pick(1, 0); await tool('visuals').click(); await choose('アイコン', '信号'); assert.deepEqual([await count('.rg-level0'), await count('.rg-level1'), await count('.rg-level2')], [1, 1, 1])
+  await pick(1, 1); await tool('visuals').click(); await choose('棒', '棒 緑'); assert.deepEqual(await run(() => grid.getColumns()[1].bar), { max: 100, color: '#9bd8a8' }); await tool('visuals').click(); await choose('棒', '棒 なし'); assert.equal(await count('.rg-bar'), 0)
+  const looks = await run(() => JSON.parse(JSON.stringify(grid.getState())).columns.looks); assert.deepEqual(looks.map(([k, l]) => [k, Object.keys(l)]), [['a', ['heatmap', 'icons']], ['b', ['heatmap', 'bar']]])
+  await run(() => { for (let i = 0; i < 4; i++) grid.undo() }); assert.deepEqual([await count('.rg-heat'), await count('.rg-mark'), await count('.rg-bar'), await run(() => grid.getColumnState().looks)], [0, 0, 3, undefined])
+  await page.evaluate((looks) => grid.setColumnState({ looks }), looks); assert.deepEqual([await count('.rg-heat'), await count('.rg-mark'), await count('.rg-bar')], [6, 3, 0])
+})
+await test('Excel: keeps number formats, lines, stripes, headers and row heights', async () => {
+  await mount(() => ({
+    data: [{ n: 1.5, d: '2026-01-05', x: '1234', m: 1, t: 'a' }, { n: 2, d: '2026-02-05', x: '5', m: 2, t: 'b' }],
+    columns: [{ key: 'n', type: 'numeric', format: '#,##0.00' }, { key: 'd', type: 'date', format: { dateStyle: 'full' } }, { key: 'x' }, { key: 'm', type: 'numeric' }, { key: 't', headerStyle: { background: 'navy' } }],
+    formats: [{ sourceRow: 0, key: 'x', format: { numberFormat: '"¥"#,##0' } }, { sourceRow: 0, key: 'm', format: { numberFormat: '0%' } }, { sourceRow: 1, key: 't', format: { border: { bottom: '3px double #112233' } } }],
+    gridLines: { style: 'dotted', color: '#123456', vertical: false }, stripes: '#eeeeff', headerStyle: { align: 'right', italic: true },
+  }))
+  const r = await run(async () => { grid.setRowHeight(1, 60); const x = await import('./xlsx.js'); const blob = await x.writeXlsx(grid); const [s] = await x.readXlsx(blob); return { b64: btoa(String.fromCharCode(...new Uint8Array(await blob.arrayBuffer()))), s, o: x.sheetToOptions(s, { header: true }) } })
+  await writeFile('test/shots/looks.xlsx', Buffer.from(r.b64, 'base64'))
+  const f = (row, col) => r.s.formats.find((c) => c.row === row && c.col === col)?.format
+  assert.deepEqual(r.s.rows[1], [1.5, '2026-01-05', 1234, 1, 'a']); assert.deepEqual([f(1, 0).numberFormat, f(1, 1).numberFormat, f(1, 2).numberFormat, f(1, 3).numberFormat, f(2, 3).numberFormat], ['#,##0.00', '[$-411]yyyy"年"m"月"d"日"dddd', '"¥"#,##0', '0%', undefined])
+  assert.deepEqual([f(1, 0).border, f(2, 4).border, f(1, 0).background, f(2, 0).background], [{ bottom: '1px dotted #123456' }, { bottom: '3px double #112233' }, undefined, '#eeeeff'])
+  assert.deepEqual([f(0, 0).align, f(0, 0).italic, f(0, 4).background, f(0, 4).color], ['right', true, '#000080', '#ffffff']); assert.equal(r.o.gridLines, false); assert.deepEqual(r.o.columns.map((c) => c.format), ['#,##0.00', '[$-411]yyyy"年"m"月"d"日"dddd', undefined, undefined, undefined])
+  await page.evaluate((o) => grid.updateOptions({ ...o, stripes: false }), r.o); assert.deepEqual([await textAt(0, 0), await textAt(0, 1), await textAt(0, 2), await textAt(1, 2)], ['1.50', '2026年1月5日月曜日', '¥1,234', '5'])
+})
+await test('menu items: low with a mouse, finger-sized by touch, whatever the page sets for buttons', async () => {
+  const height = async (p) => { await p.addStyleTag({ content: 'button{min-height:50px}' }); await p.evaluate(() => { grid.select({ top: 0, left: 1, bottom: 0, right: 1 }); grid.focus() }); await p.keyboard.press('Shift+F10'); return p.locator('.rg-popup .rg-item').first().evaluate((e) => e.offsetHeight) }
+  assert.equal(await height(page), 26)
+  const phone = await browser.newContext({ viewport: { width: 390, height: 780 }, hasTouch: true, isMobile: true }); const p = await phone.newPage(); await p.goto(base); await p.waitForFunction(() => window.grid); assert.equal(await height(p), 44); await phone.close()
+})
+await test('API: spare rows and the side panel can be turned on later', async () => {
+  await mount(() => ({ data: [{ a: 1 }] })); await run(() => grid.updateOptions({ minSpareRows: 2, sidePanel: 'filters' })); assert.equal(await run(() => grid.rowCount), 3); assert.ok(await page.locator('.rg-sidebody').isVisible())
+  await run(() => grid.updateOptions({ sidePanel: 'columns' })); assert.equal(await page.locator('.rg-sidetabs [aria-expanded=true]').textContent(), '列')
+})
 await test('demo: added samples', async () => {
   for (const k of ['sales', 'server', 'live']) { await page.locator(`[data-sample=${k}]`).click(); await wait(900); await page.screenshot({ path: `test/shots/demo-${k}.png` }) }
   assert.ok(await run(() => grid.rowCount) === 200); await page.locator('[data-sample=server]').click(); await wait(600); assert.equal(await run(() => grid.rowCount), 1000000); await page.locator('#save').click(); await wait(200); assert.match(await page.locator('#log').textContent(), /書き出せません|大きすぎる/)

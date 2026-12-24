@@ -66,8 +66,10 @@ export class RowModel {
   /** Hidden rows and checked rows. The row itself is the key, so changes in order do not affect them */
   hidden = new Set<Row>()
   checked = new Set<Row>()
-  /** Heights measured from the content */
-  autoHeights = new WeakMap<Row, number>()
+  /** Heights found from the content, by row number in the source data. Rows of the default height are left out, so that rows seen while scrolling do not add up */
+  fitted = new Map<number, number>()
+  /** Rows whose content was measured and has not changed since */
+  measured = new WeakSet<Row>()
 
   load(rows: readonly Row[]): void {
     this.rows = rows.map(copyRow)
@@ -77,9 +79,15 @@ export class RowModel {
     this.merges = []
     this.hidden.clear()
     this.checked.clear()
-    this.autoHeights = new WeakMap()
+    this.unfit()
     this.markSaved()
     this.clearFormats()
+  }
+
+  /** Forgets the heights found from the content */
+  unfit(): void {
+    this.fitted.clear()
+    this.measured = new WeakSet()
   }
 
   append(rows: readonly Row[]): void {
@@ -115,7 +123,7 @@ export class RowModel {
       }
       if (Object.is(readCell(row, k), value)) return false
       writeCell(row, k, value)
-      this.autoHeights.delete(row)
+      this.measured.delete(row)
       return true
     })
   }
@@ -263,12 +271,13 @@ export class RowModel {
 
   /** fit returns the height of a row that was neither resized nor measured, or undefined for the default height */
   visualHeights(auto: boolean, fit?: (row: Row, source: number) => number | undefined): Map<number, number> {
-    if (!this.view && !this.hidden.size && !auto && !fit) return new Map(this.heights)
+    const own = auto && this.fitted.size ? new Map([...this.fitted, ...this.heights]) : this.heights
+    if (!this.view && !this.hidden.size && !fit) return new Map(own)
     const out = new Map<number, number>()
-    if (!this.heights.size && !this.hidden.size && !auto && !fit) return out
+    if (!own.size && !this.hidden.size && !fit) return out
     for (let v = 0; v < this.length; v++) {
       const s = this.source(v)
-      const h = s < 0 ? undefined : this.hidden.has(this.rows[s]) ? 0 : (this.heights.get(s) ?? (auto ? this.autoHeights.get(this.rows[s]) : undefined) ?? fit?.(this.rows[s], s))
+      const h = s < 0 ? undefined : this.hidden.has(this.rows[s]) ? 0 : (own.get(s) ?? (auto && this.measured.has(this.rows[s]) ? undefined : fit?.(this.rows[s], s)))
       if (h !== undefined) out.set(v, h)
     }
     return out
@@ -277,12 +286,12 @@ export class RowModel {
   apply(op: Op): void {
     if (op.type === 'set') {
       this.trackSet(this.rows[op.source], op.key)
-      this.autoHeights.delete(this.rows[op.source])
+      this.measured.delete(this.rows[op.source])
       writeCell(this.rows[op.source], op.key, op.to)
     } else if (op.type === 'merge') this.merges = op.to
     else if (op.type === 'move') this.move(op.from, op.count, op.to)
     else if (op.type === 'format') {
-      if (op.from?.fontSize !== op.to?.fontSize) this.autoHeights.delete(this.rows[op.source])
+      if (op.from?.fontSize !== op.to?.fontSize) this.measured.delete(this.rows[op.source])
       this.setFormat(this.rows[op.source], op.key, op.to)
     }
     else if (op.type === 'field') this.applyField(op.action, op.key, op.values)
@@ -335,7 +344,10 @@ export class RowModel {
   }
 
   private remove(items: RowItem[]): void {
-    for (const { row } of items) if (!this.added.delete(row)) this.removed.add(row)
+    for (const { row } of items) {
+      if (!this.added.delete(row)) this.removed.add(row)
+      this.measured.delete(row)
+    }
     const gone = new Set(items.map((it) => it.source))
     const moved: number[] = new Array(this.rows.length)
     let n = 0
@@ -353,9 +365,11 @@ export class RowModel {
   }
 
   private moveHeights(to: (source: number) => number): void {
-    const old = [...this.heights]
-    this.heights.clear()
-    for (const [s, h] of old) if (to(s) >= 0) this.heights.set(to(s), h)
+    for (const sizes of [this.heights, this.fitted]) {
+      const old = [...sizes]
+      sizes.clear()
+      for (const [s, h] of old) if (to(s) >= 0) sizes.set(to(s), h)
+    }
   }
 }
 
