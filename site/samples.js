@@ -212,7 +212,7 @@ export const samples = [
   },
   {
     id: 'sales', title: ['Sales', '売上'], file: true, rows: 600,
-    about: ['Groups with subtotals. Change them in the side panel, or open a row for its detail.', 'グループと小計のある表です。まとめ方はサイドパネルで変えられ、行を開くと内訳が出ます。'],
+    about: ['Groups with subtotals. Change them in the side panel.', 'グループと小計のある表です。まとめ方はサイドパネルで変えられます。'],
     code: ({ Grid, element, data, t }) => {
       const grid = new Grid(element, {
         data,
@@ -242,22 +242,37 @@ export const samples = [
             width: 140,
           },
         ],
-        // t('Shown below a row when it is opened', '行を開いたときに、その下に出す内容')
-        detail: {
-          height: 104,
-          render: (host, { rowData }) => {
-            const box = document.createElement('div')
-            box.style.cssText = 'padding:12px 24px;display:grid;gap:4px'
-            const parts = [[t('Goods', '商品'), 0.7], [t('Labor', '作業費'), 0.2], [t('Shipping', '送料'), 0.1]]
-            for (const [name, part] of parts) {
-              const line = document.createElement('span')
-              line.textContent = `${name}: ${Math.round(rowData.qty * rowData.price * part).toLocaleString()}`
-              box.append(line)
-            }
-            host.append(box)
-          },
-        },
       })
+    },
+  },
+  {
+    id: 'json', title: ['JSON', 'JSON'], file: true,
+    about: ['JSON as it came from an API, without column settings. Nested objects become columns, and a list of objects opens below its row. Edits go back into the same shape.', 'API から届いた JSON を、列の設定なしでそのまま渡しています。入れ子のオブジェクトは列に分かれ、オブジェクトの配列は行を開くと下に出ます。編集した値は、元と同じ形の中に戻ります。'],
+    data: (t) => {
+      const data = [
+        {
+          id: 'A-1001', customer: { name: t('Aoi Books', 'あおい書店'), address: { city: t('Boston', '東京'), zip: '02108' } }, paid: true, tags: ['web', 'gift'],
+          lines: [{ item: t('Notebook', 'ノート'), qty: 20, price: 3 }, { item: t('Pen', 'ペン'), qty: 50, price: 1.5 }, { item: t('Stapler', 'ホチキス'), qty: 2, price: 12 }],
+        },
+        {
+          id: 'A-1002', customer: { name: t('Bay Cafe', 'ベイカフェ'), address: { city: t('Oakland', '横浜'), zip: '94607' } }, paid: false, tags: ['phone'],
+          lines: [{ item: t('Paper cups', '紙コップ'), qty: 500, price: 0.1 }, { item: t('Coffee beans', 'コーヒー豆'), qty: 8, price: 18 }],
+        },
+        {
+          id: 'A-1003', customer: { name: t('Cedar School', '杉の子学園'), address: { city: t('Denver', '仙台'), zip: '80202' } }, paid: true, tags: [],
+          lines: [{ item: t('Desk', '机'), qty: 30, price: 85 }],
+        },
+        { id: 'A-1004', customer: { name: t('Dune Hotel', '砂丘ホテル'), address: { city: t('Phoenix', '鳥取'), zip: '85004' } }, paid: false, tags: ['web'], lines: [] },
+      ]
+    },
+    code: ({ Grid, element, data, t }) => {
+      const grid = new Grid(element, {
+        data, // t('No columns: they are made from the data', '列の設定は書かない。データから作られる')
+        theme: 'auto',
+        statusBar: true,
+      })
+
+      grid.toggleDetail(0) // t('Opens the list of the first row. detail: false keeps lists in cells instead', '最初の行の明細を開いておく。detail: false にすると、明細にせずセルに出す')
     },
   },
   {

@@ -904,6 +904,38 @@ await test('row detail: open a row, keep its content while scrolling, and clean 
   await run(() => grid.setSort({ key: 'a', order: 'desc' })); assert.equal(await run(() => grid.toVisualRow(2)), 297); await run(() => grid.setSort(null)); await page.locator('.rg-detail button').click(); await settle()
   assert.deepEqual([await run(() => grid.rowCount), await run(() => cleaned), await page.locator('.rg-detail').count()], [300, 1, 0]); await run(() => { grid.toggleDetail(0, true) }); await settle(); await run(() => grid.setData([{ a: 1, b: 2 }])); assert.deepEqual([await run(() => grid.rowCount), await run(() => cleaned)], [1, 2])
 })
+const nested = () => mount(() => ({ data: [
+  { id: 1, to: { city: 'x' }, tags: ['a'], lines: [{ item: 'p', qty: 1 }, { item: 'q', qty: 2 }] },
+  { id: 2, to: { city: 'y' }, tags: [], lines: [] },
+  { id: 3, to: { city: 'z' }, tags: ['b'], lines: [{ item: 'r', qty: 3, sub: [{ n: 1 }] }] },
+] }))
+await test('JSON: columns from nested data, and a list as an editable grid below the row', async () => {
+  await nested(); assert.deepEqual(await run(() => grid.getColumns().map((c) => [c.key, c.type])), [['id', 'numeric'], ['to.city', undefined], ['tags', 'json']])
+  assert.equal(await page.locator('.rg-toggle').count(), 2); await run(() => grid.toggleDetail(0)); await settle(); await settle()
+  const inner = page.locator('.rg-rows'); assert.match(await inner.textContent(), /item.*qty.*p.*1.*q.*2/s)
+  const [outer, list] = [await page.locator('.rg-detail').boundingBox(), await inner.boundingBox()]; assert.ok(list.height >= 86 && outer.height < 120 && await inner.evaluate((e) => { const s = e.querySelector('.rg-scroll'); return s.scrollHeight === s.clientHeight }), JSON.stringify([outer, list]))
+  await page.screenshot({ path: 'test/shots/json.png' })
+  const cell = inner.locator('.rg-pane-main .rg-cell', { hasText: /^q$/ }); await cell.click(); await page.keyboard.type('new'); await press('Enter')
+  assert.deepEqual(await run(() => [grid.getData()[0].lines[1], grid.getChanges().updated.length]), [{ item: 'new', qty: 2 }, 1])
+  await run(() => grid.undo()); await settle(); assert.match(await inner.textContent(), /q/); assert.equal(await run(() => grid.getData()[0].lines[1].item), 'q'); await run(() => grid.redo()); await settle(); assert.match(await inner.textContent(), /new/)
+  await inner.locator('.rg-pane-main .rg-cell', { hasText: /^new$/ }).click(); await press('Control+z'); assert.equal(await run(() => grid.getData()[0].lines[1].item), 'new')
+})
+await test('JSON: the detail follows its rows, opens lists inside lists, and closes with the option', async () => {
+  await nested(); await run(() => grid.toggleDetail(2)); await settle(); await settle(); const height = () => page.locator('.rg-detail').first().evaluate((e) => e.offsetHeight); const before = await height()
+  await page.locator('.rg-rows .rg-toggle').first().click(); await settle(); await settle(); assert.ok(await height() > before + 40, `${before} ${await height()}`); assert.equal(await page.locator('.rg-rows .rg-rows').count(), 1)
+  await run(() => { grid.updateOptions({ rowId: 'id' }); grid.syncRows({ upsert: [{ id: 3, lines: Array.from({ length: 50 }, (_, i) => ({ item: `i${i}`, qty: i })) }] }) }); await settle(); await settle(); assert.match(await page.locator('.rg-rows').first().textContent(), /i1/); assert.ok(await height() <= 400)
+  await run(() => grid.updateOptions({ detail: false })); await settle(); assert.equal(await page.locator('.rg-detail, .rg-toggle').count(), 0); assert.ok((await run(() => grid.getColumns().map((c) => c.key))).includes('lines')); assert.equal(await run(() => grid.rowCount), 3)
+  await run(() => grid.updateOptions({ detail: undefined })); await settle(); assert.equal(await page.locator('.rg-toggle').count(), 2)
+})
+await test('JSON: edit a cell as JSON, keep text as text, and refuse edits of a list', async () => {
+  await mount(() => { window.refuse = false; return { data: [{ o: { a: 1 }, s: '{"b":{"c":1}}', l: '[1,2]' }, { o: null, s: null, l: null }], columns: [{ key: 'o', type: 'json', width: 110 }, { key: 's', type: 'json', width: 140 }, { key: 's.b.c', type: 'numeric', width: 170 }], detail: { rows: 'l' }, beforeChange: () => !refuse } })
+  await pick(0, 0); assert.equal(await press('F2').then(() => page.locator('.rg-input').first().inputValue()), '{"a":1}'); await page.locator('.rg-input').first().fill('{"a":[2]}'); await press('Enter'); assert.deepEqual(await run(() => grid.getData()[0].o), { a: [2] })
+  await pick(0, 2); await page.keyboard.type('5'); await press('Enter'); assert.equal(await run(() => grid.getData()[0].s), '{"b":{"c":5}}')
+  await setClip('{"b":1}'); await pick(1, 1); await press('Control+v'); assert.equal(await run(() => grid.getData()[1].s), '{"b":1}'); await pick(1, 0); await press('Control+v'); assert.deepEqual(await run(() => grid.getData()[1].o), { b: 1 })
+  await pick(1, 0); await page.keyboard.type('{"b":'); await press('Enter'); assert.equal(await page.locator('.rg-invalid').count(), 1); assert.match(await run(() => grid.toCsv()), /""a"":\[2\]/)
+  await run(() => { grid.toggleDetail(0) }); await settle(); await settle(); const two = page.locator('.rg-rows .rg-pane-main .rg-cell', { hasText: /^2$/ }); await two.click(); await page.keyboard.type('7'); await press('Enter'); assert.equal(await run(() => grid.getData()[0].l), '[1,7]')
+  await run(() => { refuse = true }); await page.locator('.rg-rows .rg-pane-main .rg-cell', { hasText: /^7$/ }).click(); await page.keyboard.type('8'); await press('Enter'); assert.equal(await run(() => grid.getData()[0].l), '[1,7]'); assert.match(await page.locator('.rg-rows').textContent(), /7/)
+})
 const served = (extra = '') => page.evaluate(async (extra) => {
   const { Grid } = await import('./index.js'); grid.destroy(); window.calls = []; window.fail = 0
   window.grid = new Grid(document.getElementById('grid'), {

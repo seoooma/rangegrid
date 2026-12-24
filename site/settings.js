@@ -58,7 +58,7 @@ const examples = {
     cells: [[['Lock the first row', '1行目を編集不可に'], `({ sourceRow }) => (sourceRow === 0 ? { readOnly: true, format: { background: '#8884' } } : undefined)`]],
     groupBy: [[['Second column', '2番目の列'], ({ keys }) => keys[1] && `[${keys[1]}]`], [['Two levels', '2段'], ({ keys }) => keys[2] && `[${keys[1]}, ${keys[2]}]`]],
     tree: [[['By id and parent', 'id と parent で'], `{ id: 'id', parent: 'parent' }`]],
-    detail: [[['Show the row as JSON', '行を JSON で出す'], `{\n  height: 80,\n  render: (host, { rowData }) => {\n    host.textContent = JSON.stringify(rowData)\n  },\n}`]],
+    detail: [[['A list in the data', 'データの中の配列'], ({ keys }) => `{ rows: ${keys.at(-1)} }`], [['Show the row as JSON', '行を JSON で出す'], `{\n  height: 80,\n  render: (host, { rowData }) => {\n    host.textContent = JSON.stringify(rowData)\n  },\n}`]],
     merges: [[['2 rows of the first column', '最初の列の2行'], `[{ top: 0, left: 0, bottom: 1, right: 0 }]`]],
     formats: [[['Color one cell', 'セルを1つ塗る'], ({ keys }) => `[{ sourceRow: 0, key: ${keys[0]}, format: { bold: true, background: '#ffe08a', color: '#141414' } }]`]],
     initialState: [[['Sorted', '並べ替えた状態'], ({ keys }) => `{ sort: [{ key: ${keys[1] ?? keys[0]}, order: 'desc' }] }`]],
@@ -124,7 +124,7 @@ export const partsOf = (item) => (NESTED.includes(item.name) ? itemsOf(item.type
 /** Names of the column types in plain words. Displayed before the name used in code */
 const typeNames = {
   text: ['Text', '文字'], numeric: ['Number', '数値'], checkbox: ['Checkbox', 'チェックボックス'], select: ['Dropdown', '選択リスト'], multiselect: ['Multiple choice', '複数選択'],
-  date: ['Date', '日付'], time: ['Time', '時刻'], datetime: ['Date and time', '日時'], password: ['Password', 'パスワード'], link: ['Link', 'リンク'], sparkline: ['Sparkline', '折れ線'],
+  date: ['Date', '日付'], time: ['Time', '時刻'], datetime: ['Date and time', '日時'], password: ['Password', 'パスワード'], link: ['Link', 'リンク'], sparkline: ['Sparkline', '折れ線'], json: ['JSON', 'JSON'],
 }
 
 /** What each column type accepts and shows. Displayed under type */
@@ -140,6 +140,7 @@ export const typeNotes = {
   password: ['Accepts any text, and shows dots.', 'どんな文字も受け付け、●で隠して表示します。'],
   link: ['Accepts web and mail addresses, and opens them on click.', 'Web やメールのアドレスを受け付け、押すと開きます。'],
   sparkline: ['Holds an array of numbers, and draws it as a line.', '数の配列を持ち、折れ線で表示します。'],
+  json: ['Holds an object or array, or text with JSON. Shown and edited as JSON, and marked as an error if it is cut short.', 'オブジェクトか配列、または JSON の文字列を持ちます。JSON のまま表示、編集し、途中で切れているとエラーになります。'],
 }
 
 // ---------------------------------------------------------------- Reading the types

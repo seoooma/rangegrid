@@ -15,12 +15,12 @@ export interface CellContext {
 }
 
 export interface Column {
-  /** Property name in a row object, or the index in a row array. 'address.city' reads a nested value. Defaults to the column number */
+  /** Property name in a row object, or the index in a row array. 'address.city' reads a nested value, also inside text with JSON. Defaults to the column number */
   key?: Key
   /** Header text. Defaults to A, B, C… */
   title?: string
-  /** How the value is edited, checked and shown. time holds HH:MM, datetime holds YYYY-MM-DD HH:MM, multiselect holds an array, and sparkline holds an array of numbers */
-  type?: 'text' | 'numeric' | 'checkbox' | 'select' | 'multiselect' | 'date' | 'time' | 'datetime' | 'password' | 'link' | 'sparkline'
+  /** How the value is edited, checked and shown. time holds HH:MM, datetime holds YYYY-MM-DD HH:MM, multiselect holds an array, sparkline holds an array of numbers, and json holds an object or array, or text with JSON */
+  type?: 'text' | 'numeric' | 'checkbox' | 'select' | 'multiselect' | 'date' | 'time' | 'datetime' | 'password' | 'link' | 'sparkline' | 'json'
   /** Width in pixels, or 'auto' to fit the content. Defaults to colWidth of the grid */
   width?: number | 'auto'
   /** Smallest width, for 'auto', dragging and stretchCols */
@@ -443,11 +443,15 @@ export interface DetailContext {
 
 /** Detail shown right below an opened row */
 export interface DetailOptions {
-  /** Puts content in host. The returned function runs when it closes */
-  render: (host: HTMLElement, ctx: DetailContext) => (() => void) | void
-  /** Defaults to 200 */
+  /** Property with a list to show as a grid, such as 'lines' or 'order.lines'. Takes objects, arrays, plain values, or text with JSON. Edits go back into the row */
+  rows?: Key
+  /** Columns for rows. Made from the list if left out */
+  columns?: Column[]
+  /** Puts content in host, instead of rows. The returned function runs when it closes */
+  render?: (host: HTMLElement, ctx: DetailContext) => (() => void) | void
+  /** Defaults to 200, or with rows to the height of the list */
   height?: number | ((rowData: any) => number)
-  /** Return false to leave out the arrow for a row */
+  /** Return false to leave out the arrow for a row. With rows, empty lists have no arrow by default */
   canOpen?: (rowData: any) => boolean
 }
 
@@ -548,7 +552,7 @@ type EventOptions = { [K in keyof GridEvents as `on${Capitalize<K>}`]?: (...args
 export interface GridOptions extends EventOptions {
   /** Rows, as objects or arrays. The array you pass is not modified */
   data?: Row[]
-  /** Column settings. Made from the first row if left out */
+  /** Column settings. Made from the data if left out: nested objects are spread over several columns, and a list of objects goes into the detail */
   columns?: Column[]
   /** Column headers */
   colHeaders?: boolean
@@ -672,8 +676,8 @@ export interface GridOptions extends EventOptions {
   flashChanges?: boolean
   /** Changing groups and totals by the user, from the column menu and side panel */
   allowGrouping?: boolean
-  /** Opens a detail area below a row. Merged cells look unmerged while one is open. Cannot be combined with tree */
-  detail?: DetailOptions
+  /** Opens a detail area below a row. Merged cells look unmerged while one is open. Cannot be combined with tree. false keeps lists in cells when columns are left out */
+  detail?: DetailOptions | false
   /** Panel on the right for columns, grouping and filters. A name opens it from the start */
   sidePanel?: boolean | 'columns' | 'filters'
   /** Bar at the bottom with the row count and totals of the selection. An array chooses the items and their order */

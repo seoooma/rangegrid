@@ -1,4 +1,5 @@
 import { cellTypes, isEmpty, staticOptions, toOption, valueToText } from './cellTypes'
+import { jsonText } from './json'
 import { isDateCode } from './numberFormat'
 import type { Column, ColumnType, Option } from './types'
 
@@ -63,9 +64,12 @@ const isCode = (text: string): boolean => /^[+＋]|^-?[0０][\d０-９]|[\d０-�
 
 /** The value for a column of another type. A value that cannot be read as that type is returned as it is, so that nothing is lost */
 export function convertValue(value: unknown, from: Column, to: Column, decimal = '.'): unknown {
-  if (isEmpty(value) || (typeof value === 'object' && !Array.isArray(value))) return value
+  if (isEmpty(value)) return value
   const type = typeOf(to)
   const was = typeOf(from)
+  if (type === 'json') return value
+  if (was === 'json' && type === 'text') return jsonText(value)
+  if (typeof value === 'object' && !Array.isArray(value)) return value
   const plain = typeof value === 'number' && decimal === ',' ? String(value).replace('.', ',') : valueToText(value)
   const label = hasChoices(was) ? cellTypes[was].format(value, from) : plain
   if (type === 'text' || type === 'password') return label

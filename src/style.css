@@ -364,6 +364,12 @@
 .rg-detailrow { background: var(--rg-bg); border-right: 0; }
 .rg-details { position: absolute; z-index: 4; overflow: clip; pointer-events: none; }
 .rg-detail { position: absolute; left: 0; right: 0; overflow: auto; overscroll-behavior: auto; background: var(--rg-bg); border-bottom: 1px solid var(--rg-line); pointer-events: auto; cursor: auto; user-select: text; -webkit-user-select: text; }
+.rg-rows { position: absolute; inset: 8px 12px 10px 32px; border-left: 1px solid var(--rg-line); }
+/* A grid inside another one must not take over its measures or its lack of focus */
+.rg .rg { --rg-top: initial; --rg-row-line: initial; --rg-col-line: initial; --rg-pad: initial; --rg-pad-y: initial; --rg-stripe-now: initial; }
+.rg .rg-focus .rg-grip:not([hidden]) { display: block; }
+.rg .rg-focus .rg-touchbar:not([hidden]) { display: flex; }
+.rg .rg-focus .rg-active.rg-active { border-color: var(--rg-accent); }
 .rg-pending i { display: block; width: 60%; height: 8px; border-radius: 4px; background: var(--rg-line); }
 .rg-flash { background: color-mix(in srgb, var(--rg-accent) 28%, var(--rg-bg)); }
 .rg-notice { position: absolute; left: 50%; bottom: 52px; z-index: 21; transform: translateX(-50%); max-width: calc(100% - 24px); padding: 8px 14px; border: 1px solid var(--rg-line); border-radius: 6px; background: var(--rg-bg); box-shadow: var(--rg-shadow); }
