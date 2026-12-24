@@ -4,7 +4,7 @@
 [README](README.md) / [Changelog](CHANGELOG.md)
 
 - Getting started: [Quick start](#quick-start), [React](#react), [Vue](#vue), [Angular](#angular)
-- Data and columns: [Data](#data), [Columns](#columns), [Cell types](#cell-types), [Number and date formats](#number-and-date-formats), [Icons, bars and sparklines](#icons-bars-and-sparklines), [Heatmap](#heatmap), [Validation](#validation), [Custom cells](#custom-cells), [Events](#events)
+- Data and columns: [Data](#data), [JSON](#json), [Columns](#columns), [Cell types](#cell-types), [Number and date formats](#number-and-date-formats), [Icons, bars and sparklines](#icons-bars-and-sparklines), [Heatmap](#heatmap), [Validation](#validation), [Custom cells](#custom-cells), [Events](#events)
 - Editing: [Selection and clipboard](#selection-and-clipboard), [Merge cells](#merge-cells), [Formatting and comments](#formatting-and-comments), [Formulas](#formulas), [Rows and columns](#rows-and-columns)
 - Viewing: [Sort and filter](#sort-and-filter), [Grouping and subtotals](#grouping-and-subtotals), [Tree rows](#tree-rows), [Row detail](#row-detail), [Panels and menus](#panels-and-menus), [Pagination](#pagination)
 - Large data and files: [Load from a server](#load-from-a-server), [Live updates](#live-updates), [Excel and CSV](#excel-and-csv)
@@ -204,6 +204,48 @@ There are two kinds. `row` is the position on screen after sorting and filtering
 | `batch(() => { … })` | Several changes as one undo step |
 | `undo()` / `redo()` | History |
 
+## JSON
+
+Pass JSON as it is, and leave out `columns`. The grid makes them from the data.
+
+```ts
+const grid = new Grid(element, {
+  data: [
+    { order: 'A001', customer: { name: 'Aoi', city: 'Boston' }, tags: ['web'], lines: [{ item: 'Bolt', qty: 20 }, { item: 'Nut', qty: 50 }] },
+    { order: 'A002', customer: { name: 'Ben', city: 'Denver' }, tags: [], lines: [{ item: 'Case', qty: 1 }] },
+  ],
+  detail: { rows: 'lines' },
+})
+```
+
+| In the data | On screen |
+|---|---|
+| Object | One column for each property, below a shared header |
+| List named in `detail.rows` | Rows in the [detail](#row-detail), opened with the arrow |
+| Other lists, and values of mixed shapes | In the cell (`type: 'json'`). Lists of plain values are separated by commas, and the rest is JSON |
+| Number, true / false | A column of that type |
+
+The first 1,000 rows decide the columns, so properties may be missing in some of them. Text that holds JSON, such as a column of a database, is opened in the same way. Edits go back into the same shape: an object stays an object, and text stays text. Text with a number of more digits than JavaScript can hold, such as a long id, is not opened, so that the number does not change.
+
+### Choose what goes where
+
+`detail.rows` chooses the lists to open below a row. The rest stay in cells. With your own `columns`, a key with dots takes one value out.
+
+```ts
+const grid = new Grid(element, {
+  data,
+  columns: [
+    { key: 'order', title: 'Order' },
+    { key: 'customer.city', title: 'City' }, // a value inside an object
+    { key: 'lines.0.item', title: 'First item' }, // the first of a list
+    { key: 'tags', title: 'Tags', type: 'json' }, // JSON in the cell
+  ],
+  detail: { rows: 'lines' }, // a list as rows
+})
+```
+
+To start from the columns made by the grid, read them with `getColumns()`, change them, and pass them to `updateOptions`. For lists inside lists, such as folders, see [Tree rows](#tree-rows).
+
 ## Columns
 
 Each column has a `key` and usually a `title`. Columns with the same `group` share a header above them. `summary` adds a total to the bottom row, and `compute` calculates a value from the rest of the row.
@@ -295,6 +337,7 @@ const grid = new Grid(element, {
 | `select` | string or number | `strict: false` also accepts free text. `options` can be a function that searches a server |
 | `multiselect` | array | |
 | `sparkline` | array of numbers | Drawn as a line. See [Icons, bars and sparklines](#icons-bars-and-sparklines) |
+| `json` | object or array, or text with JSON | Edited as JSON. See [JSON](#json) |
 | `date` | `'2027-01-05'` | Accepts `2027/1/5` and `1/5` (month/day). Opens a calendar. Also takes `format` |
 | `time` / `datetime` | `'09:30'` / `'2027-01-05 09:30'` | Accepts `9:30 PM` and similar |
 | `link` | string | Only http, https, mailto and tel become links |
@@ -872,27 +915,41 @@ Alt+Right and Alt+Left open and close a row. Removing a parent also removes its 
 
 ## Row detail
 
-Open a row to show anything below it, even another grid. `render` receives an element to fill, and can return a function that cleans up when the detail closes.
+Open a row to show more below it. `rows` names a property with a list, and shows the list as a grid. An array, such as `rows: ['lines', { key: 'payments', title: 'Payments' }]`, shows several lists one below the other. Edits go back into the row, so undo, `change` and `getChanges()` work as for a cell. The search, `toCsv` and `writeXlsx` only cover columns. To include a list there, add a column for it too.
 
 ```ts
 const grid = new Grid(element, {
   data: [
-    { order: 'A001', total: 3200, lines: [['Bolt', 2000], ['Shipping', 1200]] },
-    { order: 'A002', total: 800, lines: [['Case', 800]] },
+    { order: 'A001', total: 3200, lines: [{ item: 'Bolt', amount: 2000 }, { item: 'Shipping', amount: 1200 }] },
+    { order: 'A002', total: 800, lines: [{ item: 'Case', amount: 800 }] },
     { order: 'A003', total: 0, lines: [] },
   ],
   columns: [{ key: 'order', title: 'Order', width: 160 }, { key: 'total', title: 'Total', type: 'numeric' }],
   detail: {
-    height: 90,
-    canOpen: (row) => row.lines.length > 0,
+    rows: {
+      key: 'lines',
+      columns: [{ key: 'item', title: 'Item', width: 160 }, { key: 'amount', title: 'Amount', type: 'numeric' }],
+    },
+  },
+})
+```
+
+To show anything else, use `render`. It receives an element to fill, and can return a function that cleans up when the detail closes.
+
+```ts
+const grid = new Grid(element, {
+  data: [
+    { name: 'Bolt', stock: 120, note: 'Keep dry.' },
+    { name: 'Case', stock: 8, note: 'Fragile. Do not stack.' },
+  ],
+  columns: [{ key: 'name', title: 'Name', width: 160 }, { key: 'stock', title: 'Stock', type: 'numeric' }],
+  detail: {
+    height: 60,
+    canOpen: (row) => !!row.note,
     render: (host, { rowData }) => {
-      const list = document.createElement('ul')
-      for (const [name, amount] of rowData.lines) {
-        const li = document.createElement('li')
-        li.textContent = `${name}: ${amount}`
-        list.append(li)
-      }
-      host.append(list)
+      const p = document.createElement('p')
+      p.textContent = rowData.note
+      host.append(p)
     },
   },
 })
@@ -1306,7 +1363,7 @@ Pass these to `new Grid(element, options)` or as props. Change them later with `
 | Name | Type | Description |
 |---|---|---|
 | `data` | `Row[]` | Rows, as objects or arrays. The array you pass is not modified |
-| `columns` | `Column[]` | Column settings. Made from the first row if left out |
+| `columns` | `Column[]` | Column settings. Made from the data if left out: nested objects are spread over several columns |
 | `colHeaders` | `boolean` | Column headers (default: `true`) |
 | `rowHeaders` | `boolean \| ((row: { row: number; sourceRow: number; rowData: any }) => string)` | Row numbers. A function can return other text (default: `true`) |
 | `rowHeaderWidth` | `number` | Width of the row numbers |
@@ -1388,9 +1445,9 @@ Settings for each item of `columns`.
 
 | Name | Type | Description |
 |---|---|---|
-| `key` | `Key` | Property name in a row object, or the index in a row array. 'address.city' reads a nested value. Defaults to the column number |
+| `key` | `Key` | Property name in a row object, or the index in a row array. 'address.city' reads a nested value, also inside text with JSON. Defaults to the column number |
 | `title` | `string` | Header text. Defaults to A, B, C… |
-| `type` | `'text' \| 'numeric' \| 'checkbox' \| 'select' \| 'multiselect' \| 'date' \| 'time' \| 'datetime' \| 'password' \| 'link' \| 'sparkline'` | How the value is edited, checked and shown. time holds HH:MM, datetime holds YYYY-MM-DD HH:MM, multiselect holds an array, and sparkline holds an array of numbers |
+| `type` | `'text' \| 'numeric' \| 'checkbox' \| 'select' \| 'multiselect' \| 'date' \| 'time' \| 'datetime' \| 'password' \| 'link' \| 'sparkline' \| 'json'` | How the value is edited, checked and shown. time holds HH:MM, datetime holds YYYY-MM-DD HH:MM, multiselect holds an array, sparkline holds an array of numbers, and json holds an object or array, or text with JSON |
 | `width` | `number \| 'auto'` | Width in pixels, or 'auto' to fit the content. Defaults to colWidth of the grid |
 | `minWidth` | `number` | Smallest width, for 'auto', dragging and stretchCols |
 | `maxWidth` | `number` | Largest width, for 'auto' and dragging. 'auto' stops at 400 by default, or 300 with wrap |
@@ -2033,15 +2090,26 @@ Loads only the rows needed for the current scroll position
 | `rowData` | `any` |  |
 | `close` | `() => void` | Closes the detail |
 
+### DetailRows
+
+A list shown as a grid in the detail
+
+| Name | Type | Description |
+|---|---|---|
+| `key` | `Key` | Property with the list, such as 'lines' or 'order.lines'. Takes objects, arrays, plain values, or text with JSON |
+| `title` | `string` | Heading, shown when there are several lists. Defaults to the key |
+| `columns` | `Column[]` | Columns of the list. Made from its content if left out |
+
 ### DetailOptions
 
 Detail shown right below an opened row
 
 | Name | Type | Description |
 |---|---|---|
-| `render` | `(host: HTMLElement, ctx: DetailContext) => (() => void) \| void` | Puts content in host. The returned function runs when it closes |
-| `height` | `number \| ((rowData: any) => number)` | Defaults to 200 |
-| `canOpen` | `(rowData: any) => boolean` | Return false to leave out the arrow for a row |
+| `rows` | `Key \| DetailRows \| (Key \| DetailRows)[]` | Lists in the row to show as grids, one below the other. Either keys, such as 'lines', or objects with a title and columns. Edits go back into the row. toCsv and writeXlsx leave out properties that are only in the detail |
+| `render` | `(host: HTMLElement, ctx: DetailContext) => (() => void) \| void` | Puts content in host, instead of rows. The returned function runs when it closes |
+| `height` | `number \| ((rowData: any) => number)` | Defaults to 200, or with rows to the height of the lists |
+| `canOpen` | `(rowData: any) => boolean` | Return false to leave out the arrow for a row. With rows, empty lists have no arrow by default |
 
 ### PageState
 

@@ -37,7 +37,7 @@ const ja: Labels = {
   borderTop: '上', borderLeft: '左', borderRight: '右', borderInside: '内側', lineStyle: '線の種類', lineColor: '線の色', lines: { thin: '細い線', medium: '中くらいの線', thick: '太い線', dashed: '破線', dotted: '点線', double: '二重線' },
   fitColumn: '列幅を内容に合わせる', fitRow: '行の高さを内容に合わせる',
   visuals: '値で色分け・棒・アイコン', heatmap: '色分け（ヒートマップ）', bar: '棒', icons: 'アイコン', iconSets: { arrows: '矢印', triangles: '三角', lights: '信号', marks: '記号' }, reverse: '順序を逆にする',
-  columnType: '列の型', editChoices: '選択肢を編集', choicesHint: '選択肢を1行に1つずつ書きます', types: { text: '文字', checkbox: 'チェックボックス', select: '選択リスト', multiselect: '複数選択', link: 'リンク', password: 'パスワード', sparkline: '折れ線' },
+  columnType: '列の型', editChoices: '選択肢を編集', choicesHint: '選択肢を1行に1つずつ書きます', types: { text: '文字', checkbox: 'チェックボックス', select: '選択リスト', multiselect: '複数選択', link: 'リンク', password: 'パスワード', sparkline: '折れ線', json: 'JSON' },
   typeMisfits: (n) => `${n} 件はこの型に変換できません。元の値のまま、印を付けました`, typeRefused: (n) => `${n} 件をこの型に変換できないため、変更しませんでした`,
   toolbar: 'ツールバー', formulaBar: 'セルの内容', confirm: '確定', cancel: 'キャンセル',
 }
@@ -76,7 +76,7 @@ const zhCN: Labels = {
   borderTop: '上', borderLeft: '左', borderRight: '右', borderInside: '内部', lineStyle: '线条样式', lineColor: '线条颜色', lines: { thin: '细线', medium: '中等', thick: '粗线', dashed: '虚线', dotted: '点线', double: '双线' },
   fitColumn: '列宽适应内容', fitRow: '行高适应内容',
   visuals: '条件格式', heatmap: '色阶', bar: '数据条', icons: '图标', iconSets: { arrows: '箭头', triangles: '三角形', lights: '红绿灯', marks: '符号' }, reverse: '反转顺序',
-  columnType: '列类型', editChoices: '编辑选项', choicesHint: '每行一个选项', types: { text: '文本', checkbox: '复选框', select: '下拉列表', multiselect: '多选', link: '链接', password: '密码', sparkline: '迷你图' },
+  columnType: '列类型', editChoices: '编辑选项', choicesHint: '每行一个选项', types: { text: '文本', checkbox: '复选框', select: '下拉列表', multiselect: '多选', link: '链接', password: '密码', sparkline: '迷你图', json: 'JSON' },
   typeMisfits: (n) => `${n} 个值不符合此类型，已保留原值并标记`, typeRefused: (n) => `${n} 个值不符合此类型，未更改`,
   toolbar: '工具栏', formulaBar: '单元格内容', confirm: '确定', cancel: '取消',
 }
@@ -116,7 +116,7 @@ const zhTW: Labels = {
   borderTop: '上', borderLeft: '左', borderRight: '右', borderInside: '內部', lineStyle: '線條樣式', lineColor: '線條色彩', lines: { thin: '細線', medium: '中等', thick: '粗線', dashed: '虛線', dotted: '點線', double: '雙線' },
   fitColumn: '欄寬符合內容', fitRow: '列高符合內容',
   visuals: '條件式格式設定', heatmap: '色階', bar: '資料橫條', icons: '圖示', iconSets: { arrows: '箭頭', triangles: '三角形', lights: '紅綠燈', marks: '符號' }, reverse: '反轉順序',
-  columnType: '欄類型', editChoices: '編輯選項', choicesHint: '每行一個選項', types: { text: '文字', checkbox: '核取方塊', select: '下拉式清單', multiselect: '複選', link: '連結', password: '密碼', sparkline: '走勢圖' },
+  columnType: '欄類型', editChoices: '編輯選項', choicesHint: '每行一個選項', types: { text: '文字', checkbox: '核取方塊', select: '下拉式清單', multiselect: '複選', link: '連結', password: '密碼', sparkline: '走勢圖', json: 'JSON' },
   typeMisfits: (n) => `${n} 個值不符合此類型，已保留原值並標記`, typeRefused: (n) => `${n} 個值不符合此類型，未變更`,
   toolbar: '工具列', formulaBar: '儲存格內容', confirm: '確定', cancel: '取消',
 }
@@ -156,7 +156,7 @@ const ko: Labels = {
   borderTop: '위쪽', borderLeft: '왼쪽', borderRight: '오른쪽', borderInside: '안쪽', lineStyle: '선 스타일', lineColor: '선 색', lines: { thin: '가는 선', medium: '중간 선', thick: '굵은 선', dashed: '파선', dotted: '점선', double: '이중선' },
   fitColumn: '열 너비를 내용에 맞춤', fitRow: '행 높이를 내용에 맞춤',
   visuals: '조건부 서식', heatmap: '색조', bar: '데이터 막대', icons: '아이콘', iconSets: { arrows: '화살표', triangles: '삼각형', lights: '신호등', marks: '기호' }, reverse: '순서 반대로',
-  columnType: '열 유형', editChoices: '선택 항목 편집', choicesHint: '한 줄에 하나씩 입력', types: { text: '텍스트', checkbox: '체크박스', select: '드롭다운', multiselect: '다중 선택', link: '링크', password: '비밀번호', sparkline: '스파크라인' },
+  columnType: '열 유형', editChoices: '선택 항목 편집', choicesHint: '한 줄에 하나씩 입력', types: { text: '텍스트', checkbox: '체크박스', select: '드롭다운', multiselect: '다중 선택', link: '링크', password: '비밀번호', sparkline: '스파크라인', json: 'JSON' },
   typeMisfits: (n) => `이 유형에 맞지 않는 값이 ${n}개 있습니다. 원래 값을 유지하고 표시했습니다`, typeRefused: (n) => `이 유형에 맞지 않는 값이 ${n}개 있어 변경하지 않았습니다`,
   toolbar: '도구 모음', formulaBar: '셀 내용', confirm: '확인', cancel: '취소',
 }
@@ -196,7 +196,7 @@ const de: Labels = {
   borderTop: 'Oben', borderLeft: 'Links', borderRight: 'Rechts', borderInside: 'Innen', lineStyle: 'Linienart', lineColor: 'Linienfarbe', lines: { thin: 'Dünn', medium: 'Mittel', thick: 'Dick', dashed: 'Gestrichelt', dotted: 'Gepunktet', double: 'Doppelt' },
   fitColumn: 'Spaltenbreite an Inhalt anpassen', fitRow: 'Zeilenhöhe an Inhalt anpassen',
   visuals: 'Bedingte Formatierung', heatmap: 'Farbskala', bar: 'Datenbalken', icons: 'Symbole', iconSets: { arrows: 'Pfeile', triangles: 'Dreiecke', lights: 'Ampeln', marks: 'Zeichen' }, reverse: 'Reihenfolge umkehren',
-  columnType: 'Spaltentyp', editChoices: 'Auswahl bearbeiten', choicesHint: 'Ein Eintrag pro Zeile', types: { text: 'Text', checkbox: 'Kontrollkästchen', select: 'Auswahlliste', multiselect: 'Mehrfachauswahl', link: 'Link', password: 'Passwort', sparkline: 'Sparkline' },
+  columnType: 'Spaltentyp', editChoices: 'Auswahl bearbeiten', choicesHint: 'Ein Eintrag pro Zeile', types: { text: 'Text', checkbox: 'Kontrollkästchen', select: 'Auswahlliste', multiselect: 'Mehrfachauswahl', link: 'Link', password: 'Passwort', sparkline: 'Sparkline', json: 'JSON' },
   typeMisfits: (n) => `Werte, die nicht zu diesem Typ passen: ${n}. Sie bleiben erhalten und sind markiert`, typeRefused: (n) => `Nicht geändert. Werte, die nicht zu diesem Typ passen: ${n}`,
   toolbar: 'Symbolleiste', formulaBar: 'Zellinhalt', confirm: 'Übernehmen', cancel: 'Abbrechen',
 }
@@ -236,7 +236,7 @@ const fr: Labels = {
   borderTop: 'Haut', borderLeft: 'Gauche', borderRight: 'Droite', borderInside: 'Intérieur', lineStyle: 'Style de trait', lineColor: 'Couleur du trait', lines: { thin: 'Fin', medium: 'Moyen', thick: 'Épais', dashed: 'Tirets', dotted: 'Pointillés', double: 'Double' },
   fitColumn: 'Ajuster la colonne au contenu', fitRow: 'Ajuster la ligne au contenu',
   visuals: 'Mise en forme conditionnelle', heatmap: 'Nuances de couleurs', bar: 'Barres de données', icons: 'Icônes', iconSets: { arrows: 'Flèches', triangles: 'Triangles', lights: 'Feux', marks: 'Symboles' }, reverse: 'Inverser l’ordre',
-  columnType: 'Type de colonne', editChoices: 'Modifier les choix', choicesHint: 'Un choix par ligne', types: { text: 'Texte', checkbox: 'Case à cocher', select: 'Liste déroulante', multiselect: 'Choix multiple', link: 'Lien', password: 'Mot de passe', sparkline: 'Sparkline' },
+  columnType: 'Type de colonne', editChoices: 'Modifier les choix', choicesHint: 'Un choix par ligne', types: { text: 'Texte', checkbox: 'Case à cocher', select: 'Liste déroulante', multiselect: 'Choix multiple', link: 'Lien', password: 'Mot de passe', sparkline: 'Sparkline', json: 'JSON' },
   typeMisfits: (n) => `Valeurs incompatibles avec ce type : ${n}. Elles sont conservées et signalées`, typeRefused: (n) => `Aucun changement. Valeurs incompatibles avec ce type : ${n}`,
   toolbar: 'Barre d’outils', formulaBar: 'Contenu de la cellule', confirm: 'Valider', cancel: 'Annuler',
 }
@@ -276,7 +276,7 @@ const es: Labels = {
   borderTop: 'Superior', borderLeft: 'Izquierdo', borderRight: 'Derecho', borderInside: 'Interiores', lineStyle: 'Estilo de línea', lineColor: 'Color de línea', lines: { thin: 'Fina', medium: 'Media', thick: 'Gruesa', dashed: 'Discontinua', dotted: 'De puntos', double: 'Doble' },
   fitColumn: 'Ajustar la columna al contenido', fitRow: 'Ajustar la fila al contenido',
   visuals: 'Formato condicional', heatmap: 'Escala de color', bar: 'Barras de datos', icons: 'Iconos', iconSets: { arrows: 'Flechas', triangles: 'Triángulos', lights: 'Semáforos', marks: 'Símbolos' }, reverse: 'Invertir el orden',
-  columnType: 'Tipo de columna', editChoices: 'Editar opciones', choicesHint: 'Una opción por línea', types: { text: 'Texto', checkbox: 'Casilla', select: 'Lista desplegable', multiselect: 'Selección múltiple', link: 'Enlace', password: 'Contraseña', sparkline: 'Minigráfico' },
+  columnType: 'Tipo de columna', editChoices: 'Editar opciones', choicesHint: 'Una opción por línea', types: { text: 'Texto', checkbox: 'Casilla', select: 'Lista desplegable', multiselect: 'Selección múltiple', link: 'Enlace', password: 'Contraseña', sparkline: 'Minigráfico', json: 'JSON' },
   typeMisfits: (n) => `Valores que no encajan en este tipo: ${n}. Se conservan y se marcan`, typeRefused: (n) => `Sin cambios. Valores que no encajan en este tipo: ${n}`,
   toolbar: 'Barra de herramientas', formulaBar: 'Contenido de la celda', confirm: 'Aceptar', cancel: 'Cancelar',
 }
@@ -316,7 +316,7 @@ const ptBR: Labels = {
   borderTop: 'Superior', borderLeft: 'Esquerda', borderRight: 'Direita', borderInside: 'Internas', lineStyle: 'Estilo da linha', lineColor: 'Cor da linha', lines: { thin: 'Fina', medium: 'Média', thick: 'Grossa', dashed: 'Tracejada', dotted: 'Pontilhada', double: 'Dupla' },
   fitColumn: 'Ajustar coluna ao conteúdo', fitRow: 'Ajustar linha ao conteúdo',
   visuals: 'Formatação condicional', heatmap: 'Escala de cor', bar: 'Barras de dados', icons: 'Ícones', iconSets: { arrows: 'Setas', triangles: 'Triângulos', lights: 'Semáforos', marks: 'Símbolos' }, reverse: 'Inverter a ordem',
-  columnType: 'Tipo de coluna', editChoices: 'Editar opções', choicesHint: 'Uma opção por linha', types: { text: 'Texto', checkbox: 'Caixa de seleção', select: 'Lista suspensa', multiselect: 'Seleção múltipla', link: 'Link', password: 'Senha', sparkline: 'Minigráfico' },
+  columnType: 'Tipo de coluna', editChoices: 'Editar opções', choicesHint: 'Uma opção por linha', types: { text: 'Texto', checkbox: 'Caixa de seleção', select: 'Lista suspensa', multiselect: 'Seleção múltipla', link: 'Link', password: 'Senha', sparkline: 'Minigráfico', json: 'JSON' },
   typeMisfits: (n) => `Valores que não se ajustam a este tipo: ${n}. Eles foram mantidos e marcados`, typeRefused: (n) => `Nada foi alterado. Valores que não se ajustam a este tipo: ${n}`,
   toolbar: 'Barra de ferramentas', formulaBar: 'Conteúdo da célula', confirm: 'Confirmar', cancel: 'Cancelar',
 }

@@ -6,6 +6,9 @@
 - **Changed default:** rows grow to fit wrapped text and line breaks. To keep one height, set `autoRowHeight: false`
 - **Changed:** typing `7` into a cell with a percent format stores 0.07 instead of 7, as in Excel
 - **Changed:** dates without a format are written to `.xlsx` files as `yyyy-mm-dd`, as on screen, instead of `yyyy/mm/dd`
+- **Changed:** without `columns`, nested objects become one column for each property, and numbers and true / false get columns of their type. The first 1,000 rows are looked at, not only the first one.
+- JSON: `type: 'json'` shows and edits objects and arrays. Keys such as `'address.city'` also reach into text that holds JSON, and edits keep it as text. Text with numbers too long for JavaScript is left as it is
+- `rows` of `detail` shows one or more lists as grids below their row. Edits go back into the row, with undo
 - Formats for dates, times, currencies, percent, thousands separators and decimals, written as in Excel: `format: '#,##0.00'`. The toolbar has a list and buttons for them. `numberFormat` of a format sets them for single cells, and `currency` the currency offered first. `.xlsx` files keep them in both directions
 - Heatmaps, bars and icons can be added, changed and removed from the toolbar. `setColumnLook` does the same, and `getState` includes the choices
 - **Shown by default:** users can change the type of a column from the toolbar and the header menu. Values are converted, and undo brings back both. To keep types fixed, set `allowColumnType: false`, or list the types to offer. `setColumnType` does the same from code, and `getState` includes the choices

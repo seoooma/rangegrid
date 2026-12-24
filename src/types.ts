@@ -15,12 +15,12 @@ export interface CellContext {
 }
 
 export interface Column {
-  /** Property name in a row object, or the index in a row array. 'address.city' reads a nested value. Defaults to the column number */
+  /** Property name in a row object, or the index in a row array. 'address.city' reads a nested value, also inside text with JSON. Defaults to the column number */
   key?: Key
   /** Header text. Defaults to A, B, C… */
   title?: string
-  /** How the value is edited, checked and shown. time holds HH:MM, datetime holds YYYY-MM-DD HH:MM, multiselect holds an array, and sparkline holds an array of numbers */
-  type?: 'text' | 'numeric' | 'checkbox' | 'select' | 'multiselect' | 'date' | 'time' | 'datetime' | 'password' | 'link' | 'sparkline'
+  /** How the value is edited, checked and shown. time holds HH:MM, datetime holds YYYY-MM-DD HH:MM, multiselect holds an array, sparkline holds an array of numbers, and json holds an object or array, or text with JSON */
+  type?: 'text' | 'numeric' | 'checkbox' | 'select' | 'multiselect' | 'date' | 'time' | 'datetime' | 'password' | 'link' | 'sparkline' | 'json'
   /** Width in pixels, or 'auto' to fit the content. Defaults to colWidth of the grid */
   width?: number | 'auto'
   /** Smallest width, for 'auto', dragging and stretchCols */
@@ -441,13 +441,25 @@ export interface DetailContext {
   close: () => void
 }
 
+/** A list shown as a grid in the detail */
+export interface DetailRows {
+  /** Property with the list, such as 'lines' or 'order.lines'. Takes objects, arrays, plain values, or text with JSON */
+  key: Key
+  /** Heading, shown when there are several lists. Defaults to the key */
+  title?: string
+  /** Columns of the list. Made from its content if left out */
+  columns?: Column[]
+}
+
 /** Detail shown right below an opened row */
 export interface DetailOptions {
-  /** Puts content in host. The returned function runs when it closes */
-  render: (host: HTMLElement, ctx: DetailContext) => (() => void) | void
-  /** Defaults to 200 */
+  /** Lists in the row to show as grids, one below the other. Either keys, such as 'lines', or objects with a title and columns. Edits go back into the row. toCsv and writeXlsx leave out properties that are only in the detail */
+  rows?: Key | DetailRows | (Key | DetailRows)[]
+  /** Puts content in host, instead of rows. The returned function runs when it closes */
+  render?: (host: HTMLElement, ctx: DetailContext) => (() => void) | void
+  /** Defaults to 200, or with rows to the height of the lists */
   height?: number | ((rowData: any) => number)
-  /** Return false to leave out the arrow for a row */
+  /** Return false to leave out the arrow for a row. With rows, empty lists have no arrow by default */
   canOpen?: (rowData: any) => boolean
 }
 
@@ -548,7 +560,7 @@ type EventOptions = { [K in keyof GridEvents as `on${Capitalize<K>}`]?: (...args
 export interface GridOptions extends EventOptions {
   /** Rows, as objects or arrays. The array you pass is not modified */
   data?: Row[]
-  /** Column settings. Made from the first row if left out */
+  /** Column settings. Made from the data if left out: nested objects are spread over several columns */
   columns?: Column[]
   /** Column headers */
   colHeaders?: boolean

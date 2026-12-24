@@ -47,7 +47,7 @@ async function tryPlayground(page, at) {
     await sample(i)
     await page.waitForTimeout(100)
     assert.ok(await problem.isHidden(), `${at}: ${await problem.textContent()}`)
-    assert.equal(await has('.rg-scroll'), 1, at)
+    assert.equal(await has('> .rg-scroll'), 1, at)
     assert.ok(await page.locator('.inspector > *').count(), at)
     for (const name of ['data', 'options', 'columns', 'code']) await tab(name)
   }
@@ -233,7 +233,7 @@ await Promise.all([['en', 1280], ['ja', 1280], ['en', 360], ['ja', 390]].map(asy
     const at = `${id} ${lang} ${width}px`
     const seen = await page.evaluate(() => ({
       over: document.documentElement.scrollWidth - innerWidth, lang: document.documentElement.lang, title: document.querySelector('h1').textContent,
-      grids: document.querySelectorAll('.rg').length, places: document.querySelectorAll('.example, .stage').length,
+      grids: document.querySelectorAll('.rg:not(.rg .rg)').length, places: document.querySelectorAll('.example, .stage').length,
       empty: [...document.querySelectorAll('pre')].some((p) => !p.textContent.trim()), raw: /\{\{(ex|api):|\*\*|<<|\bt\('/.test(document.getElementById('page').textContent),
       dead: [...document.querySelectorAll('a[href^="#"]')].map((a) => a.getAttribute('href').slice(1)),
     }))
@@ -250,7 +250,7 @@ await Promise.all([['en', 1280], ['ja', 1280], ['en', 360], ['ja', 390]].map(asy
     if (!id) continue
     await page.goto(`http://localhost:${server.address().port}/#${id}`)
     await page.locator(`#example-${name} .try`).click()
-    await page.locator('#demo-grid .rg-scroll').waitFor()
+    await page.locator('#demo-grid > .rg-scroll').waitFor()
     await page.waitForTimeout(80)
     assert.ok(await page.locator('.problem').isHidden(), `${name}: ${await page.locator('.problem').textContent()}`)
     assert.deepEqual(errors, [], name)

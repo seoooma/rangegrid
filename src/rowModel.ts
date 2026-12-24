@@ -1,4 +1,5 @@
 import type { Extra } from './grouping'
+import { openJson } from './json'
 import type { CellFormat, Column, DataChanges, Key, Range, Row } from './types'
 
 export interface RowItem {
@@ -29,27 +30,47 @@ type Bag = Record<Key, unknown>
 /** Whether the key points inside nested data, like 'address.city'. A field with that exact name takes priority */
 const isPath = (row: Row, key: Key): key is string => typeof key === 'string' && key.includes('.') && !Array.isArray(row) && !Object.hasOwn(row, key)
 
+/** Reads a value. The path of a key also leads through text that holds JSON */
 export function readCell(row: Row, key: Key): unknown {
   if (!isPath(row, key)) return (row as Bag)[key]
-  return key.split('.').reduce<unknown>((v, k) => (v === null || v === undefined || !Object.hasOwn(Object(v), k) ? undefined : (v as Bag)[k]), row)
+  return key.split('.').reduce<unknown>((v, k) => {
+    const at = openJson(v)
+    return at === null || at === undefined || !Object.hasOwn(Object(at), k) ? undefined : (at as Bag)[k]
+  }, row)
 }
 
 const UNSAFE = new Set(['__proto__', 'constructor', 'prototype'])
 
-/** Copies the objects on the way to a nested value, so that the given data is not changed */
+/** Whether a value can be put at the key. Text on the way that cannot be opened, because it is cut short or would lose digits, has to stay as it is */
+export function canWrite(row: Row, key: Key): boolean {
+  if (!isPath(row, key)) return true
+  let at: unknown = row
+  return key.split('.').slice(0, -1).every((k) => {
+    at = openJson(Object.hasOwn(Object(at), k) ? (at as Bag)[k] : undefined)
+    return typeof at !== 'string' || !/^\s*[[{]/.test(at)
+  })
+}
+
+/** Copies the objects on the way to a nested value, so that the given data is not changed. Text that holds JSON stays text */
 export function writeCell(row: Row, key: Key, value: unknown): void {
   if (!isPath(row, key)) {
     ;(row as Bag)[key] = value
     return
   }
   const path = key.split('.')
-  if (path.some((k) => UNSAFE.has(k))) return
-  let at = row as Bag
-  for (const k of path.slice(0, -1)) {
-    const inner = at[k]
-    at = at[k] = (Array.isArray(inner) ? inner.slice() : inner && typeof inner === 'object' ? { ...inner } : {}) as Bag
+  if (path.some((k) => UNSAFE.has(k)) || !canWrite(row, key)) return
+  const put = (at: Bag, i: number): void => {
+    const k = path[i]
+    if (i === path.length - 1) {
+      at[k] = value
+      return
+    }
+    const inner = openJson(at[k])
+    const copy = (Array.isArray(inner) ? inner.slice() : inner && typeof inner === 'object' ? { ...inner } : {}) as Bag
+    put(copy, i + 1)
+    at[k] = typeof at[k] === 'string' && inner !== at[k] ? JSON.stringify(copy) : copy
   }
-  at[path[path.length - 1]] = value
+  put(row as Bag, 0)
 }
 
 /** Holds the rows of the source data and how they map to the view after sorting and filtering */

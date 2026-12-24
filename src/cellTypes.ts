@@ -1,4 +1,6 @@
+import { isBroken, jsonShown, parseJson } from './json'
 import { formatCode, isDateCode, toSerial, type Shown } from './numberFormat'
+import { isPlain } from './same'
 import type { Column, Option } from './types'
 
 export interface CellType {
@@ -14,11 +16,12 @@ export const isEmpty = (v: unknown): v is null | undefined | '' =>
   v === null || v === undefined || v === '' || (Array.isArray(v) && !v.length)
 
 export const sameValue = (a: unknown, b: unknown): boolean =>
-  Object.is(a, b) || (isEmpty(a) && isEmpty(b)) || (Array.isArray(a) && Array.isArray(b) && JSON.stringify(a) === JSON.stringify(b))
+  Object.is(a, b) || (isEmpty(a) && isEmpty(b)) || (((Array.isArray(a) && Array.isArray(b)) || (isPlain(a) && isPlain(b))) && JSON.stringify(a) === JSON.stringify(b))
 
 export function valueToText(v: unknown): string {
   if (isEmpty(v)) return ''
   if (typeof v === 'boolean') return v ? 'TRUE' : 'FALSE'
+  if (isPlain(v) || (Array.isArray(v) && v.some((x) => Array.isArray(x) || isPlain(x)))) return JSON.stringify(v)
   return Array.isArray(v) ? v.join(', ') : String(v)
 }
 
@@ -217,6 +220,7 @@ export const cellTypes: Record<NonNullable<Column['type']>, CellType> = {
   },
   password: { parse: (t) => (t === '' ? null : t), format: (v) => (isEmpty(v) ? '' : '●●●●●●●●'), validate: () => true },
   sparkline: { parse: parseNumbers, format: valueToText, validate: (v) => isEmpty(v) || isNumbers(v) },
+  json: { parse: parseJson, format: jsonShown, validate: (v) => !isBroken(v) },
   link: { parse: (t) => (t === '' ? null : t), format: valueToText, validate: (v) => isEmpty(v) || !!safeUrl(v) },
   date: { parse: (t) => parseDate(t), format: formatDate, validate: (v) => isEmpty(v) || isIsoDate(v) },
 }

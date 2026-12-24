@@ -2,7 +2,7 @@
 // <<...>> is text only for the site. {{ex:name}} is replaced with an example in examples.js, and {{api:name}} with a list made from the types.
 export const groups = [
   { title: ['Getting started', 'はじめに'], pages: ['quick-start', 'react', 'vue', 'angular'] },
-  { title: ['Data and columns', 'データと列'], pages: ['data', 'columns', 'cell-types', 'number-formats', 'icons-and-bars', 'heatmap', 'validation', 'custom-cells', 'events'] },
+  { title: ['Data and columns', 'データと列'], pages: ['data', 'json', 'columns', 'cell-types', 'number-formats', 'icons-and-bars', 'heatmap', 'validation', 'custom-cells', 'events'] },
   { title: ['Editing', '編集'], pages: ['selection', 'merge-cells', 'formatting', 'formulas', 'rows-and-columns'] },
   { title: ['Viewing', '見せ方'], pages: ['sort-and-filter', 'grouping', 'tree', 'row-detail', 'panels-and-menus', 'pagination'] },
   { title: ['Large data and files', '大量データとファイル'], pages: ['server-data', 'live-updates', 'excel-and-csv'] },
@@ -331,6 +331,74 @@ grid.markSaved() // 次の差分は、ここが起点になる
 | \`undo()\` / \`redo()\` | 履歴 |
 `],
   },
+  json: {
+    title: ['JSON', 'JSON'],
+    body: [`
+Pass JSON as it is, and leave out \`columns\`. The grid makes them from the data.
+
+{{ex:json}}
+
+| In the data | On screen |
+|---|---|
+| Object | One column for each property, below a shared header |
+| List named in \`detail.rows\` | Rows in the [detail](#row-detail), opened with the arrow |
+| Other lists, and values of mixed shapes | In the cell (\`type: 'json'\`). Lists of plain values are separated by commas, and the rest is JSON |
+| Number, true / false | A column of that type |
+
+The first 1,000 rows decide the columns, so properties may be missing in some of them. Text that holds JSON, such as a column of a database, is opened in the same way. Edits go back into the same shape: an object stays an object, and text stays text. Text with a number of more digits than JavaScript can hold, such as a long id, is not opened, so that the number does not change.
+
+## Choose what goes where
+
+\`detail.rows\` chooses the lists to open below a row. The rest stay in cells. With your own \`columns\`, a key with dots takes one value out.
+
+\`\`\`ts
+const grid = new Grid(element, {
+  data,
+  columns: [
+    { key: 'order', title: 'Order' },
+    { key: 'customer.city', title: 'City' }, // a value inside an object
+    { key: 'lines.0.item', title: 'First item' }, // the first of a list
+    { key: 'tags', title: 'Tags', type: 'json' }, // JSON in the cell
+  ],
+  detail: { rows: 'lines' }, // a list as rows
+})
+\`\`\`
+
+To start from the columns made by the grid, read them with \`getColumns()\`, change them, and pass them to \`updateOptions\`. For lists inside lists, such as folders, see [Tree rows](#tree).
+`, `
+JSON をそのまま渡し、\`columns\` を省略します。列はデータから作られます。
+
+{{ex:json}}
+
+| データの中身 | 画面での出方 |
+|---|---|
+| オブジェクト | 項目ごとの列に分かれ、共通の見出しが付く |
+| \`detail.rows\` に書いた配列 | [行の明細](#row-detail)に行として出る。矢印で開く |
+| そのほかの配列、形がまちまちな値 | セルに出る（\`type: 'json'\`）。文字や数値だけの配列はカンマ区切り、ほかは JSON のまま |
+| 数値、true / false | その型の列 |
+
+列は先頭の1,000行から決めるので、行によって項目が欠けていてもかまいません。データベースの列などにある JSON の文字列も、同じように開きます。編集した値は元と同じ形に戻ります。オブジェクトはオブジェクトのまま、文字列は文字列のままです。長い ID のように、JavaScript で扱える桁数を超える数値がある文字列は、値が変わらないよう、開かずにそのまま出します。
+
+## 出し方を選ぶ
+
+行の下に開く配列は \`detail.rows\` で選びます。ほかの配列はセルに出ます。\`columns\` を自分で書くときは、点でつないだキーで中の値を1つ取り出せます。
+
+\`\`\`ts
+const grid = new Grid(element, {
+  data,
+  columns: [
+    { key: 'order', title: '注文' },
+    { key: 'customer.city', title: '市' }, // オブジェクトの中の値
+    { key: 'lines.0.item', title: '最初の品名' }, // 配列の1つ目
+    { key: 'tags', title: 'タグ', type: 'json' }, // セルに JSON で出す
+  ],
+  detail: { rows: 'lines' }, // 配列を行にする
+})
+\`\`\`
+
+自動で作られた列をもとに直すには、\`getColumns()\` で読み出して書き換え、\`updateOptions\` に渡します。フォルダーのように同じ形が何段も続くデータは、[ツリー](#tree)を使います。
+`],
+  },
   columns: {
     title: ['Columns', '列'],
     body: [`
@@ -416,6 +484,7 @@ grid.on('filter', save)
 | \`select\` | string or number | \`strict: false\` also accepts free text. \`options\` can be a function that searches a server |
 | \`multiselect\` | array | |
 | \`sparkline\` | array of numbers | Drawn as a line. See [Icons, bars and sparklines](#icons-and-bars) |
+| \`json\` | object or array, or text with JSON | Edited as JSON. See [JSON](#json) |
 | \`date\` | \`'2027-01-05'\` | Accepts \`2027/1/5\` and \`1/5\` (month/day). Opens a calendar. Also takes \`format\` |
 | \`time\` / \`datetime\` | \`'09:30'\` / \`'2027-01-05 09:30'\` | Accepts \`9:30 PM\` and similar |
 | \`link\` | string | Only http, https, mailto and tel become links |
@@ -458,6 +527,7 @@ grid.setColumnType('size', null) // back to the settings of the column
 | \`select\` | 文字列か数値 | \`strict: false\` で自由入力も受け付ける。\`options\` を関数にすると、サーバーに候補を問い合わせられる |
 | \`multiselect\` | 配列 | |
 | \`sparkline\` | 数の配列 | 折れ線で描く。[アイコン、棒、折れ線](#icons-and-bars)を参照 |
+| \`json\` | オブジェクトか配列、または JSON の文字列 | JSON として編集する。[JSON](#json) を参照 |
 | \`date\` | \`'2027-01-05'\` | \`2027/1/5\`、\`2027年1月5日\`、\`1/5\` も受け付ける。カレンダーが開く。\`format\` も使える |
 | \`time\` / \`datetime\` | \`'09:30'\` / \`'2027-01-05 09:30'\` | \`午後9:30\` なども受け付ける |
 | \`link\` | 文字列 | http、https、mailto、tel だけがリンクになる |
@@ -1085,11 +1155,19 @@ Alt+→ と Alt+← で開け閉めできます。親を削除すると、子も
   'row-detail': {
     title: ['Row detail', '行の明細'],
     body: [`
-Open a row to show anything below it, even another grid. \`render\` receives an element to fill, and can return a function that cleans up when the detail closes.
+Open a row to show more below it. \`rows\` names a property with a list, and shows the list as a grid. An array, such as \`rows: ['lines', { key: 'payments', title: 'Payments' }]\`, shows several lists one below the other. Edits go back into the row, so undo, \`change\` and \`getChanges()\` work as for a cell. The search, \`toCsv\` and \`writeXlsx\` only cover columns. To include a list there, add a column for it too.
+
+{{ex:lines}}
+
+To show anything else, use \`render\`. It receives an element to fill, and can return a function that cleans up when the detail closes.
 
 {{ex:detail}}
 `, `
-行を開くと、すぐ下に好きな内容を出せます。別の表を置くこともできます。\`render\` は中身を入れる要素を受け取ります。片付けの関数を返すと、閉じるときに呼ばれます。
+行を開くと、すぐ下に続きを出せます。\`rows\` に配列の入った項目を書くと、その配列を表で出します。\`rows: ['lines', { key: 'payments', title: '入金' }]\` のように並べて書くと、複数の配列を縦に並べて出します。編集した値は行の中に戻るので、元に戻す操作、\`change\`、\`getChanges()\` は、セルの編集と同じように働きます。検索、\`toCsv\`、\`writeXlsx\` の対象は列だけです。配列も含めるには、その配列の列も書きます。
+
+{{ex:lines}}
+
+ほかの内容を出すには \`render\` を使います。中身を入れる要素を受け取ります。片付けの関数を返すと、閉じるときに呼ばれます。
 
 {{ex:detail}}
 `],

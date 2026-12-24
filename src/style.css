@@ -154,6 +154,9 @@
 .rg-line { position: absolute; left: var(--rg-pad, 8px); top: 5px; width: calc(100% - 2 * var(--rg-pad, 8px)); height: calc(100% - 10px); overflow: visible; }
 .rg-line path { fill: none; stroke: var(--rg-accent); stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
 .rg-head { padding-block: 0; background: var(--rg-own-head, var(--rg-head)); color: var(--rg-own-ink, var(--rg-head-ink)); }
+/* The same weight as .rg-cell and .rg-head, so that marks such as errors and the selection still win */
+:where(.rg-rows) .rg-cell { background: var(--rg-bg); }
+:where(.rg-rows) .rg-head { background: var(--rg-own-head, var(--rg-stripe)); }
 .rg-colname, .rg-group, .rg-origin { border-bottom: 1px solid var(--rg-line); }
 .rg-colname { display: flex; align-items: center; gap: 4px; padding-right: 4px; font-weight: 600; }
 .rg-colname > span { overflow: hidden; text-overflow: ellipsis; flex: 1; }
@@ -364,6 +367,16 @@
 .rg-detailrow { background: var(--rg-bg); border-right: 0; }
 .rg-details { position: absolute; z-index: 4; overflow: clip; pointer-events: none; }
 .rg-detail { position: absolute; left: 0; right: 0; overflow: auto; overscroll-behavior: auto; background: var(--rg-bg); border-bottom: 1px solid var(--rg-line); pointer-events: auto; cursor: auto; user-select: text; -webkit-user-select: text; }
+.rg-detail:has(> .rg-sublist) { box-sizing: border-box; padding-bottom: 12px; background: var(--rg-stripe); box-shadow: inset 3px 0 var(--rg-accent); }
+.rg-sublist { margin: 0 12px 0 26px; }
+.rg-sublist:not([hidden]) { padding-top: 10px; }
+.rg-listname { height: 24px; padding: 0 8px; line-height: 20px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rg-rows { background: none; }
+/* A grid inside another one must not take over its measures or its lack of focus */
+.rg .rg { --rg-top: initial; --rg-row-line: initial; --rg-col-line: initial; --rg-pad: initial; --rg-pad-y: initial; --rg-stripe-now: initial; }
+.rg .rg-focus .rg-grip:not([hidden]) { display: block; }
+.rg .rg-focus .rg-touchbar:not([hidden]) { display: flex; }
+.rg .rg-focus .rg-active.rg-active { border-color: var(--rg-accent); }
 .rg-pending i { display: block; width: 60%; height: 8px; border-radius: 4px; background: var(--rg-line); }
 .rg-flash { background: color-mix(in srgb, var(--rg-accent) 28%, var(--rg-bg)); }
 .rg-notice { position: absolute; left: 50%; bottom: 52px; z-index: 21; transform: translateX(-50%); max-width: calc(100% - 24px); padding: 8px 14px; border: 1px solid var(--rg-line); border-radius: 6px; background: var(--rg-bg); box-shadow: var(--rg-shadow); }

@@ -394,26 +394,50 @@ export const examples = {
       } },
     ],
   },
-  detail: {
+  json: {
     height: 300,
     options: (t) => ({
       data: [
-        { order: 'A001', total: 3200, lines: [[t('Bolt', 'ボルト'), 2000], [t('Shipping', '送料'), 1200]] },
-        { order: 'A002', total: 800, lines: [[t('Case', 'ケース'), 800]] },
+        { order: 'A001', customer: { name: t('Aoi', '青井'), city: t('Boston', '東京') }, tags: ['web'], lines: [{ item: t('Bolt', 'ボルト'), qty: 20 }, { item: t('Nut', 'ナット'), qty: 50 }] },
+        { order: 'A002', customer: { name: t('Ben', '別府'), city: t('Denver', '仙台') }, tags: [], lines: [{ item: t('Case', 'ケース'), qty: 1 }] },
+      ],
+      detail: { rows: 'lines' },
+    }),
+    after: (grid) => grid.toggleDetail(0),
+  },
+  lines: {
+    height: 300,
+    options: (t) => ({
+      data: [
+        { order: 'A001', total: 3200, lines: [{ item: t('Bolt', 'ボルト'), amount: 2000 }, { item: t('Shipping', '送料'), amount: 1200 }] },
+        { order: 'A002', total: 800, lines: [{ item: t('Case', 'ケース'), amount: 800 }] },
         { order: 'A003', total: 0, lines: [] },
       ],
       columns: [{ key: 'order', title: t('Order', '注文'), width: 160 }, { key: 'total', title: t('Total', '合計'), type: 'numeric' }],
       detail: {
-        height: 90,
-        canOpen: (row) => row.lines.length > 0,
+        rows: {
+          key: 'lines',
+          columns: [{ key: 'item', title: t('Item', '品名'), width: 160 }, { key: 'amount', title: t('Amount', '金額'), type: 'numeric' }],
+        },
+      },
+    }),
+    after: (grid) => grid.toggleDetail(0),
+  },
+  detail: {
+    height: 240,
+    options: (t) => ({
+      data: [
+        { name: t('Bolt', 'ボルト'), stock: 120, note: t('Keep dry.', '湿気を避けて保管する。') },
+        { name: t('Case', 'ケース'), stock: 8, note: t('Fragile. Do not stack.', '割れ物。重ねない。') },
+      ],
+      columns: [{ key: 'name', title: t('Name', '名前'), width: 160 }, { key: 'stock', title: t('Stock', '在庫'), type: 'numeric' }],
+      detail: {
+        height: 60,
+        canOpen: (row) => !!row.note,
         render: (host, { rowData }) => {
-          const list = document.createElement('ul')
-          for (const [name, amount] of rowData.lines) {
-            const li = document.createElement('li')
-            li.textContent = `${name}: ${amount}`
-            list.append(li)
-          }
-          host.append(list)
+          const p = document.createElement('p')
+          p.textContent = rowData.note
+          host.append(p)
         },
       },
     }),

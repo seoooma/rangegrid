@@ -9,6 +9,7 @@ import { FindBar } from './findBar'
 import { FormulaBar, type BarContent } from './formulaBar'
 import { arrangeGroups, groupId, type Extra } from './grouping'
 import { columnName, FormulaEngine, fromSerial, isFormula, mapSpan, rewriteRefs, shiftFormula } from './formula'
+import { columnsFrom, jsonText, listColumns, listOf } from './json'
 import { languageOf, type Labels, type Language } from './labels'
 import { cleanMerges, covers, expand, intersects, isOneCell, readHtmlMerges, sameRange, shiftMergeColumns, shiftMerges, toHtmlTable } from './merges'
 import { currencyCode, currencyOf, dateChoices, dateCode, dateTimeChoices, fixDecimals, formatCode, isDateCode, isGroupedCode, isPercentCode, numberCode, stepDecimals, timeChoices, toggleGrouping, toSerial } from './numberFormat'
@@ -16,7 +17,7 @@ import { Pager } from './pager'
 import { Pane, type Band, type Span } from './pane'
 import { fillChecks, fillFilter, fillMenu, fillNote, fillPrompt, Popup } from './popup'
 import { BlockLoader } from './remote'
-import { copyRow, invert, movedTo, PENDING, readCell, writeCell, RowModel, type Op, type RowItem } from './rowModel'
+import { canWrite, copyRow, invert, movedTo, PENDING, readCell, writeCell, RowModel, type Op, type RowItem } from './rowModel'
 import { same } from './same'
 import { SidePanel, type PanelName } from './sidePanel'
 import { StatusBar } from './statusBar'
@@ -25,7 +26,7 @@ import { Toolbar, TOOLBAR_ITEMS, type ToolState } from './toolbar'
 import { arrangeTree, type TreeInfo } from './tree'
 import { barOptions, barScale, drawBar, drawIcon, drawLine, FONT_SIZE, heatOptions, heatScale, iconOptions, inkOn, paintHeat, rgbOf } from './visuals'
 import type {
-  CellContext, CellEvent, CellFormat, CellMeta, Change, ChangeSource, Column, ColumnLook, ColumnState, ColumnType, ColumnTypeState, CsvOptions, DataChanges, EditorContext, Filter, FormattedCell, GridEvents, GridOptions, GridState, HeatmapOptions, GroupInfo, HeaderStyle, LineStyle, RowsSync, SelectionStats, InvalidCell, Key, MenuItem, Option, PageState, Range, Row, Sort, ToolbarItem,
+  CellContext, CellEvent, CellFormat, CellMeta, Change, ChangeSource, Column, ColumnLook, ColumnState, ColumnType, ColumnTypeState, CsvOptions, DataChanges, DetailOptions, DetailRows, EditorContext, Filter, FormattedCell, GridEvents, GridOptions, GridState, HeatmapOptions, GroupInfo, HeaderStyle, LineStyle, RowsSync, SelectionStats, InvalidCell, Key, MenuItem, Option, PageState, Range, Row, Sort, ToolbarItem,
 } from './types'
 
 interface Pos {
@@ -50,6 +51,25 @@ interface CellInput {
 }
 /** lettered marks columns whose headers are named A, B, C... by position. first holds the settings that a format chosen by the user replaced, and own those that another type replaced */
 type FullColumn = Column & { key: Key; title: string; lettered?: boolean; own?: OwnType; first?: Pick<Column, 'format' | 'formatter' | 'heatmap' | 'bar' | 'icons'> }
+
+/** A list in a detail, shown as a grid. follow takes over a value that changed elsewhere, such as by undo. It returns false if the list has to be opened again */
+interface DetailList {
+  /** Heading and grid */
+  el: HTMLElement
+  box: HTMLElement
+  grid: Grid
+  follow: () => boolean
+}
+
+/** The parts of detail that decide which list is shown, and in which columns */
+const listSettings = (d: GridOptions['detail']) => (!d ? [] : d.render ? ['own'] : [undefined, d.rows])
+
+/** Options that the lists in a detail take over from their grid */
+const LIST_OPTIONS = ['readOnly', 'theme', 'locale', 'labels', 'currency', 'gridLines', 'stripes', 'headerStyle', 'cellPadding', 'rowHeight', 'enterKey', 'allowInvalid', 'allowInsertRow', 'allowRemoveRow', 'allowRowLayout'] as const satisfies (keyof GridOptions)[]
+
+/** The lists of a detail in their long form */
+const listsOf = (d: DetailOptions | undefined): DetailRows[] =>
+  !d || d.render || d.rows === undefined ? [] : (Array.isArray(d.rows) ? d.rows : [d.rows]).map((x) => (typeof x === 'object' ? x : { key: x }))
 
 type ColorName = keyof Labels['colors']
 
@@ -139,6 +159,10 @@ const SCALES: [ColorName[], [string, string] | [string, string, string]][] = [
 /** Lines to choose from in the menu, as CSS */
 const LINES = { thin: '1px solid', medium: '2px solid', thick: '3px solid', dashed: '1px dashed', dotted: '1px dotted', double: '3px double' } as const
 const HISTORY_LIMIT = 200
+/** Space around the lists in a detail, with the line below it, and between two of them. Heights of a heading. Must match rg-sublist in style.css */
+const LIST_SPACE = 23
+const LIST_GAP = 10
+const LIST_TITLE = 24
 const RESIZE_ZONE = 5
 const BORDER_ZONE = 3
 const EDGE_ZONE = 28
@@ -724,6 +748,7 @@ export class Grid {
       return
     }
     this.commitEdit()
+    for (const { lists } of [...this.detailEls.values()]) for (const list of lists ?? []) list.grid.commitEdit()
     const { data, ...rest } = options
     if ('pagination' in rest) {
       this.pager?.el.remove()
@@ -735,6 +760,8 @@ export class Grid {
     for (const k of Object.keys(rest)) {
       if (next[k] === undefined) next[k] = (defaults as Record<string, unknown>)[k]
     }
+    const old = this.opts
+    const was = old.detail
     this.opts = next as unknown as typeof this.opts
     if ('locale' in rest || 'labels' in rest) {
       // Rebuild the parts that show text in the language they were created with
@@ -745,6 +772,12 @@ export class Grid {
       this.described = ''
     }
     this.restrictRemote()
+    if (LIST_OPTIONS.some((k) => !same(old[k], this.opts[k]))) for (const [d, { lists }] of [...this.detailEls]) if (lists) this.dropDetail(d)
+    if ('detail' in rest && !same(listSettings(was), listSettings(this.opts.detail), true)) {
+      for (const d of [...this.details]) this.closeDetail(d)
+      // The list in the detail has no column of its own
+      if (!this.opts.columns && !('columns' in rest)) this.setupColumns()
+    }
     if ('columns' in rest) {
       this.widths.clear()
       this.autoWidths.clear()
@@ -1896,11 +1929,11 @@ export class Grid {
   toCsv({ separator = ',', headers = true, sanitize = false }: CsvOptions = {}): string {
     this.assertLoaded()
     const cols = this.cols.filter((c) => !this.hidden.has(c.key))
-    const text = (v: unknown) => {
-      const s = valueToText(v)
+    const text = (v: unknown, c?: Column) => {
+      const s = c?.type === 'json' ? jsonText(v) : valueToText(v)
       return sanitize && typeof v === 'string' && /^[=+\-@\t\r]/.test(s) ? `'${s}` : s
     }
-    const body = this.sourceRows().map((r) => cols.map((c) => text(this.read(r, c.key))))
+    const body = this.sourceRows().map((r) => cols.map((c) => text(this.read(r, c.key), c)))
     return toDelimited(headers ? [cols.map((c) => text(this.titleOf(this.cols.indexOf(c)))), ...body] : body, separator)
   }
 
@@ -1952,6 +1985,7 @@ export class Grid {
 
   /** Text for the editor and for copying. Numbers use the decimal separator of the language */
   private plainText(value: unknown, column: Column): string {
+    if (column.type === 'json') return jsonText(value)
     const text = valueToText(value)
     return column.type === 'numeric' && typeof value === 'number' && this.lang.decimal === ',' ? text.replace('.', ',') : text
   }
@@ -1961,8 +1995,13 @@ export class Grid {
 
   private setupColumns(): void {
     this.staleFormulas()
-    const first = this.model.rows[0]
-    const given: Column[] = this.opts.columns ?? (first ? Object.keys(first).map((k) => ({ key: Array.isArray(first) ? Number(k) : k })) : [])
+    const { columns, detail } = this.opts
+    const made = columns ? null : columnsFrom(this.model.rows, listsOf(detail).map((x) => x.key))
+    // The columns come from the first rows, so check that the type suits the others too
+    for (const c of made ?? []) {
+      if ((c.type === 'numeric' || c.type === 'checkbox') && !this.model.rows.every((r) => cellTypes[c.type!].validate(readCell(r, c.key!), c))) delete c.type
+    }
+    const given = columns ?? made!
     this.cols = given.map((c, i) => {
       const key = c.key ?? i
       return { ...c, key, title: c.title ?? String(key), lettered: c.title === undefined && typeof key === 'number' }
@@ -2662,12 +2701,15 @@ export class Grid {
 
   /** Rows whose detail is open */
   private details = new Set<Row>()
-  private detailEls = new Map<Row, { el: HTMLElement; clean: (() => void) | void }>()
+  private detailEls = new Map<Row, { el: HTMLElement; clean: (() => void) | void; lists?: DetailList[] }>()
   private detailLayer: HTMLElement | null = null
 
   private canDetail(row: Row): boolean {
-    const { detail, tree } = this.opts
-    return !!detail && !tree && row !== PENDING && !this.model.extra(row) && detail.canOpen?.(row) !== false
+    const { detail } = this.opts
+    if (!detail || this.opts.tree || row === PENDING || this.model.extra(row)) return false
+    if (this.details.has(row)) return true
+    if (detail.canOpen) return detail.canOpen(row) !== false
+    return !!detail.render || listsOf(detail).some((x) => listOf(readCell(row, x.key))?.rows.length)
   }
 
   /** Opens or closes the detail of a row. Leave out open to switch */
@@ -2685,14 +2727,21 @@ export class Grid {
 
   private closeDetail(data: Row): void {
     this.details.delete(data)
+    this.dropDetail(data)
+  }
+
+  /** Removes the content of a detail. If the detail is still open, it is made again when drawn */
+  private dropDetail(data: Row): void {
     const shown = this.detailEls.get(data)
     this.detailEls.delete(data)
     shown?.el.remove()
     shown?.clean?.()
+    for (const list of shown?.lists ?? []) list.grid.destroy()
   }
 
   private detailHeight(data: Row): number {
-    const h = this.opts.detail?.height ?? 200
+    const { detail } = this.opts
+    const h = detail?.height ?? (listsOf(detail).length ? this.listHeight(data) : 200)
     return typeof h === 'function' ? h(data) : h
   }
 
@@ -2719,6 +2768,11 @@ export class Grid {
     for (const [data, { el }] of this.detailEls) if (!at.has(data)) el.style.display = 'none'
     for (const [data, r] of at) {
       let shown = this.detailEls.get(data)
+      if (shown?.lists && !shown.lists.every((list) => list.follow())) {
+        for (const list of shown.lists) list.grid.cancelEdit()
+        this.dropDetail(data)
+        shown = undefined
+      }
       if (!shown) {
         const el = document.createElement('div')
         el.className = 'rg-detail'
@@ -2727,9 +2781,123 @@ export class Grid {
         this.detailEls.set(data, shown)
         el.style.height = `${this.rowAxis.size(r)}px`
         const sourceRow = this.model.rows.indexOf(data)
-        shown.clean = this.opts.detail!.render(el, { sourceRow, rowData: this.getSourceCopy(data), close: () => this.toggleDetail(this.toVisualRow(this.model.rows.indexOf(data)), false) })
+        const { render } = this.opts.detail!
+        if (render) shown.clean = render(el, { sourceRow, rowData: this.getSourceCopy(data), close: () => this.toggleDetail(this.toVisualRow(this.model.rows.indexOf(data)), false) })
+        else shown.lists = listsOf(this.opts.detail).map((x, _, all) => this.openList(el, data, x, all.length > 1))
       }
       shown.el.style.cssText = `top:${this.screenY(r, g) - top}px;height:${this.rowAxis.size(r)}px`
+    }
+    this.fitDetails()
+  }
+
+  /** Height that shows all lists. Each one gets the height it needs, and scrolls if that is more than a part of the grid */
+  private listHeight(data: Row): number {
+    const { detail } = this.opts
+    const specs = listsOf(detail)
+    const title = specs.length > 1 ? LIST_TITLE : 0
+    const given = typeof detail?.height === 'function' ? detail.height(data) : detail?.height
+    const most = given ?? clamp(Math.floor(this.size.h * 0.6), 120, 400)
+    const room = Math.max(this.rowBase * 2, most - LIST_SPACE - title)
+    const heights = this.detailEls.get(data)?.lists?.filter((x) => !x.el.hidden).map(({ box, grid }) => {
+      const height = `${Math.min(room, grid.fullHeight())}px`
+      if (box.style.height !== height) box.style.height = height
+      return parseFloat(height)
+    }) ?? specs.flatMap((x) => {
+      const n = listOf(readCell(data, x.key))?.rows.length
+      return n ? [(n + 2) * this.rowBase] : []
+    })
+    const total = heights.reduce((sum, h) => sum + h + title, LIST_SPACE + Math.max(0, heights.length - 1) * LIST_GAP)
+    return given ?? total
+  }
+
+  /** Changes the height of open lists to what they need now */
+  private fitDetails(): void {
+    if (this.fitting || !this.size.h) return
+    for (const [data, { lists, el }] of this.detailEls) {
+      if (!lists || el.style.display === 'none' || (this.listHeight(data) === parseFloat(el.style.height) || this.opts.detail?.height !== undefined)) continue
+      this.fitting = true
+      this.layout()
+      this.fitting = false
+      return
+    }
+  }
+  private fitting = false
+  /** For a grid inside a detail: tells the outer grid that the layout changed */
+  private outer: (() => void) | null = null
+
+  /** Height without a vertical scroll bar */
+  private fullHeight(): number {
+    const { headH, footH } = this.geometry()
+    return headH + footH + Math.max(this.rowAxis.total, this.rowBase) + this.scroller.offsetHeight - this.scroller.clientHeight
+  }
+
+  /** Shows a list as a grid. Edits in it become changes of the row, so that undo, events and getChanges work as for a cell */
+  private openList(host: HTMLElement, data: Row, { key, title, columns }: DetailRows, several: boolean): DetailList {
+    const o = this.opts
+    let value = readCell(data, key)
+    let list = listOf(value)
+    const root = document.createElement('div')
+    root.className = 'rg-rows'
+    const el = document.createElement('section')
+    el.className = 'rg-sublist'
+    if (several) {
+      const head = document.createElement('div')
+      head.className = 'rg-listname'
+      head.textContent = title ?? String(key)
+      el.append(head)
+    }
+    el.append(root)
+    // With several lists, empty ones would only take up room
+    el.hidden = several && !list?.rows.length
+    host.append(el)
+    // The grid needs a height to draw its rows. The right one is set once its content is known
+    root.style.height = `${((list?.rows.length ?? 0) + 2) * this.rowBase}px`
+    const col = this.colIndex(key)
+    const isLocked = () => (col < 0 ? o.readOnly : this.isReadOnly(this.toVisualRow(this.model.rows.indexOf(data)), col))
+    const locked = isLocked()
+    const name = String(key).split('.').pop()!
+    // What the grid was made for. A value of another shape needs another grid
+    const shape = () => [!list, list?.single, list?.plain, columns ? null : listColumns(list, name)]
+    const made = shape()
+    const growing = !!list && !list.single
+    const grid = new Grid(root, {
+      data: list?.rows ?? [], columns: columns ?? listColumns(list, name), readOnly: locked, rowHeaders: false, toolbar: false, formulaBar: false, search: false,
+      theme: o.theme, locale: o.locale, labels: o.labels, currency: o.currency, gridLines: o.gridLines, stripes: o.stripes, headerStyle: o.headerStyle, cellPadding: o.cellPadding, rowHeight: o.rowHeight,
+      enterKey: o.enterKey, allowInvalid: o.allowInvalid, allowInsertRow: growing && o.allowInsertRow, allowRemoveRow: growing && o.allowRemoveRow, allowRowLayout: growing && o.allowRowLayout,
+      // The row has no place to keep these
+      allowFormat: false, allowComment: false, allowMerge: false, allowColumnType: false, allowInsertColumn: false, allowRemoveColumn: false, allowRenameColumn: false,
+    })
+    const save = () => {
+      const sourceRow = this.model.rows.indexOf(data)
+      const next = list?.back(grid.getData())
+      if (!list || sourceRow < 0 || same(next, value)) return
+      const change = { row: this.toVisualRow(sourceRow), sourceRow, key, oldValue: value, newValue: next }
+      if (this.opts.beforeChange?.([change], 'edit') === false) {
+        grid.setData(list.rows)
+        return
+      }
+      list = listOf((value = next))
+      this.run([{ type: 'set', source: sourceRow, key, from: change.oldValue, to: next }], 'edit')
+    }
+    grid.on('change', save)
+    grid.on('rowsChange', save)
+    grid.on('rowsMove', save)
+    grid.outer = () => this.fitDetails()
+    return {
+      el, box: root, grid,
+      follow: () => {
+        if (isLocked() !== locked) return false
+        const now = readCell(data, key)
+        if (now === value) return true
+        const changed = !same(now, value)
+        value = now
+        list = listOf(now)
+        if (!changed) return true
+        if (!same(shape(), made)) return false
+        el.hidden = several && !list?.rows.length
+        grid.setData(list?.rows ?? [])
+        return true
+      },
     }
   }
 
@@ -2901,6 +3069,8 @@ export class Grid {
     return (x, y, order) => {
       // Blanks come last in both ascending and descending order
       if (isEmpty(x) || isEmpty(y)) return Number(isEmpty(x)) - Number(isEmpty(y))
+      if (typeof x === 'object') x = valueToText(x)
+      if (typeof y === 'object') y = valueToText(y)
       return (order === 'asc' ? 1 : -1) * (typeof x === 'string' && typeof y === 'string' ? collator.compare(x, y)
         : typeof x === typeof y ? Number(x) - Number(y)
         : typeof x === 'number' ? -1 : typeof y === 'number' ? 1 : collator.compare(String(x), String(y)))
@@ -2933,6 +3103,7 @@ export class Grid {
     this.moveX(this.scrollX)
     this.moveY(this.scrollY)
     this.render(changed || this.dirty.cells, changed || this.dirty.heads)
+    this.outer?.()
   }
 
   /** Fits the columns again if the width they filled has changed. Returns true if it had */
@@ -2988,6 +3159,7 @@ export class Grid {
     this.render(true, true)
     // If it is shown again before the browser reports the change, there will be no notification
     if (!this.size.w || !this.size.h) this.schedule()
+    this.outer?.()
   }
 
   private fitCols(): void {
@@ -3741,6 +3913,7 @@ export class Grid {
     if (this.opts.readOnly || this.cols[col].compute || this.model.source(row) < 0 || this.model.row(row) === PENDING) return true
     const { readOnly } = this.cols[col]
     if (typeof readOnly === 'function' ? readOnly(this.context(row, col)) : readOnly) return true
+    if (!canWrite(this.model.row(row), this.cols[col].key)) return true
     if (this.model.format(this.model.row(row), this.cols[col].key)?.readOnly) return true
     return !!(meta ?? this.opts.cells?.(this.context(row, col)))?.readOnly
   }
@@ -4187,11 +4360,12 @@ export class Grid {
       if (source !== 'api' && this.isReadOnly(row, col)) continue
       // Setting a value in a cell hidden by a merge would leave data that cannot be seen
       if (source !== 'api' && source !== 'merge' && this.isHidden(row, col)) continue
-      const { key, compute } = this.cols[col]
-      if (compute || this.model.source(row) < 0 || this.model.row(row) === PENDING) continue
+      const { key, compute, type } = this.cols[col]
+      if (compute || this.model.source(row) < 0 || this.model.row(row) === PENDING || !canWrite(this.model.row(row), key)) continue
       const oldValue = this.getRawValue(row, key)
-      if (sameValue(oldValue, value)) continue
-      changes.push({ row, sourceRow: this.model.source(row), key, oldValue, newValue: value, col })
+      const newValue = type === 'json' && source !== 'api' && value && typeof value === 'object' && this.keepsText(oldValue, key) ? JSON.stringify(value) : value
+      if (sameValue(oldValue, newValue)) continue
+      changes.push({ row, sourceRow: this.model.source(row), key, oldValue, newValue, col })
     }
     const refused = changes.length > 0 && this.opts.beforeChange?.(changes, source) === false
     if (refused) changes = []
@@ -4221,6 +4395,13 @@ export class Grid {
     const ops: Op[] = changes.map((c) => ({ type: 'set', source: c.sourceRow, key: c.key, from: c.oldValue, to: c.newValue }))
     this.run([...before, ...ops], source)
     return true
+  }
+
+  /** Whether a JSON column holds text instead of objects. An empty cell follows the first value of the column */
+  private keepsText(value: unknown, key: Key): boolean {
+    if (!isEmpty(value)) return typeof value === 'string'
+    const row = this.model.rows.find((r) => !isEmpty(readCell(r, key)))
+    return !!row && typeof readCell(row, key) === 'string'
   }
 
   private run(given: Op[], source: ChangeSource): void {
