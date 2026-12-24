@@ -100,9 +100,14 @@ output:empty{display:none}
 .tabs{display:flex;flex-direction:column;gap:2px}
 .tabs button{display:block;width:100%;min-height:38px;padding:0 10px;text-align:start;font-size:15px;border:0;background:none}
 .tabs button[aria-pressed=true]{font-weight:700;color:var(--blue)}
-.tabs div{background:var(--bg);border-radius:4px;box-shadow:inset 3px 0 var(--blue);margin-bottom:4px}
-.tabs div button:hover{background:none}
-.tabs p{margin:0;padding:0 10px 10px;font-size:13px;line-height:1.6;color:var(--sub)}
+.tabs h2{margin:12px 10px 2px;font-size:13px;color:var(--sub)}.tabs h2:first-child{margin-top:4px}
+.tabs button{padding-block:5px;line-height:1.4}.tabs button[aria-pressed=true]{background:var(--bg);box-shadow:inset 3px 0 var(--blue)}
+.tabs small{display:block;font-size:12px;font-weight:400;color:var(--sub)}
+/* Two lines of text always have room, so that the grid does not jump when the text changes */
+.scene{flex:none;padding:10px 16px 12px;border-bottom:1px solid var(--line)}
+.scene p{margin:0;min-height:3.1em;line-height:1.55;max-width:80ch}
+.tries{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}.tries:empty{display:none}
+.tries button{min-height:32px;padding:0 12px;font-size:14px}.tries button:not(.small){border-color:var(--blue);color:var(--blue)}.tries button:not(.small):hover{background:var(--stone)}
 .show .stage{flex:1;height:auto;min-height:260px;border:0}
 .foot-heads{flex:none;display:flex;border-block:1px solid var(--line);background:var(--code)}
 .foot-heads button,.heads button{flex:none;min-height:36px;padding:0 14px;border:0;border-radius:0;background:none;white-space:nowrap;font-size:14px}
@@ -221,7 +226,7 @@ input[type=color]{width:36px;height:26px;padding:2px;background:var(--bg);border
   .panel .row{top:max(300px,44vh)}.kinds{top:calc(max(300px,44vh) + 48px)}
   .demo:has(.cm-focused,input[type=number]:focus,input[type=text]:focus,input[type=search]:focus):not(:has(.stage :focus)) :is(.stage,.panel .row,.kinds){position:relative;top:auto}
 }
-@media(pointer:coarse){.cm-editor{font-size:16px}.tools>*,.small,.chip,.foot-heads button,.view>.bar button{min-height:44px}.inspector select{min-height:44px;font-size:16px}
+@media(pointer:coarse){.cm-editor{font-size:16px}.tries button,.tools>*,.small,.chip,.foot-heads button,.view>.bar button{min-height:44px}.inspector select{min-height:44px;font-size:16px}
   .settings{--row:32px;--wide:144px;--group:16px;--name:15px;--text:13.5px}.view summary{min-height:44px}.view .parts summary{min-height:36px}.setting :is(.small,.chip){min-height:30px}
   .kinds button,.chips button{min-height:36px;font-size:14px}.find input[type=search],.find label{min-height:36px}
   .switch{width:40px;height:22px;margin:5px 0;border-radius:11px}.switch::after{width:18px}.switch:checked::after{translate:18px}input[type=color]{width:44px;height:32px}.find input[type=checkbox]{width:18px;height:18px}}

@@ -3,21 +3,25 @@
 /** Made-up order data for the docs */
 export function orders(count, t) {
   const customers = [t('Aoba Stores', '青葉商店'), t('Konan Works', '港南製作所'), t('Green Industry', 'みどり工業'), t('North Star Electric', '北斗電機'), t('Sakura Foods', 'さくら食品'), t('Birch Lumber', '白樺木材')]
-  const products = [t('Hex bolt M8', '六角ボルト M8'), t('Steel plate 2 mm', 'ステンレス板 2mm'), t('Plastic case S', '樹脂ケース 小'), t('Cable duct', '配線ダクト'), t('Bearing 6204', '軸受 6204'), t('Packing set', '梱包材セット')]
+  const products = [[t('Hex bolt M8', '六角ボルト M8'), t(0.4, 40)], [t('Steel plate 2 mm', 'ステンレス板 2mm'), t(32.5, 3250)], [t('Plastic case S', '樹脂ケース 小'), t(4.2, 420)], [t('Cable duct', '配線ダクト'), t(9.8, 980)], [t('Bearing 6204', '軸受 6204'), t(6.8, 680)], [t('Packing set', '梱包材セット'), t(1.5, 150)]]
   const states = [t('Quoted', '見積'), t('Ordered', '受注'), t('Shipped', '出荷済'), t('Billed', '請求済')]
   const areas = [t('East', '東日本'), t('West', '西日本'), t('Overseas', '海外')]
   return Array.from({ length: count }, (_, i) => {
     const r = (k) => (((((i + 1) * 2654435761) % 4294967296) / 65536) | 0) * k % 9973
+    const [product, price] = products[r(7) % 6]
+    // The sooner an order is due, the further along it is. Only billed orders can be paid
+    const day = r(17) % 180
+    const step = Math.max(0, (day < 45 ? 3 : day < 80 ? 2 : day < 140 ? 1 : 0) - (r(19) % 8 ? 0 : 1))
     return {
       id: 'A' + String(i + 1).padStart(6, '0'),
       customer: customers[r(3) % 6],
-      product: products[r(7) % 6],
+      product,
       area: areas[r(29) % 3],
       qty: r(11) % 200 + 1,
-      price: (r(13) % 480 + 20) * t(0.25, 10),
-      due: new Date(Date.UTC(2027, 0, 5 + r(17) % 180)).toISOString().slice(0, 10),
-      status: states[r(19) % 4],
-      paid: r(23) % 3 === 0,
+      price,
+      due: new Date(Date.UTC(2027, 0, 5 + day)).toISOString().slice(0, 10),
+      status: states[step],
+      paid: step === 3 && r(23) % 3 > 0,
     }
   })
 }

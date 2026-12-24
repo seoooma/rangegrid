@@ -3,7 +3,7 @@
 import { Grid } from './lib/index.js'
 import { readXlsx, sheetToOptions, writeXlsx } from './lib/xlsx.js'
 import { orders } from './examples.js'
-import { samples } from './samples.js'
+import { kinds as sampleKinds, samples } from './samples.js'
 import { reference } from './reference.js'
 import { control, events, grouped, hooks, partsOf, settingAt, suggest, typeNotes, unknownNames } from './settings.js'
 
@@ -34,7 +34,10 @@ export function playground(kit) {
   const write = kit.logger(out)
   let logged = 0
   const log = (...args) => { write(...args); countLog(logged + 1) }
+  /** Above the grid: what this grid is for, and buttons that do a step of that work. After one, the text says what to look at */
   const about = el('p')
+  about.setAttribute('role', 'status')
+  const tries = el('div', { className: 'tries' })
   const title = el('h1', { textContent: pick(current.title) })
   const tabs = el('nav', { className: 'tabs' })
   tabs.setAttribute('aria-label', t('Samples', '見本'))
@@ -600,7 +603,7 @@ export function playground(kit) {
     const error = grid.getError(cell.row, cell.column.key)
     inspector.replaceChildren(
       el('div', {}, el('b', { textContent: t('Column ', '列 ') }), el('code', { textContent: key }), el('span', { textContent: t('Value', 'データの値') }), el('code', { textContent: short(raw ?? 'null') }), ...(error ? [el('span', { className: 'bad', textContent: error })] : [])),
-      el('div', { className: 'chipline' }, ...(chips.length ? chips : [el('span', { textContent: t('No rules or formats. Any text can be typed.', '制限や表示形式はなく、どんな文字も入力できます。') })]), button(t('Change', '変える'), () => reveal('columns'), { className: 'small' })),
+      el('div', { className: 'chipline' }, ...(chips.length ? chips : [el('span', { textContent: !object && read.columns?.includes(null) ? t('The code makes this column, so its settings can only be changed there.', 'この列はコードの中で作っているので、設定はコードから変えます。') : t('No rules or formats. Any text can be typed.', '制限や表示形式はなく、どんな文字も入力できます。') })]), button(t('Change', '変える'), () => (!object && read.columns?.includes(null) ? reveal('code') : reveal('columns')), { className: 'small' })),
     )
     const drawn = object ? explain(cell.column, object) : []
     if (drawn.length) inspector.append(...drawn)
@@ -775,7 +778,7 @@ export function playground(kit) {
     countLog(0)
     title.textContent = chosen.textContent = pick(s.title)
     save.disabled = !s.file
-    about.textContent = pick(s.about)
+    drawTries(s)
     drawTabs()
     base = baseOf(s)
     const now = kept.get(slot()) ?? base
@@ -792,12 +795,38 @@ export function playground(kit) {
   }
   function drawTabs() {
     const list = samples.includes(current) ? samples : [...samples, current]
-    tabs.replaceChildren(...list.map((s) => {
+    tabs.replaceChildren(...list.flatMap((s, i) => {
       const b = button(pick(s.title), () => { show(s); unfold() })
       b.dataset.id = s.id
       b.setAttribute('aria-pressed', String(s === current))
-      return s === current ? el('div', {}, b, about) : b
+      if (s.uses) b.append(el('small', { textContent: pick(s.uses) }))
+      return s.kind && s.kind !== list[i - 1]?.kind ? [el('h2', { textContent: pick(sampleKinds[s.kind]) }), b] : [b]
     }))
+  }
+  function drawTries(s) {
+    about.textContent = pick(s.about)
+    const again = button(t('Start over', '最初に戻す'), () => {
+      ran = null
+      run()
+      about.textContent = pick(s.about)
+      again.hidden = true
+    }, { className: 'small', hidden: true })
+    tries.replaceChildren(...(s.tries ?? []).map((x) => button(pick(x.label), () => {
+      if (!grid) return
+      again.hidden = false
+      openFoot(x.log ? out : inspector)
+      // The log shows how an app would do the same
+      out.textContent = ''
+      countLog(0)
+      log(kit.source(x.run))
+      try {
+        x.run(grid, { t, log })
+        about.textContent = pick(x.done)
+        if (tab !== 'code') drawSettings(tab)
+        inspect()
+        if (x.log) foot.scrollTop = foot.scrollHeight
+      } catch (e) { log(t('Error:', 'エラー:'), String(e.message ?? e)) }
+    })), ...(s.tries ? [again] : []))
   }
   const codeHost = el('div', { className: 'editor' }), dataHost = el('div', { className: 'editor' })
   codeTools.append(kit.copy(() => wholeCode()), reset)
@@ -824,7 +853,7 @@ export function playground(kit) {
 
   tools.append(opener)
   main.append(picker,
-    el('section', { className: 'show' }, el('div', { className: 'row' }, title, tools), stage, footHeads, foot), panel)
+    el('section', { className: 'show' }, el('div', { className: 'row' }, title, tools), el('div', { className: 'scene' }, about, tries), stage, footHeads, foot), panel)
   panel.append(splitter, el('div', { className: 'row' }, heads), problem, settings, views.code)
   showCode(codeShown)
   requestAnimationFrame(sayWidth)
