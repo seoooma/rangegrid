@@ -15,7 +15,7 @@ import { Pager } from './pager'
 import { Pane, type Band, type Span } from './pane'
 import { fillChecks, fillFilter, fillMenu, fillNote, fillPrompt, Popup } from './popup'
 import { BlockLoader } from './remote'
-import { invert, movedTo, PENDING, readCell, writeCell, RowModel, type Op, type RowItem } from './rowModel'
+import { copyRow, invert, movedTo, PENDING, readCell, writeCell, RowModel, type Op, type RowItem } from './rowModel'
 import { same } from './same'
 import { SidePanel, type PanelName } from './sidePanel'
 import { StatusBar } from './statusBar'
@@ -1506,7 +1506,7 @@ export class Grid {
   /** Error message of a cell, or an empty string */
   getError(row: number, key: Key): string {
     const col = this.colIndex(key)
-    return col < 0 || row < 0 || row >= this.rowCount ? '' : this.errorOf(this.getValue(row, key), this.context(row, col))
+    return col < 0 || !this.isRowLoaded(row) || this.model.source(row) < 0 ? '' : this.errorOf(this.getValue(row, key), this.context(row, col))
   }
 
   /** Position and size of a cell from the top left of the window, for placing your own popups */
@@ -3653,14 +3653,17 @@ export class Grid {
   }
 
   private errorOf(value: unknown, ctx: CellContext): string {
-    if (ctx.column.required && isEmpty(value)) return this.t.required
+    const { required } = ctx.column
+    if (isEmpty(value) && (typeof required === 'function' ? required(ctx) : required)) return this.t.required
     if (!cellTypes[ctx.column.type ?? 'text'].validate(value, ctx.column)) return this.t.invalid
     const result = ctx.column.validator?.(value, ctx) ?? true
     return result === true ? '' : result || this.t.invalid
   }
 
   private isReadOnly(row: number, col: number, meta?: CellMeta): boolean {
-    if (this.opts.readOnly || this.cols[col].readOnly || this.cols[col].compute || this.model.source(row) < 0 || this.model.row(row) === PENDING) return true
+    if (this.opts.readOnly || this.cols[col].compute || this.model.source(row) < 0 || this.model.row(row) === PENDING) return true
+    const { readOnly } = this.cols[col]
+    if (typeof readOnly === 'function' ? readOnly(this.context(row, col)) : readOnly) return true
     if (this.model.format(this.model.row(row), this.cols[col].key)?.readOnly) return true
     return !!(meta ?? this.opts.cells?.(this.context(row, col)))?.readOnly
   }
@@ -4117,12 +4120,22 @@ export class Grid {
     if (refused) changes = []
     const rejected: InvalidCell[] = []
     if (!this.opts.allowInvalid && source !== 'api' && source !== 'merge') {
-      changes = changes.filter((c) => {
-        if (this.opts.formulas && isFormula(c.newValue)) return true
-        const message = this.errorOf(c.newValue, this.context(c.row, c.col))
-        if (message) rejected.push({ row: c.row, sourceRow: c.sourceRow, key: c.key, value: c.newValue, message })
-        return !message
-      })
+      // Rules can look at other cells, so check each row as it will be after the change. Refusing one value can break the rule of another, so repeat until all are accepted
+      let count: number
+      do {
+        count = changes.length
+        const rows = new Map<number, Row>()
+        for (const c of changes) {
+          if (!rows.has(c.sourceRow)) rows.set(c.sourceRow, copyRow(this.model.rows[c.sourceRow]))
+          writeCell(rows.get(c.sourceRow)!, c.key, c.newValue)
+        }
+        changes = changes.filter((c) => {
+          if (this.opts.formulas && isFormula(c.newValue)) return true
+          const message = this.errorOf(c.newValue, { ...this.context(c.row, c.col), rowData: rows.get(c.sourceRow) })
+          if (message) rejected.push({ row: c.row, sourceRow: c.sourceRow, key: c.key, value: c.newValue, message })
+          return !message
+        })
+      } while (changes.length && changes.length < count)
     }
     for (const op of invert(before)) this.model.apply(op)
     if (rejected.length) this.emit('invalid', rejected, source)
@@ -4382,7 +4395,7 @@ export class Grid {
     if (this.rowCount) this.setSelections([this.colsSelection(at, at + cols.length - 1)])
   }
 
-  /** Read-only columns cannot be removed from the screen */
+  /** Read-only columns cannot be removed from the screen, also when only some of their cells are read-only */
   private get canRemoveCols(): boolean {
     return this.selectedCols().every((c) => !this.cols[c].readOnly)
   }

@@ -703,13 +703,53 @@ Return \`false\` or a message from \`validator\` to mark a cell. The message sho
 
 {{ex:validation}}
 
-\`grid.validate()\` checks every row, including those hidden by a filter, and returns the invalid cells. Call it before saving. The \`invalid\` event fires when an edit leaves an error.
+\`grid.validate()\` checks every row, including those hidden by a filter, and returns the invalid cells. Call it before saving. The \`invalid\` event fires when an edit leaves an error in the edited cells.
+
+## Rules that depend on the row
+
+\`required\` and \`readOnly\` also take a function, which decides for each row. It receives the same object as \`cells\`, with the row in \`rowData\`. Clear an item below, or tick Shipped, and the quantity follows at once.
+
+{{ex:rowRules}}
+
+Which setting to use:
+
+| Setting | Use it for |
+|---|---|
+| \`required\` | A cell that must not be empty |
+| \`readOnly\` | A cell that users must not change |
+| \`validator\` | Any other rule for the value, or your own message |
+| \`cells\` | Rules across several columns, and the look of cells |
+
+- Errors are checked in the order \`required\`, \`type\`, \`validator\`, and the first one is shown.
+- A cell is read-only if any setting says so: \`readOnly\` of the grid, the column, \`cells\` or the format. Returning \`false\` in one does not unlock the others.
+- Users cannot remove or rename a column that has a \`readOnly\` function, as with \`readOnly: true\`.
+- Filling in an item can make an empty quantity in the same row an error. The \`invalid\` event does not report it, because the quantity was not edited, but \`grid.validate()\` does.
 `, `
 \`validator\` から \`false\` か文を返すと、セルに印が付きます。文は、セルにポインターを合わせると出て、スクリーンリーダーでも読まれます。\`required\` は空のセルに印を付けます。
 
 {{ex:validation}}
 
-\`grid.validate()\` は、絞り込みで隠れた行も含めてすべて確かめ、正しくないセルを返します。保存の前に呼んでください。編集でエラーが残ったときは、\`invalid\` イベントが届きます。
+\`grid.validate()\` は、絞り込みで隠れた行も含めてすべて確かめ、正しくないセルを返します。保存の前に呼んでください。編集したセルにエラーが残ったときは、\`invalid\` イベントが届きます。
+
+## 行の内容で変わる規則
+
+\`required\` と \`readOnly\` には関数も渡せて、行ごとに決められます。関数が受け取るものは \`cells\` と同じで、\`rowData\` にその行が入っています。下の表で品名を消したり、出荷済みにチェックを付けたりすると、数量の扱いがすぐに変わります。
+
+{{ex:rowRules}}
+
+設定の使い分け:
+
+| 設定 | 使いどころ |
+|---|---|
+| \`required\` | 空にできないセル |
+| \`readOnly\` | 利用者に変えさせないセル |
+| \`validator\` | 値についてのそのほかの規則、独自のメッセージ |
+| \`cells\` | 複数の列にまたがる規則、セルの見た目 |
+
+- エラーは \`required\`、\`type\`、\`validator\` の順に確かめ、最初に見つかったものを出します。
+- 表、列、\`cells\`、書式の \`readOnly\` のうち、どれか1つでも当てはまれば編集できません。1つが \`false\` を返しても、ほかの設定は解除されません。
+- \`readOnly\` が関数の列は、\`readOnly: true\` と同じく、利用者には削除も名前の変更もできません。
+- 品名を入れると、同じ行の空の数量がエラーになることがあります。数量は編集していないので \`invalid\` イベントには出ませんが、\`grid.validate()\` では見つかります。
 `],
   },
   'custom-cells': {

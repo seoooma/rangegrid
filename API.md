@@ -503,7 +503,42 @@ const grid = new Grid(element, {
 console.log(grid.validate())
 ```
 
-`grid.validate()` checks every row, including those hidden by a filter, and returns the invalid cells. Call it before saving. The `invalid` event fires when an edit leaves an error.
+`grid.validate()` checks every row, including those hidden by a filter, and returns the invalid cells. Call it before saving. The `invalid` event fires when an edit leaves an error in the edited cells.
+
+### Rules that depend on the row
+
+`required` and `readOnly` also take a function, which decides for each row. It receives the same object as `cells`, with the row in `rowData`. Clear an item below, or tick Shipped, and the quantity follows at once.
+
+```ts
+const grid = new Grid(element, {
+  data: [
+    { item: 'Paper', qty: 10, shipped: true },
+    { item: 'Ink', qty: null, shipped: false },
+    { item: null, qty: null, shipped: false },
+  ],
+  columns: [
+    { key: 'item', title: 'Item', width: 140 },
+    { key: 'qty', title: 'Qty', type: 'numeric', width: 100,
+      required: ({ rowData }) => !!rowData.item, // Only when the row has an item
+      readOnly: ({ rowData }) => rowData.shipped }, // No changes after shipping
+    { key: 'shipped', title: 'Shipped', type: 'checkbox', width: 100 },
+  ],
+})
+```
+
+Which setting to use:
+
+| Setting | Use it for |
+|---|---|
+| `required` | A cell that must not be empty |
+| `readOnly` | A cell that users must not change |
+| `validator` | Any other rule for the value, or your own message |
+| `cells` | Rules across several columns, and the look of cells |
+
+- Errors are checked in the order `required`, `type`, `validator`, and the first one is shown.
+- A cell is read-only if any setting says so: `readOnly` of the grid, the column, `cells` or the format. Returning `false` in one does not unlock the others.
+- Users cannot remove or rename a column that has a `readOnly` function, as with `readOnly: true`.
+- Filling in an item can make an empty quantity in the same row an error. The `invalid` event does not report it, because the quantity was not edited, but `grid.validate()` does.
 
 ## Custom cells
 
@@ -1335,7 +1370,7 @@ Settings for each item of `columns`.
 | `width` | `number \| 'auto'` | Width in pixels, or 'auto' to fit the content. Defaults to colWidth of the grid |
 | `minWidth` | `number` | Smallest width, for 'auto', dragging and stretchCols |
 | `maxWidth` | `number` | Largest width, for 'auto' and dragging. 'auto' stops at 400 by default, or 300 with wrap |
-| `readOnly` | `boolean` | Blocks editing by the user |
+| `readOnly` | `boolean \| ((ctx: CellContext) => boolean)` | Blocks editing by the user. A function decides for each row |
 | `align` | `'left' \| 'center' \| 'right'` | Horizontal alignment. Numbers are right-aligned by default |
 | `format` | `string \| Intl.NumberFormatOptions \| Intl.DateTimeFormatOptions` | How numbers and dates are shown. Either a format as in Excel, such as '#,##0.00', '0%', '"$"#,##0' or 'yyyy/m/d', or the options of Intl.NumberFormat (for type 'numeric') or Intl.DateTimeFormat (for type 'date', 'time' and 'datetime'), such as { style: 'currency', currency: 'USD' } or { dateStyle: 'medium' }. The stored value does not change |
 | `headerStyle` | `HeaderStyle` | Look of the header of this column. Takes priority over headerStyle of the grid |
@@ -1348,7 +1383,7 @@ Settings for each item of `columns`.
 | `uncheckedValue` | `unknown` | Value stored for an unchecked box, in place of false |
 | `placeholder` | `string` | Faint text shown while the cell is empty |
 | `maxLength` | `number` | Longest text a user can type |
-| `required` | `boolean` | Treats an empty cell as an error |
+| `required` | `boolean \| ((ctx: CellContext) => boolean)` | Treats an empty cell as an error. A function decides for each row, for example from another cell |
 | `wrap` | `boolean` | Wraps long text |
 | `strict` | `boolean` | For 'select': false also accepts values that are not in the options |
 | `group` | `string \| string[]` | Group name above the header. Neighbours with the same name are joined. An array makes several levels |

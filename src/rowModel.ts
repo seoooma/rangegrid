@@ -22,7 +22,7 @@ export type Op =
 /** A row that has not arrived from dataSource yet */
 export const PENDING: Row = Object.freeze({})
 
-const copyRow = (r: Row): Row => (Array.isArray(r) ? r.slice() : { ...r })
+export const copyRow = (r: Row): Row => (Array.isArray(r) ? r.slice() : { ...r })
 
 type Bag = Record<Key, unknown>
 

@@ -120,6 +120,8 @@ npm run test:e2e   # set CHROME=/path/to/chrome to choose the browser
 npm run site       # build the site into site-dist, and update API.md
 ```
 
+To add a setting, see [CONTRIBUTING.md](CONTRIBUTING.md) for when a short form is worth it and how it should behave.
+
 Written from scratch, without source code from other grid libraries.
 
 ## License

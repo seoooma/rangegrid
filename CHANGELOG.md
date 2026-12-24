@@ -12,6 +12,8 @@
 - Borders have a style and a color in the toolbar, and can be drawn on the inside or one side
 - `maxWidth` of a column, `getColumnWidth`, and `setColumnWidth(key, null)` to return to the settings
 - Items of the context menu are lower with a mouse, and stay 44 pixels high on touch screens
+- `required` and `readOnly` of a column also take a function, which decides for each row: `required: ({ rowData }) => !!rowData.name`
+- With `allowInvalid: false`, rules that look at other cells see the row as it will be after the change. Clearing or pasting several cells of a row at once no longer checks them against the old values
 - Fixed `updateOptions` ignoring changes of `minSpareRows`, `minRows` and `sidePanel`
 - React and Vue: settings other than `data` are compared by content. `columns` written inside a component no longer clear the selection, sorting, widths and typing on every render
 - Fixed "ResizeObserver loop completed with undelivered notifications", and the horizontal scroll bar that appeared for a moment, when columns fill the width (`stretchCols`) and a vertical scroll bar comes or goes
