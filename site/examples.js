@@ -14,7 +14,7 @@ export function orders(count, t) {
       product: products[r(7) % 6],
       area: areas[r(29) % 3],
       qty: r(11) % 200 + 1,
-      price: t((r(13) % 480 + 20) / 4, (r(13) % 480 + 20) * 10),
+      price: (r(13) % 480 + 20) * t(0.25, 10),
       due: new Date(Date.UTC(2027, 0, 5 + r(17) % 180)).toISOString().slice(0, 10),
       status: states[r(19) % 4],
       paid: r(23) % 3 === 0,

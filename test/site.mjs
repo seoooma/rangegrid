@@ -4,7 +4,8 @@ import { readFile } from 'node:fs/promises'
 import { createServer } from 'node:http'
 import { extname, join } from 'node:path'
 import { chromium } from 'playwright'
-import { groups } from '../site/pages.js'
+import { examples } from '../site/examples.js'
+import { groups, pages } from '../site/pages.js'
 
 const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css' }
 const server = createServer(async (q, s) => {
@@ -12,11 +13,106 @@ const server = createServer(async (q, s) => {
   const body = await readFile(join('site-dist', path)).catch(() => null)
   s.writeHead(body ? 200 : 404, { 'content-type': types[extname(path)] ?? 'text/plain' }).end(body)
 }).listen(0)
+
+/** The code, the lists of settings and the grid of the playground must always agree */
+async function tryPlayground(page, at) {
+  const problem = page.locator('.problem')
+  const wait = () => page.waitForTimeout(60)
+  const tab = async (name) => { await page.locator(`#tab-${name}`).click(); await wait() }
+  const set = (name) => page.locator(`#set-${name}`)
+  const has = (selector) => page.locator(`#demo-grid ${selector}`).count()
+  // The editor only draws the lines in view, so the text comes from the Copy button
+  const code = async () => { const now = await page.locator('.heads [aria-selected=true]').getAttribute('id'); await tab('code'); await page.locator('#view-code .bar button').first().click(); await wait(); await page.locator(`#${now}`).click(); return page.evaluate(() => window.copied) }
+  await page.evaluate(() => { navigator.clipboard.writeText = async (text) => { window.copied = text } })
+  const type = async (view, text) => { await tab(view); await page.locator(`#view-${view} .cm-content`).click(); await page.keyboard.press('Control+a'); await page.evaluate((text) => { const data = new DataTransfer(); data.setData('text/plain', text); document.activeElement.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true })) }, text); await page.waitForTimeout(550) }
+
+  for (const b of await page.locator('.tabs button').all()) {
+    await b.click()
+    await page.waitForTimeout(100)
+    assert.ok(await problem.isHidden(), `${at}: ${await problem.textContent()}`)
+    assert.equal(await has('.rg-scroll'), 1, at)
+    assert.ok(await page.locator('.inspector > *').count(), at)
+    for (const name of ['data', 'options', 'columns', 'code']) await tab(name)
+  }
+
+  // Settings of the grid: switching one off and on again brings the code back
+  await page.locator('.tabs button').first().click()
+  await tab('options')
+  const before = await code()
+  assert.match(before, /^import \{ Grid/, at)
+  await set('options-toolbar').selectOption('false')
+  assert.equal(await has('.rg-toolbar'), 0, at)
+  assert.match(await code(), /^  toolbar: false,$/m, at)
+  await page.locator('[data-name=toolbar] .used .small').click()
+  assert.equal(await has('.rg-toolbar'), 1, at)
+  assert.equal(await code(), before, at)
+  await page.locator('#view-options input[type=search]').fill('onSelect')
+  await set('options-onSelect').click()
+  assert.match(await code(), /onSelect: \(ranges\) => \{/, at)
+
+  // Rules and display of columns
+  await tab('columns')
+  await page.locator('.chips button', { hasText: 'qty' }).click()
+  assert.match(await page.locator('.inspector').textContent(), /type: 'numeric'.*validator:/, at)
+  await page.locator('[data-name=type] .used .small').click()
+  await page.locator('.chips button', { hasText: 'paid' }).click()
+  await set('columns-renderer').selectOption({ index: 1 })
+  assert.match(await page.locator('#demo-grid').textContent(), /Yes|済/, at)
+  const edited = await code()
+  assert.ok(!/key: 'qty',[^}]*type:/.test(edited) && /key: 'paid',[^}]*renderer: /.test(edited), `${at}: ${edited}`)
+
+  // Charts: where values come from, the range of colors, and switching
+  await page.locator('.tabs button').nth(2).click()
+  await tab('columns')
+  await page.locator('.chips button', { hasText: 'trend' }).click()
+  assert.match(await page.locator('.inspector').textContent(), /Jan, Feb, Mar, Apr|1月、2月、3月、4月/, at)
+  await page.locator('.chips button', { hasText: 'jan' }).click()
+  assert.match(await page.locator('.range').textContent(), /0.*min.*2,000.*max/, at)
+  await set('columns-heatmap-max').fill('')
+  assert.match(await page.locator('.range').textContent(), /1,420/, at)
+  await set('columns-heatmap-colors').selectOption({ index: 1 })
+  await page.locator('.inspector select').selectOption('bar')
+  await wait()
+  assert.match(await code(), /key: 'jan',[^}]*bar: true/, at)
+
+  // Typing code. Mistakes keep the last grid, and say where they are
+  await type('data', `const data = [{ a: 'typed by hand', b: 2 }]`)
+  assert.ok(await problem.isHidden(), at)
+  await type('code', `new Grid(element, { data, statusBar: true })`)
+  assert.match(await page.locator('#demo-grid').textContent(), /typed by hand/, at)
+  await type('code', `new Grid(element, {\n  data,\n  statusBar: ,\n})`)
+  assert.match(await problem.textContent(), /line 3|3行目/, at)
+  assert.equal(await has('.rg-status'), 1, at)
+  await type('code', `new Grid(element, { data, statusBr: true })`)
+  assert.match(await problem.textContent(), /statusBr/, at)
+  await tab('columns')
+  await page.locator('#view-columns > button').click()
+  assert.match(await code(), /columns: \[/, at)
+
+  // Names of settings are suggested while typing
+  await type('code', `new Grid(element, { data,  })`)
+  for (let i = 0; i < 4; i++) await page.keyboard.press('ArrowLeft')
+  await page.keyboard.type(' stat')
+  await page.locator('.cm-tooltip-autocomplete li', { hasText: 'statusBar' }).click()
+  await page.keyboard.type('true')
+  await page.waitForTimeout(550)
+  assert.equal(await has('.rg-status'), 1, at)
+
+  // Edits in the grid go back into the code
+  await tab('data')
+  await page.locator('#view-data .bar button').click()
+  assert.match(await code(), /const data = \[\n  \{ a: 'typed by hand', b: 2 \},\n\]/, at)
+  await tab('code')
+  await page.locator('#view-code .bar button').nth(1).click()
+  await wait()
+  assert.match(await code(), /heatmap: \{ min: 0, max: 2000 \}/, at)
+}
 const browser = await chromium.launch({ executablePath: process.env.CHROME })
 const ids = ['home', 'demo', ...groups.flatMap((g) => g.pages)]
 await Promise.all([['en', 1280], ['ja', 1280], ['en', 360], ['ja', 390]].map(async ([lang, width]) => {
   const context = await browser.newContext({ viewport: { width, height: 800 }, locale: lang, hasTouch: width < 500, permissions: ['clipboard-read', 'clipboard-write'] })
   const page = await context.newPage()
+  page.setDefaultTimeout(8000)
   const errors = []
   page.on('pageerror', (e) => errors.push(String(e)))
   // The site starts in English, whatever the language of the browser
@@ -25,6 +121,7 @@ await Promise.all([['en', 1280], ['ja', 1280], ['en', 360], ['ja', 390]].map(asy
   await page.locator('#lang').selectOption(lang)
   for (const id of ids) {
     await page.goto(`http://localhost:${server.address().port}/#${id}`)
+    if (id === 'demo') await page.locator('.cm-editor').first().waitFor()
     await page.waitForTimeout(120)
     const at = `${id} ${lang} ${width}px`
     const seen = await page.evaluate(() => ({
@@ -37,15 +134,19 @@ await Promise.all([['en', 1280], ['ja', 1280], ['en', 360], ['ja', 390]].map(asy
     assert.deepEqual(seen.dead.filter((x) => !ids.includes(x)), [], at)
     if (id.endsWith('options') || ['methods', 'event-list', 'types'].includes(id)) assert.ok(await page.locator('.api > div').count() > 10, at)
     for (const b of await page.locator('.example .bar button').all()) await b.click()
-    for (const b of await page.locator('.tabs button').all()) { await b.click(); await page.waitForTimeout(100) }
-    if (id === 'demo') {
-      const parts = () => page.evaluate(() => ['.rg-toolbar', '.rg-formula', '.rg-status', '.rg-side'].map((x) => !!document.querySelector(x)))
-      const before = await parts()
-      for (const b of (await page.locator('.settings button').all()).slice(0, 4)) await b.click()
-      assert.deepEqual(await parts(), before.map((x) => !x), at)
-      assert.match(await page.locator('.now').textContent(), /updateOptions\(\{ sidePanel: (true|false) \}\)/)
-    }
+    if (id === 'demo') await tryPlayground(page, at)
     assert.deepEqual(errors, [], at)
+  }
+  // Every example of the docs also runs in the playground
+  for (const name of Object.keys(examples)) {
+    const id = groups.flatMap((g) => g.pages).find((p) => pages[p].body[0].includes(`{{ex:${name}}}`))
+    if (!id) continue
+    await page.goto(`http://localhost:${server.address().port}/#${id}`)
+    await page.locator(`#example-${name} .try`).click()
+    await page.locator('#demo-grid .rg-scroll').waitFor()
+    await page.waitForTimeout(80)
+    assert.ok(await page.locator('.problem').isHidden(), `${name}: ${await page.locator('.problem').textContent()}`)
+    assert.deepEqual(errors, [], name)
   }
   await page.goto(`http://localhost:${server.address().port}/#language`)
   await page.locator('#lang').selectOption(lang === 'en' ? 'ja' : 'en')

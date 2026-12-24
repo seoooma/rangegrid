@@ -2,6 +2,7 @@
 // The lists of options and methods come from the comments in the types (English) and site/reference.ja.json (Japanese), so a missing description stops the build here.
 // With --data, only site/reference.js is written, for development
 import { cp, mkdir, readFile, rm, writeFile } from 'node:fs/promises'
+import { build } from 'vite'
 import { examples } from '../site/examples.js'
 import { groups, pages } from '../site/pages.js'
 
@@ -98,5 +99,12 @@ await writeFile('API.md', `<!-- scripts/site.mjs -->\n${out.join('\n\n')}\n`)
 
 await rm('site-dist', { recursive: true, force: true })
 await mkdir('site-dist/lib', { recursive: true })
-for (const f of ['index.html', 'site.css', 'site.js', 'pages.js', 'examples.js', 'samples.js', 'reference.js']) await cp(`site/${f}`, `site-dist/${f}`)
+for (const f of ['index.html', 'site.css', 'site.js', 'pages.js', 'examples.js', 'samples.js', 'settings.js', 'playground.js', 'reference.js']) await cp(`site/${f}`, `site-dist/${f}`)
 for (const f of ['index.js', 'grid.js', 'labels.js', 'visuals.js', 'locales.js', 'xlsx.js', 'style.css']) await cp(`dist/${f}`, `site-dist/lib/${f}`)
+// The code editor of the demo page. Only the site uses these packages, not the library
+const license = await readFile('node_modules/@codemirror/view/LICENSE', 'utf8')
+const banner = `/*! Includes CodeMirror and Lezer, https://codemirror.net\n\n${license}*/`
+await build({
+  configFile: false, logLevel: 'warn',
+  build: { outDir: 'site-dist/lib', emptyOutDir: false, copyPublicDir: false, lib: { entry: 'site/editor.js', formats: ['es'], fileName: () => 'editor.js' }, rollupOptions: { output: { banner, minify: true } } },
+})

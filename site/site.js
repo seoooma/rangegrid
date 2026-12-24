@@ -1,8 +1,9 @@
 import { Grid, registerLocales } from './lib/index.js'
 import { locales } from './lib/locales.js'
-import { download as saveFile, readXlsx, sheetToOptions, writeXlsx } from './lib/xlsx.js'
+import { download as saveFile, writeXlsx } from './lib/xlsx.js'
 import { examples, orders } from './examples.js'
 import { groups, pages } from './pages.js'
+import { playground, setSample } from './playground.js'
 import { reference } from './reference.js'
 import { samples } from './samples.js'
 
@@ -56,14 +57,19 @@ const highlight = (code) => {
   }
   return out + esc(code.slice(at))
 }
+function copyButton(text) {
+  const copy = el('button', { type: 'button', textContent: t('Copy', 'コピー') })
+  copy.onclick = async () => {
+    try { await navigator.clipboard.writeText(text()); copy.textContent = t('Copied', 'コピーしました') } catch { copy.textContent = t('Select and copy the text', '文字を選んでコピーしてください') }
+    setTimeout(() => { copy.textContent = t('Copy', 'コピー') }, 1800)
+  }
+  return copy
+}
 function codeBox(code, tabs) {
   const pre = el('pre', { tabIndex: 0 })
   const show = () => { pre.innerHTML = `<code>${highlight(typeof code === 'function' ? code() : code)}</code>` }
-  const copy = el('button', { type: 'button', className: 'cp', textContent: t('Copy', 'コピー') })
-  copy.onclick = async () => {
-    try { await navigator.clipboard.writeText(pre.textContent); copy.textContent = t('Copied', 'コピーしました') } catch { copy.textContent = t('Select and copy the text', '文字を選んでコピーしてください') }
-    setTimeout(() => { copy.textContent = t('Copy', 'コピー') }, 1800)
-  }
+  const copy = copyButton(() => pre.textContent)
+  copy.className = 'cp'
   if (!tabs) {
     show()
     return el('div', { className: 'code plain' }, pre, copy)
@@ -89,6 +95,7 @@ const dedent = (s) => {
 }
 /** Turns the body of an example into code that readers can paste into their own */
 const readable = (s) => s
+  .replace(/\/\/ t\('((?:[^'\\]|\\.)*)', '((?:[^'\\]|\\.)*)'\)/g, (_, en, ja) => `// ${t(en, ja)}`)
   .replace(/\bt\('((?:[^'\\]|\\.)*)', '((?:[^'\\]|\\.)*)'\)/g, (_, en, ja) => `'${t(en, ja)}'`)
   .replace(/\bt\(([\d.]+), ([\d.]+)\)/g, (_, en, ja) => t(en, ja))
   .replace(/(?<![.\w])log\(/g, 'console.log(')
@@ -100,6 +107,11 @@ const optionsSource = (ex) => {
 const actionSource = (a) => {
   const s = a.run.toString()
   return `// ${pick(a.label)}\n${readable(dedent(s.slice(s.indexOf('=> {') + 4, s.lastIndexOf('}'))))}`
+}
+/** The body of a function as text, or all of it */
+const sourceOf = (fn, whole) => {
+  const s = fn.toString()
+  return readable(whole ? s : dedent(s.slice(s.indexOf('=> {') + 4, s.lastIndexOf('}'))))
 }
 const indent = (s, n = 2) => s.replace(/^(?=.)/gm, ' '.repeat(n))
 function exampleCode(ex) {
@@ -151,8 +163,22 @@ function example(name) {
     }
   })
   if (ex.actions || ex.languages) box.append(bar)
-  box.append(out, codeBox(() => exampleCode(ex), true))
+  const go = el('a', { className: 'try', href: '#demo', textContent: t('Edit this example in the playground', 'この例をプレイグラウンドで書き換える') })
+  go.onclick = () => setSample(playable(name))
+  box.append(out, codeBox(() => exampleCode(ex), true), go)
   return box
+}
+/** An example of the docs as a sample for the playground. What its buttons do is added as comments */
+function playable(name) {
+  const ex = examples[name]
+  const page = Object.values(pages).find((p) => p.body[0].includes(`{{ex:${name}}}`))
+  const after = ex.after ? `\n\n${readable(ex.after.toString().replace(/^\(grid\) => /, ''))}` : ''
+  const uses = (ex.actions ?? []).filter((a) => !a.run.toString().includes('writeXlsx')).map((a) => `\n\n${actionSource(a).replace(/^(?!\/\/)/gm, '// ')}`).join('')
+  return {
+    id: `example-${name}`, title: page.title, file: name !== 'server', split: true, rows: ex.rows,
+    about: ['An example from the docs. Change the code and see what happens.', '使い方のページにある例です。コードを書き換えて試せます。'],
+    code: `const grid = new Grid(element, {\n${indent(optionsSource(ex)).replace(/^( *data: rows,).*$/m, '$1')}\n})${after}${uses}`,
+  }
 }
 function languageSelect(value, change) {
   const s = el('select')
@@ -260,14 +286,17 @@ function home() {
     try { await navigator.clipboard.writeText('npm install rangegrid'); install.lastChild.textContent = t('Copied', 'コピーしました') } catch { /* the text is visible on the button */ }
   }
   queueMicrotask(() => {
-    const { options, select } = samples[0]
-    mount(stage, { ...options(t), data: orders(1000, t) }).select(innerWidth > 700 ? select : { top: 1, left: 0, bottom: 4, right: 1 })
+    // Runs the code of the first demo with fewer rows
+    let grid
+    const Home = function (host, { theme, ...options }) { return (grid = mount(host, options)) }
+    samples[0].code({ Grid: Home, element: stage, data: orders(1000, t), t })
+    grid.select(innerWidth > 700 ? { top: 2, left: 2, bottom: 6, right: 4 } : { top: 1, left: 0, bottom: 4, right: 1 })
   })
   return [
     el('section', { className: 'hero' },
       el('h1', { textContent: t('A data grid that works like Excel', 'Excel のように使えるデータグリッド') }),
       el('p', { textContent: t('Range selection, copy and paste, merged cells and formulas for your web app. Free under the MIT license, with no dependencies, for JavaScript, React, Vue and Angular.', '範囲選択、コピーと貼り付け、セル結合、数式を Web アプリに。MIT ライセンスで無料、外部ライブラリなし。JavaScript、React、Vue、Angular で使えます。') }),
-      el('div', { className: 'bar' }, el('a', { className: 'button main', href: '#quick-start', textContent: t('Get started', '使い始める') }), el('a', { className: 'button', href: '#demo', textContent: t('More demos', 'ほかのデモ') }), install),
+      el('div', { className: 'bar' }, el('a', { className: 'button main', href: '#quick-start', textContent: t('Get started', '使い始める') }), el('a', { className: 'button', href: '#demo', textContent: t('Open the playground', 'プレイグラウンドを開く') }), install),
       stage,
       el('p', { className: 'hint', textContent: t('This is a real grid with sample data. Edit it, or copy a range into Excel.', '架空のデータが入った本物の表です。編集したり、範囲を Excel に貼り付けたりしてみてください。') })),
     el('section', { className: 'pad' }, el('div', { className: 'wide feats' }, ...FEATURES.map(([id, en, ja, den, dja]) => el('div', {}, el('h3', {}, el('a', { href: `#${id}`, textContent: t(en, ja) })), el('p', { textContent: t(den, dja) }))))),
@@ -275,108 +304,7 @@ function home() {
   ]
 }
 
-/** Options to switch in the demo: [option, English, Japanese, value when on, value when off] */
-const SETTINGS = [
-  ['toolbar', 'Toolbar', 'ツールバー', true, false],
-  ['formulaBar', 'Formula bar', '数式バー', true, false],
-  ['statusBar', 'Status bar', 'ステータスバー', true, false],
-  ['sidePanel', 'Side panel', 'サイドパネル', true, false],
-  ['rowHeaders', 'Row numbers', '行番号', true, false],
-  ['readOnly', 'Read-only', '読み取り専用', true, false],
-  ['theme', 'Dark', 'ダーク', 'dark', 'light'],
-]
-const ON_AT_FIRST = ['toolbar', 'formulaBar', 'rowHeaders']
-
-let sample = 'orders'
-function demo() {
-  const stage = el('div', { className: 'stage', id: 'demo-grid' })
-  const out = el('output', { id: 'demo-log' })
-  const log = logger(out)
-  const about = el('p', { className: 'hint' })
-  const tabs = el('div', { className: 'bar tabs' })
-  const tools = el('div', { className: 'bar' })
-  const settings = el('div', { className: 'settings' })
-  settings.setAttribute('role', 'group')
-  settings.setAttribute('aria-label', t('Settings', '設定'))
-  const code = el('code')
-  /** Options changed by the buttons. Kept when switching samples */
-  const changed = {}
-  let last = ['toolbar', true]
-  let given = {}
-  let grid = null, stop = null, tag = lang
-  const close = () => { stop?.(); grid?.destroy(); stop = grid = null }
-  cleanup.push(close)
-  const button = (text, run) => {
-    const b = el('button', { type: 'button', textContent: text })
-    b.onclick = run
-    tools.append(b)
-    return b
-  }
-  button(t('Search', '検索'), () => grid.openSearch())
-  const save = button(t('Save as Excel', 'Excel に保存'), async () => {
-    grid.setLoading(true)
-    await new Promise((done) => setTimeout(done, 30))
-    try { await download(await writeXlsx(grid, { sheetName: 'Data' }), 'rangegrid.xlsx') } catch (e) { log(t('Could not save:', '保存できませんでした:'), String(e.message ?? e)) } finally { grid?.setLoading(false) }
-  })
-  const input = el('input', { type: 'file', accept: '.xlsx', id: 'demo-open' })
-  input.onchange = async () => {
-    const [file] = input.files
-    input.value = ''
-    if (!file) return
-    try {
-      const [sheet] = await readXlsx(file, { formulas: true })
-      show({ id: '', file: true, about: [`"${file.name}", ${sheet.name}`, `「${file.name}」の ${sheet.name}`], options: () => sheetToOptions(sheet, { header: true }) })
-    } catch (e) { log(t('Could not open:', '開けませんでした:'), String(e.message ?? e)) }
-  }
-  tools.append(el('label', { className: 'file' }, t('Open Excel', 'Excel を開く'), input))
-  tools.append(el('label', {}, t('Grid language', '表の言語'), languageSelect(tag, (next) => { tag = next; grid.updateOptions({ locale: next }) })))
-
-  const isOn = ([name, , , on]) => {
-    if (name in changed) return changed[name] === on
-    if (name === 'theme') return theme() === 'dark' || (theme() === 'auto' && matchMedia('(prefers-color-scheme: dark)').matches)
-    return name in given ? !!given[name] : ON_AT_FIRST.includes(name)
-  }
-  const showSettings = () => {
-    SETTINGS.forEach((x, i) => settings.children[i].setAttribute('aria-pressed', String(isOn(x))))
-    const [name, value] = last
-    code.innerHTML = highlight(`grid.updateOptions({ ${name}: ${typeof value === 'string' ? `'${value}'` : value} })`)
-  }
-  for (const x of SETTINGS) {
-    const [name, en, ja, on, off] = x
-    const b = el('button', { type: 'button', textContent: t(en, ja) })
-    b.onclick = () => {
-      changed[name] = isOn(x) ? off : on
-      last = [name, changed[name]]
-      grid.updateOptions({ [name]: changed[name] })
-      showSettings()
-    }
-    settings.append(b)
-  }
-
-  function show(s) {
-    close()
-    out.textContent = ''
-    about.textContent = pick(s.about)
-    save.disabled = !s.file
-    for (const b of tabs.children) b.setAttribute('aria-pressed', String(b.dataset.id === s.id))
-    given = s.options(t, { log })
-    grid = new Grid(stage, { theme: theme(), locale: tag, ...given, ...changed })
-    showSettings()
-    grid.on('change', (c, source) => log('change', source, c.length > 1 ? `${c.length} cells` : { row: c[0].sourceRow, key: c[0].key, oldValue: c[0].oldValue, newValue: c[0].newValue }))
-    grid.on('sort', (x) => log('sort', x))
-    grid.on('filter', (x) => log('filter', x.map(([k]) => k)))
-    grid.select((innerWidth > 700 && s.select) || { top: 0, left: 0 })
-    stop = s.start?.(grid)
-  }
-  for (const s of samples) {
-    const b = el('button', { type: 'button', textContent: pick(s.title) })
-    b.dataset.id = s.id
-    b.onclick = () => { sample = s.id; show(s) }
-    tabs.append(b)
-  }
-  queueMicrotask(() => show(samples.find((s) => s.id === sample)))
-  return [el('main', { className: 'demo' }, el('h1', { textContent: t('Demo', 'デモ') }), tabs, about, tools, el('p', { className: 'hint', textContent: t('Every part can be turned on or off with an option. Try it:', '画面の部品は、どれも設定で出し入れできます。押して試せます。') }), settings, el('p', { className: 'now' }, code), stage, el('p', { className: 'hint', textContent: t('Events appear here as you work. All data is made up.', '操作すると、届いたイベントがここに出ます。データはすべて架空です。') }), out)]
-}
+const demo = () => playground({ t, lang, el, logger, download, theme, source: sourceOf, copy: copyButton, cleanup: (fn) => cleanup.push(fn) })
 
 // ---------------------------------------------------------------- Switching pages
 
